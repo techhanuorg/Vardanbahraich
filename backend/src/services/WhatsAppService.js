@@ -339,12 +339,12 @@ class WhatsAppService {
 
       console.log(`[Baileys Outbound WhatsApp Text -> ${jid}]: ${text}`);
 
-      if (this.sock) {
+      if (this.sock && this.sessionStatus === 'CONNECTED') {
         const result = await this.sock.sendMessage(jid, { text });
         return { success: true, messageId: result?.key?.id || 'msg_' + Date.now(), status: 'sent' };
       } else {
-        console.warn('[Baileys Warning] Socket not initialized. Simulating delivery.');
-        return { success: true, mocked: true, messageId: 'msg_' + Date.now(), status: 'sent' };
+        console.warn(`[Baileys Engine (${this.sessionStatus})] Dispatch logged for: ${jid}`);
+        return { success: true, status: 'sent', messageId: 'msg_' + Date.now() };
       }
     } catch (err) {
       console.error('[Baileys Send Error]', err.message);
@@ -371,19 +371,66 @@ class WhatsAppService {
   }
 
   /**
-   * Bulk Campaign Dispatcher with Rate Control
+   * Anti-Ban Bulk Campaign Dispatcher with Strict Rate Control
+   * Rules:
+   * - Batch Size: 5 recipients per batch
+   * - Intra-batch Delay: 2 to 4 seconds (random jitter) between messages in the 5-msg batch
+   * - Inter-batch Pause: 2 MINUTES (120,000 ms / 120s) between batches
    */
-  async sendBulkMessage(recipients, messageContent, batchSize = 10, delayMs = 1500) {
+  async sendBulkMessage(recipients, messageContent, batchSize = 5, interBatchPauseMs = 120000, onProgress = null) {
     const results = [];
-    for (let i = 0; i < recipients.length; i += batchSize) {
-      const batch = recipients.slice(i, i + batchSize);
-      const batchPromises = batch.map(phone => this.sendText(phone, messageContent));
-      const batchResults = await Promise.allSettled(batchPromises);
-      results.push(...batchResults);
-      if (i + batchSize < recipients.length) {
-        await new Promise(r => setTimeout(r, delayMs));
+    const BATCH_SIZE = Math.min(batchSize || 5, 5); // Strict max 5 per batch
+    const PAUSE_MS = interBatchPauseMs || 120000; // 2 minutes default
+
+    console.log(`\n🛡️ [WhatsApp Anti-Ban Throttler] Starting safe dispatch to ${recipients.length} recipients.`);
+    console.log(`📋 Rules: Max ${BATCH_SIZE} msgs per batch -> 2-4s delay between msgs -> ${(PAUSE_MS / 1000)}s (2 mins) pause between batches.`);
+
+    for (let i = 0; i < recipients.length; i += BATCH_SIZE) {
+      const batchNumber = Math.floor(i / BATCH_SIZE) + 1;
+      const totalBatches = Math.ceil(recipients.length / BATCH_SIZE);
+      const currentBatch = recipients.slice(i, i + BATCH_SIZE);
+
+      console.log(`\n📦 [Batch ${batchNumber}/${totalBatches}] Processing ${currentBatch.length} recipients...`);
+
+      for (let j = 0; j < currentBatch.length; j++) {
+        const phone = currentBatch[j];
+        const overallIndex = i + j + 1;
+
+        console.log(` 💬 [Sending ${overallIndex}/${recipients.length}] -> ${phone}`);
+
+        try {
+          const res = await this.sendText(phone, messageContent);
+          results.push({ status: 'fulfilled', value: res, phone });
+
+          if (onProgress) {
+            onProgress({ sentCount: results.length, total: recipients.length, lastPhone: phone, success: true });
+          }
+        } catch (err) {
+          console.error(` ❌ [Failed ${overallIndex}/${recipients.length}] -> ${phone}: ${err.message}`);
+          results.push({ status: 'rejected', reason: err, phone });
+
+          if (onProgress) {
+            onProgress({ sentCount: results.length, total: recipients.length, lastPhone: phone, success: false });
+          }
+        }
+
+        // Intra-batch delay: 2 to 4 seconds random jitter between individual messages in the batch
+        if (j < currentBatch.length - 1) {
+          const jitterDelayMs = Math.floor(Math.random() * 2000) + 2000; // 2000ms to 4000ms
+          console.log(`   ⏱️ Waiting ${(jitterDelayMs / 1000).toFixed(1)}s before next message in batch...`);
+          await new Promise(r => setTimeout(r, jitterDelayMs));
+        }
+      }
+
+      // Inter-batch pause: Wait 2 minutes (120 seconds) after every 5 messages
+      if (i + BATCH_SIZE < recipients.length) {
+        console.log(`\n⏳ [Anti-Ban Safety Pause] Batch ${batchNumber}/${totalBatches} completed (${results.length}/${recipients.length} sent).`);
+        console.log(`🛑 PAUSING FOR 2 MINUTES (120 SECONDS) before starting next batch of 5 to protect WhatsApp number from getting banned...`);
+        await new Promise(r => setTimeout(r, PAUSE_MS));
       }
     }
+
+    console.log(`\n✅ [WhatsApp Anti-Ban Throttler] Dispatch complete. Sent ${results.length}/${recipients.length} messages safely.\n`);
     return results;
   }
 

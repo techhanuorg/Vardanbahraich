@@ -74,8 +74,17 @@ class CampaignService {
     let successCount = 0;
     let failCount = 0;
 
-    // Execute rate-controlled batch sending via WhatsAppService
-    const results = await WhatsAppService.sendBulkMessage(phones, campaign.message_content, 5, 500);
+    // Execute strict anti-ban rate-controlled batch sending via WhatsAppService (5 per batch, 2-4s delay, 2 min pause)
+    const results = await WhatsAppService.sendBulkMessage(
+      phones, 
+      campaign.message_content, 
+      5,       // 5 recipients per batch
+      120000,  // 2 minutes (120,000 ms) pause between batches
+      (progress) => {
+        campaign.successful_count = progress.sentCount;
+        campaign.updated_at = new Date();
+      }
+    );
 
     results.forEach((res, idx) => {
       if (res.status === 'fulfilled') {
