@@ -1,54 +1,111 @@
-import React, { useState } from 'react';
-import { Plus, Send, FileText, CheckCircle2, Clock, AlertCircle } from 'lucide-react';
-import api from '../services/api';
+import React, { useState, useEffect } from 'react';
+import { useAuth } from '../context/AuthContext';
+import { Plus, Send, FileText, CheckCircle2, Clock, AlertCircle, RefreshCw, Users, Megaphone } from 'lucide-react';
 
 export default function CampaignsPage() {
-  const [campaigns, setCampaigns] = useState([
-    { id: 1, name: 'Free Heart Checkup Camp Notice', audience: 'All Patients', recipients: 1284, sent: 1284, delivered: 1260, failed: 24, status: 'Completed' },
-    { id: 2, name: 'Diabetic Health Guidelines', audience: 'Senior Citizens', recipients: 320, sent: 320, delivered: 315, failed: 5, status: 'Completed' },
-    { id: 3, name: 'Monsoon Health & Dengue Advisory', audience: 'All Patients', recipients: 1284, sent: 0, delivered: 0, failed: 0, status: 'Draft' }
-  ]);
+  const { authHeader } = useAuth();
+  const [campaigns, setCampaigns] = useState([]);
+  const [patientsCount, setPatientsCount] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
 
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [dispatchConfirmId, setDispatchConfirmId] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
 
   const [newCamp, setNewCamp] = useState({
     name: '',
-    audience: 'All Patients (1,284)',
-    template: 'Namaste {{name}}, Vardan Hospital, Bahraich me Nisulk Free Health Consultation Camp ka aayojan ho raha hai.',
-    recipients: 1284,
-    schedule: 'Immediate'
+    audience: 'all_patients',
+    message: 'Namaste {{name}}, Vardan Hospital, Bahraich mein nisulk health camp ka aayojan ho raha hai.'
   });
 
-  const handleSaveCampaign = (status = 'Completed') => {
-    if (!newCamp.name) return;
-    setCampaigns([
-      { 
-        id: Date.now(), 
-        name: newCamp.name,
-        audience: newCamp.audience,
-        recipients: newCamp.recipients,
-        sent: status === 'Completed' ? newCamp.recipients : 0, 
-        delivered: status === 'Completed' ? newCamp.recipients - 5 : 0, 
-        failed: status === 'Completed' ? 5 : 0, 
-        status 
-      },
-      ...campaigns
-    ]);
-    setShowCreateModal(false);
-    setNewCamp({
-      name: '',
-      audience: 'All Patients (1,284)',
-      template: 'Namaste {{name}}, Vardan Hospital, Bahraich me Nisulk Free Health Consultation Camp ka aayojan ho raha hai.',
-      recipients: 1284,
-      schedule: 'Immediate'
-    });
+  useEffect(() => {
+    fetchData();
+  }, []);
+
+  const fetchData = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      // Fetch Live Campaigns
+      const campRes = await fetch('/api/campaigns', { headers: { ...authHeader() } });
+      const campData = await campRes.json();
+      if (campData.success) {
+        setCampaigns(campData.data || []);
+      }
+
+      // Fetch Live Patients Count
+      const patRes = await fetch('/api/patients', { headers: { ...authHeader() } });
+      const patData = await patRes.json();
+      if (patData.success) {
+        setPatientsCount((patData.data || []).length);
+      }
+    } catch (err) {
+      console.error('Error fetching campaign data:', err);
+      setError('Network error while loading campaign data');
+    } finally {
+      setLoading(false);
+    }
   };
 
-  const handleDispatchDraft = (id) => {
-    setCampaigns(campaigns.map(c => c.id === id ? { ...c, status: 'Completed', sent: c.recipients, delivered: c.recipients - 2, failed: 2 } : c));
-    setDispatchConfirmId(null);
+  const handleCreateCampaign = async (e) => {
+    e.preventDefault();
+    if (!newCamp.name.trim() || !newCamp.message.trim()) return;
+
+    setSubmitting(true);
+    try {
+      const res = await fetch('/api/campaigns', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...authHeader()
+        },
+        body: JSON.stringify({
+          name: newCamp.name.trim(),
+          targetAudience: newCamp.audience,
+          messageContent: newCamp.message.trim()
+        })
+      });
+
+      const data = await res.json();
+      if (data.success) {
+        setShowCreateModal(false);
+        setNewCamp({
+          name: '',
+          audience: 'all_patients',
+          message: 'Namaste {{name}}, Vardan Hospital, Bahraich mein nisulk health camp ka aayojan ho raha hai.'
+        });
+        fetchData();
+      } else {
+        alert(data.message || 'Failed to create campaign');
+      }
+    } catch (err) {
+      alert('Error creating campaign');
+    } finally {
+      setSubmitting(false);
+    }
   };
+
+  const handleDispatchCampaign = async (id) => {
+    try {
+      const res = await fetch(`/api/campaigns/${id}/dispatch`, {
+        method: 'POST',
+        headers: { ...authHeader() }
+      });
+      const data = await res.json();
+      if (data.success) {
+        setDispatchConfirmId(null);
+        fetchData();
+      } else {
+        alert(data.message || 'Failed to dispatch campaign');
+      }
+    } catch (err) {
+      alert('Error dispatching campaign');
+    }
+  };
+
+  const totalSent = campaigns.reduce((acc, c) => acc + (c.successful_count || 0), 0);
+  const activeCount = campaigns.filter(c => c.status === 'completed' || c.status === 'processing').length;
 
   return (
     <div className="space-y-4">
@@ -56,94 +113,117 @@ export default function CampaignsPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-gray-200">
         <div>
           <h2 className="text-xl font-bold text-gray-900 tracking-tight">WhatsApp Broadcast Campaigns</h2>
-          <p className="text-xs text-gray-500 mt-0.5">Create and dispatch bulk WhatsApp messages for hospital health announcements & camps.</p>
+          <p className="text-xs text-gray-500 mt-0.5">
+            Create and dispatch bulk WhatsApp messages for Vardan Hospital health announcements & camps.
+          </p>
         </div>
 
-        <button onClick={() => setShowCreateModal(true)} className="btn-primary text-xs mt-2 sm:mt-0">
-          <Plus className="w-4 h-4" /> Create Broadcast Campaign
+        <button 
+          onClick={() => setShowCreateModal(true)} 
+          className="btn-primary text-xs mt-2 sm:mt-0 inline-flex items-center space-x-1"
+        >
+          <Plus className="w-4 h-4" />
+          <span>Create Broadcast Campaign</span>
         </button>
       </div>
 
       {/* Campaigns Overview Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
         <div className="admin-card">
-          <p className="text-gray-500 font-semibold uppercase tracking-wider text-[11px]">Total Audience Reach</p>
-          <p className="text-2xl font-bold text-gray-900 mt-1">1,284 Patients</p>
-          <p className="text-blue-600 font-medium mt-0.5">Opted-in WhatsApp recipients</p>
+          <p className="text-gray-500 font-semibold uppercase tracking-wider text-[11px]">Total Patient Audience</p>
+          <p className="text-2xl font-bold text-gray-900 mt-1">{patientsCount} Patients</p>
+          <p className="text-blue-600 font-medium mt-0.5">Registered WhatsApp Patients</p>
         </div>
         <div className="admin-card">
-          <p className="text-gray-500 font-semibold uppercase tracking-wider text-[11px]">Messages Sent</p>
-          <p className="text-2xl font-bold text-gray-900 mt-1">2,888</p>
-          <p className="text-emerald-600 font-medium mt-0.5">99.1% Delivery Success Rate</p>
+          <p className="text-gray-500 font-semibold uppercase tracking-wider text-[11px]">Total Messages Sent</p>
+          <p className="text-2xl font-bold text-gray-900 mt-1">{totalSent}</p>
+          <p className="text-emerald-600 font-medium mt-0.5">Delivered via WhatsApp Engine</p>
         </div>
         <div className="admin-card">
-          <p className="text-gray-500 font-semibold uppercase tracking-wider text-[11px]">Active Campaigns</p>
-          <p className="text-2xl font-bold text-gray-900 mt-1">3 Broadcasts</p>
-          <p className="text-amber-600 font-medium mt-0.5">1 Draft ready for dispatch</p>
+          <p className="text-gray-500 font-semibold uppercase tracking-wider text-[11px]">Total Broadcasts</p>
+          <p className="text-2xl font-bold text-gray-900 mt-1">{campaigns.length} Broadcasts</p>
+          <p className="text-amber-600 font-medium mt-0.5">{activeCount} Executed Campaigns</p>
         </div>
       </div>
 
       {/* Campaigns Data Table */}
       <div className="admin-card p-0 overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="admin-table">
-            <thead>
-              <tr>
-                <th>Campaign Name</th>
-                <th>Audience Segment</th>
-                <th>Recipients</th>
-                <th>Sent</th>
-                <th>Delivered</th>
-                <th>Failed</th>
-                <th>Status</th>
-                <th className="text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {campaigns.map(c => (
-                <tr key={c.id} className="hover:bg-gray-50 transition-colors">
-                  <td className="font-bold text-gray-900">{c.name}</td>
-                  <td className="text-gray-700">{c.audience}</td>
-                  <td className="font-mono text-gray-700">{c.recipients}</td>
-                  <td className="font-mono text-gray-700">{c.sent}</td>
-                  <td className="font-mono text-emerald-700 font-bold">{c.delivered}</td>
-                  <td className="font-mono text-red-600">{c.failed}</td>
-                  <td>
-                    <span className={c.status === 'Completed' ? 'badge badge-success' : 'badge badge-warning'}>
-                      {c.status}
-                    </span>
-                  </td>
-                  <td className="text-right space-x-2">
-                    {c.status === 'Draft' ? (
-                      <button 
-                        onClick={() => setDispatchConfirmId(c.id)}
-                        className="btn-primary py-1 px-2.5 text-xs inline-flex items-center gap-1"
-                      >
-                        <Send className="w-3 h-3" /> Dispatch Now
-                      </button>
-                    ) : (
-                      <button className="text-blue-600 hover:text-blue-800 font-semibold text-xs">
-                        View Analytics
-                      </button>
-                    )}
-                  </td>
+          {loading ? (
+            <div className="p-8 text-center text-xs text-gray-500 flex flex-col items-center justify-center space-y-2">
+              <RefreshCw className="w-5 h-5 animate-spin text-blue-600" />
+              <span>Loading campaigns...</span>
+            </div>
+          ) : campaigns.length === 0 ? (
+            <div className="p-10 text-center text-xs text-gray-500 space-y-3">
+              <Megaphone className="w-8 h-8 text-gray-300 mx-auto" />
+              <p className="text-sm font-semibold text-gray-800">No Broadcast Campaigns Found</p>
+              <p className="text-xs text-gray-500 max-w-sm mx-auto">
+                No fake campaigns are present. Click below to create your first official broadcast campaign for Vardan Hospital patients.
+              </p>
+              <button 
+                onClick={() => setShowCreateModal(true)} 
+                className="btn-primary text-xs px-4 py-2"
+              >
+                + Create Broadcast Campaign
+              </button>
+            </div>
+          ) : (
+            <table className="admin-table">
+              <thead>
+                <tr>
+                  <th>Campaign Title</th>
+                  <th>Target Segment</th>
+                  <th>Total Recipients</th>
+                  <th>Successful</th>
+                  <th>Failed</th>
+                  <th>Status</th>
+                  <th className="text-right">Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {campaigns.map(c => (
+                  <tr key={c.id} className="hover:bg-gray-50 transition-colors">
+                    <td className="font-bold text-gray-900">{c.name}</td>
+                    <td className="text-gray-700 capitalize">{c.target_audience ? c.target_audience.replace('_', ' ') : 'All Patients'}</td>
+                    <td className="font-mono text-gray-700">{c.total_recipients || 0}</td>
+                    <td className="font-mono text-emerald-700 font-bold">{c.successful_count || 0}</td>
+                    <td className="font-mono text-red-600">{c.failed_count || 0}</td>
+                    <td>
+                      <span className={c.status === 'completed' ? 'badge badge-success' : 'badge badge-warning'}>
+                        {c.status ? c.status.toUpperCase() : 'DRAFT'}
+                      </span>
+                    </td>
+                    <td className="text-right space-x-2">
+                      {c.status === 'draft' ? (
+                        <button 
+                          onClick={() => setDispatchConfirmId(c.id)}
+                          className="btn-primary py-1 px-2.5 text-xs inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Send className="w-3 h-3" /> Dispatch Now
+                        </button>
+                      ) : (
+                        <span className="text-xs text-gray-500 font-semibold">Completed</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
         </div>
       </div>
 
       {/* CREATE CAMPAIGN MODAL FORM */}
       {showCreateModal && (
-        <div className="fixed inset-0 bg-gray-900/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white border border-gray-300 rounded-md p-5 w-full max-w-lg shadow-xl space-y-4">
+        <div className="fixed inset-0 bg-gray-900/50 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+          <div className="bg-white border border-gray-300 rounded-lg p-5 w-full max-w-lg shadow-xl space-y-4">
             <div className="flex justify-between items-center border-b border-gray-200 pb-2.5">
               <h3 className="font-bold text-gray-900 text-sm">Create WhatsApp Broadcast Campaign</h3>
-              <button onClick={() => setShowCreateModal(false)} className="text-gray-400 font-bold">✕</button>
+              <button onClick={() => setShowCreateModal(false)} className="text-gray-400 font-bold p-1">✕</button>
             </div>
 
-            <form onSubmit={(e) => { e.preventDefault(); handleSaveCampaign('Completed'); }} className="space-y-3 text-xs">
+            <form onSubmit={handleCreateCampaign} className="space-y-3 text-xs">
               <div>
                 <label className="font-semibold text-gray-700 mb-1 block">Campaign Title *</label>
                 <input 
@@ -152,50 +232,50 @@ export default function CampaignsPage() {
                   value={newCamp.name} 
                   onChange={(e) => setNewCamp({ ...newCamp, name: e.target.value })} 
                   className="admin-input" 
-                  placeholder="e.g. Free Eye Checkup Camp Advisory"
+                  placeholder="e.g. Neurology Special Camp Announcement"
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-semibold text-gray-700 mb-1 block">Audience Segment</label>
-                  <select 
-                    value={newCamp.audience} 
-                    onChange={(e) => setNewCamp({ ...newCamp, audience: e.target.value })} 
-                    className="admin-input"
-                  >
-                    <option value="All Patients (1,284)">All Patients (1,284)</option>
-                    <option value="Neurology Camp Patients (320)">Neurology Camp Patients (320)</option>
-                    <option value="Senior Citizens (180)">Senior Citizens (180)</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="font-semibold text-gray-700 mb-1 block">Dispatch Schedule</label>
-                  <select 
-                    value={newCamp.schedule} 
-                    onChange={(e) => setNewCamp({ ...newCamp, schedule: e.target.value })} 
-                    className="admin-input"
-                  >
-                    <option value="Immediate">Send Immediately</option>
-                    <option value="Tomorrow 10:00 AM">Tomorrow 10:00 AM</option>
-                  </select>
-                </div>
+              <div>
+                <label className="font-semibold text-gray-700 mb-1 block">Target Audience Segment</label>
+                <select 
+                  value={newCamp.audience} 
+                  onChange={(e) => setNewCamp({ ...newCamp, audience: e.target.value })} 
+                  className="admin-input"
+                >
+                  <option value="all_patients">All Registered Patients ({patientsCount})</option>
+                  <option value="followup_due">Patients with Followup Due</option>
+                  <option value="appointment_patients">Patients with Active Appointments</option>
+                </select>
               </div>
 
               <div>
-                <label className="font-semibold text-gray-700 mb-1 block">WhatsApp Broadcast Message Template *</label>
+                <label className="font-semibold text-gray-700 mb-1 block">WhatsApp Broadcast Message Content *</label>
                 <textarea 
                   rows="4" 
                   required 
-                  value={newCamp.template} 
-                  onChange={(e) => setNewCamp({ ...newCamp, template: e.target.value })} 
+                  value={newCamp.message} 
+                  onChange={(e) => setNewCamp({ ...newCamp, message: e.target.value })} 
                   className="admin-input font-mono text-xs" 
+                  placeholder="Type official WhatsApp broadcast message..."
                 />
               </div>
 
               <div className="pt-3 flex justify-end space-x-2 border-t border-gray-200">
-                <button type="button" onClick={() => handleSaveCampaign('Draft')} className="btn-secondary">Save Draft</button>
-                <button type="submit" className="btn-primary">Dispatch Broadcast</button>
+                <button 
+                  type="button" 
+                  onClick={() => setShowCreateModal(false)} 
+                  className="btn-secondary"
+                >
+                  Cancel
+                </button>
+                <button 
+                  type="submit" 
+                  disabled={submitting} 
+                  className="btn-primary"
+                >
+                  {submitting ? 'Creating...' : 'Create Campaign'}
+                </button>
               </div>
             </form>
           </div>
@@ -204,18 +284,18 @@ export default function CampaignsPage() {
 
       {/* DISPATCH CONFIRMATION MODAL */}
       {dispatchConfirmId && (
-        <div className="fixed inset-0 bg-gray-900/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white border border-gray-300 rounded-md p-5 w-full max-w-sm shadow-xl space-y-4">
+        <div className="fixed inset-0 bg-gray-900/50 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+          <div className="bg-white border border-gray-300 rounded-lg p-5 w-full max-w-sm shadow-xl space-y-4">
             <div className="flex items-center space-x-2.5 text-blue-700">
               <Send className="w-5 h-5 shrink-0" />
-              <h3 className="font-bold text-gray-900 text-sm">Confirm WhatsApp Broadcast Dispatch</h3>
+              <h3 className="font-bold text-gray-900 text-sm">Confirm Broadcast Dispatch</h3>
             </div>
             <p className="text-xs text-gray-600">
-              This action will send bulk WhatsApp messages to <strong>1,284 recipients</strong> via WhatsApp Gateway. Do you wish to proceed?
+              This action will send bulk WhatsApp messages to registered patients via Vardan Hospital WhatsApp Engine. Do you wish to proceed?
             </p>
             <div className="flex justify-end space-x-2 border-t border-gray-200 pt-3">
               <button onClick={() => setDispatchConfirmId(null)} className="btn-secondary">Cancel</button>
-              <button onClick={() => handleDispatchDraft(dispatchConfirmId)} className="btn-primary">Confirm & Send</button>
+              <button onClick={() => handleDispatchCampaign(dispatchConfirmId)} className="btn-primary">Confirm & Dispatch</button>
             </div>
           </div>
         </div>
