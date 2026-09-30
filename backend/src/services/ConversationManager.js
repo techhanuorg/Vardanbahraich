@@ -1,0 +1,320 @@
+const { mockDb } = require('../db');
+const { normalizePhoneNumber } = require('../utils/phoneNormalizer');
+const PatientService = require('./PatientService');
+const DoctorService = require('./DoctorService');
+const AppointmentService = require('./AppointmentService');
+const GoogleSheetsService = require('./GoogleSheetsService');
+const HandoffService = require('./HandoffService');
+const AIService = require('./AIService');
+
+// In-Memory Stateful Session Storage keyed by clean phone number
+const sessions = new Map();
+
+function getCleanPhone(phone) {
+  if (!phone) return '919812345678';
+  if (typeof phone === 'object' && phone.normalized) return phone.normalized;
+  const res = normalizePhoneNumber(phone);
+  return res.normalized || String(phone).replace(/[^\d]/g, '');
+}
+
+class ConversationManager {
+  /**
+   * Get or initialize session state for phone
+   */
+  getSession(phone) {
+    const cleanPhone = getCleanPhone(phone);
+    if (!sessions.has(cleanPhone)) {
+      sessions.set(cleanPhone, {
+        step: 'IDLE',
+        doctorId: null,
+        doctorName: null,
+        appointmentDate: null,
+        appointmentTime: null,
+        patientName: null,
+        patientPhone: cleanPhone,
+        patientAge: null,
+        patientGender: null,
+        isHumanHandoff: false
+      });
+    }
+    return sessions.get(cleanPhone);
+  }
+
+  /**
+   * Reset session state
+   */
+  resetSession(phone) {
+    const cleanPhone = getCleanPhone(phone);
+    sessions.set(cleanPhone, {
+      step: 'IDLE',
+      doctorId: null,
+      doctorName: null,
+      appointmentDate: null,
+      appointmentTime: null,
+      patientName: null,
+      patientPhone: cleanPhone,
+      patientAge: null,
+      patientGender: null,
+      isHumanHandoff: false
+    });
+  }
+
+  /**
+   * Main Process Message Handler for Incoming WhatsApp Text
+   */
+  async processIncomingMessage(hospitalId, senderPhone, rawText = '') {
+    const cleanPhone = getCleanPhone(senderPhone);
+    const text = rawText.trim();
+    const input = text.toLowerCase();
+    const state = this.getSession(cleanPhone);
+
+    console.log(`[ConversationManager] Phone: ${cleanPhone} | Step: ${state.step} | Msg: "${text}"`);
+
+    // -------------------------------------------------------------
+    // 1. HUMAN HANDOFF CHECK & TAKEOVER
+    // -------------------------------------------------------------
+    const activeHandoff = mockDb.human_handoffs.find(
+      h => h.hospital_id === hospitalId && (h.phone === cleanPhone || h.phone === '+' + cleanPhone) && h.status !== 'resolved'
+    );
+
+    if (activeHandoff || state.isHumanHandoff) {
+      if (input === 'reset' || input === 'bot' || input === 'restart') {
+        await HandoffService.resolveHandoff(hospitalId, activeHandoff?.id);
+        state.isHumanHandoff = false;
+        this.resetSession(cleanPhone);
+        return `🤖 **Vardan Hospital Automated WhatsApp Assistant Re-activated**\n\nNamaste! Main Vardan Hospital Assistant hoon. Aapki kya madad kar sakta hoon?\n\n1. Appointment Book Karein\n2. Doctors Timings\n3. Hospital Address\n4. Existing Appointment Check`;
+      }
+      // Pause automated bot response while human receptionist has taken over
+      console.log(`[ConversationManager] Human Handoff active for ${cleanPhone}. Skipping automated bot reply.`);
+      return null;
+    }
+
+    // -------------------------------------------------------------
+    // 2. MEDICAL EMERGENCY SAFETY GUARDRAIL
+    // -------------------------------------------------------------
+    const emergencyKeywords = ['chest pain', 'sine me dard', 'saans nahi aari', 'unconscious', 'behoshi', 'blood loss', 'heart attack', 'accident', 'emergency', 'khoon beh raha hai'];
+    if (emergencyKeywords.some(kw => input.includes(kw))) {
+      await HandoffService.triggerHandoff(hospitalId, { phone: cleanPhone, reason: 'Medical Emergency Detected' });
+      return `⚠️ **VARDAN HOSPITAL EMERGENCY (24x7)**\n\nKripya turant hospital emergency room mein pahuche:\n📍 **RTO Office Road, Next to Adnan Complex, Nazir Pura, Bahraich** (Pin: 271801)\n📞 **Emergency Line: +91 98123 45678**\n\nHospital Medical Staff ko alert bhej diya gaya hai.`;
+    }
+
+    // -------------------------------------------------------------
+    // 3. MEDICAL ADVICE SAFETY GUARDRAIL
+    // -------------------------------------------------------------
+    const medicalAdviceKeywords = ['konsi dawa khau', 'prescribe', 'diagnose', 'dawa batao', 'treatment batao', 'tablet name'];
+    if (medicalAdviceKeywords.some(kw => input.includes(kw))) {
+      await HandoffService.triggerHandoff(hospitalId, { phone: cleanPhone, reason: 'Medical prescription advice request' });
+      return `Namaste. Hum ek prashasnik (administrative) hospital assistant hain. Chikitsakiy salah ya prescription ke liye kripya doctor se consult karein.\n\nVardan Hospital Receptionist ko soochit kar diya gaya hai. Baath karne ke liye prateeksha karein.`;
+    }
+
+    // -------------------------------------------------------------
+    // 4. HUMAN RECEPTIONIST HANDOFF REQUEST
+    // -------------------------------------------------------------
+    const handoffKeywords = ['receptionist', 'reception', 'human', 'staff', 'baat karni hai', 'call', 'agent', 'manager', 'shikayat'];
+    if (handoffKeywords.some(kw => input.includes(kw))) {
+      await HandoffService.triggerHandoff(hospitalId, { phone: cleanPhone, reason: 'Patient requested receptionist' });
+      state.isHumanHandoff = true;
+      return `Namaste ji 🙏\n\n**Vardan Hospital Bahraich Receptionist/Staff** ko aapse connect kiya jaa raha hai. Kripya thodi der prateeksha karein.\n\n(Bot restart karne ke liye **reset** reply karein).`;
+    }
+
+    // -------------------------------------------------------------
+    // 5. EXISTING APPOINTMENT CHECK
+    // -------------------------------------------------------------
+    if (input.includes('meri appointment') || input.includes('check appointment') || input.includes('my appointment') || input === '4') {
+      const apts = mockDb.appointments.filter(
+        a => a.hospital_id === hospitalId && (a.patient_id === 'pat_' + cleanPhone || a.notes.includes(cleanPhone))
+      );
+      if (apts.length > 0) {
+        const latest = apts[0];
+        return `📅 **Aapka Upcoming Appointment - Vardan Hospital**\n\nPatient: **${latest.patient_name}**\nDoctor: **${latest.doctor_name}**\nDate: **${latest.appointment_date}**\nTime: **${latest.appointment_time}**\nStatus: **${latest.status.toUpperCase()}**\nCode: **${latest.appointment_code}**\n\n📍 RTO Office Road, Nazir Pura, Bahraich (24x7 Open)`;
+      } else {
+        return `Aapka koi active appointment record nahi mila. Naya appointment book karne ke liye **1** reply karein.`;
+      }
+    }
+
+    // -------------------------------------------------------------
+    // 6. HOSPITAL LOCATION / INFORMATION
+    // -------------------------------------------------------------
+    if (input.includes('address') || input.includes('kahan') || input.includes('location') || input.includes('rto') || input.includes('rasta') || input === '3') {
+      return `📍 **VARDAN HOSPITAL BAHRAICH**\n\n**Pata**: RTO Office Road, Adnan Complex ke paas, Nazir Pura, Bahraich, Uttar Pradesh (Pin: 271801).\n\n⏰ **Samay**: 24 Ghante Khula (24x7 Emergency Services).\n🏥 **Suvidhaen**: General Medicine, In-house Chemist Shop (Dawa Dukan), Wheelchair Accessible Parking, Sterilized Equipment.\n📞 **Helpline**: +91 98123 45678`;
+    }
+
+    // -------------------------------------------------------------
+    // 7. DOCTOR INFORMATION & TIMINGS
+    // -------------------------------------------------------------
+    if ((input.includes('doctor') || input.includes('timings') || input.includes('neurologist')) && state.step === 'IDLE' && input !== '1') {
+      if (input === '2' || input.includes('doctor')) {
+        return `🏥 **Vardan Hospital Bahraich - Doctors & Camp Timings**:\n\n1. **Dr. Amit Sharma** (General Physician & General Medicine)\n   Timing: Mon-Sat (09:00 AM - 08:00 PM) | Fee: ₹400\n\n2. **Dr. Neha Verma** (Visiting Senior Neurologist - Special Camp)\n   Timing: Sat & Sun (10:00 AM - 04:00 PM) | Fee: ₹1000\n\n3. **Dr. Raj Kumar** (General Physician & Emergency Care)\n   Timing: 24x7 Available | Fee: ₹300\n\nAppointment book karne ke liye **1** reply karein.`;
+      }
+    }
+
+    // -------------------------------------------------------------
+    // 8. STATEFUL APPOINTMENT BOOKING FLOW
+    // -------------------------------------------------------------
+
+    // -------------------------------------------------------------
+    // 8. STATEFUL APPOINTMENT BOOKING FLOW (SELECT DOCTOR -> COLLECT DETAILS)
+    // -------------------------------------------------------------
+
+    // Real-time Today's Date
+    const todayStr = new Date().toISOString().split('T')[0];
+
+    // STEP A: Start Booking Intent or option '1' -> Present Doctor Choice First
+    if (state.step === 'IDLE' && (input === '1' || input.includes('appointment') || input.includes('book') || input.includes('dikhaana') || input.includes('milna'))) {
+      state.step = 'SELECT_DOCTOR';
+      state.appointmentDate = todayStr;
+      state.appointmentTime = '11:30:00';
+
+      return `🏥 **Vardan Hospital Bahraich - Appointment Booking (Aaj Ke Liye: ${todayStr})**\n\nKripya bataiye kis Doctor se appointment lena chahte hain?\n\n1. **Dr. Amit Sharma** (General Physician & General Medicine)\n2. **Dr. Neha Verma** (Visiting Senior Neurologist - Special Camp)\n3. **Dr. Raj Kumar** (General Physician & Emergency Care)\n\n(Kripya **1, 2, ya 3** reply karein)`;
+    }
+
+    // STEP B: Doctor Selection -> Confirm Doctor and Immediately Request Patient Details
+    if (state.step === 'SELECT_DOCTOR') {
+      let doc = null;
+      if (input === '1' || input.includes('amit') || input.includes('general physician')) {
+        doc = mockDb.doctors.find(d => d.id === 'doc_amit_sharma');
+      } else if (input === '2' || input.includes('neha') || input.includes('neuro')) {
+        doc = mockDb.doctors.find(d => d.id === 'doc_neha_verma');
+      } else if (input === '3' || input.includes('raj') || input.includes('emergency')) {
+        doc = mockDb.doctors.find(d => d.id === 'doc_raj_kumar');
+      }
+
+      if (!doc) {
+        return `Kripya sahi doctor chunne ke liye **1, 2, ya 3** reply karein:\n\n1. Dr. Amit Sharma (General Medicine)\n2. Dr. Neha Verma (Neurologist Camp)\n3. Dr. Raj Kumar (Emergency Physician)`;
+      }
+
+      state.doctorId = doc.id;
+      state.doctorName = doc.name;
+      state.step = 'COLLECT_PATIENT_DETAILS';
+
+      return `👨‍⚕️ Doctor Selected: **${doc.name}** (${doc.specialization})\n\nKripya patient ki jankari bhejein:\n\n1. **Patient Ka Naam (Full Name)**\n2. **Mobile Number**\n3. **Umar (Age)**\n4. **Gender (Male / Female)**\n\n*(Aap ek saath bhi reply kar sakte hain, e.g. "Nitin Singh, 9876543210, 25 saal, Male")*`;
+    }
+
+    // STEP C: Patient Details Collection & Today's Booking Finalization
+    if (state.step === 'COLLECT_PATIENT_DETAILS') {
+      // Extract Patient Details using AI NLU & Regex
+      const extractedInfo = AIService.extractPatientData(text);
+      const rawExt = extractedInfo.rawExtracted || {};
+
+      if (rawExt.name && !state.patientName) state.patientName = rawExt.name;
+      if (rawExt.phone && state.patientPhone === cleanPhone) state.patientPhone = rawExt.phone;
+      if (rawExt.age && !state.patientAge) state.patientAge = rawExt.age;
+      if (rawExt.gender && !state.patientGender) state.patientGender = rawExt.gender;
+
+      // Fallback single-field assignment
+      if (!state.patientName && text.length >= 2 && !/\d/.test(text) && !/male|female/i.test(text)) {
+        state.patientName = text.trim();
+      } else if (!state.patientAge && /\b\d{1,2}\b/.test(text)) {
+        const num = parseInt(text.match(/\b\d{1,2}\b/)[0], 10);
+        if (num > 0 && num < 100) state.patientAge = num;
+      } else if (!state.patientGender && /male|female|purush|mahila|m|f/i.test(text)) {
+        state.patientGender = /female|mahila|f/i.test(text) ? 'Female' : 'Male';
+      }
+
+      // Check missing patient details
+      const missingFields = [];
+      if (!state.patientName) missingFields.push('Full Name (Naam)');
+      if (!state.patientAge) missingFields.push('Umar (Age)');
+      if (!state.patientGender) missingFields.push('Gender (Male / Female)');
+
+      if (missingFields.length > 0) {
+        let capturedMsg = `Selected Doctor: **${state.doctorName}**\n`;
+        if (state.patientName) capturedMsg += `- Name: ${state.patientName}\n`;
+        if (state.patientAge) capturedMsg += `- Age: ${state.patientAge}\n`;
+        if (state.patientGender) capturedMsg += `- Gender: ${state.patientGender}\n`;
+
+        return `Kripya patient ki details likh kar bhejein (**${missingFields.join(', ')}**):\n\n${capturedMsg}\nExample: *"Nitin Singh, 25 saal, Male"*`;
+      }
+
+      // All required details collected -> Book Appointment for TODAY!
+      try {
+        const finalPhone = state.patientPhone || cleanPhone;
+        const finalName = state.patientName || 'Valued Patient';
+        const finalAge = state.patientAge || 30;
+        const finalGender = state.patientGender || 'Male';
+        const finalDate = todayStr;
+        const finalTime = state.appointmentTime || '11:30:00';
+
+        // 1. Create Patient Record
+        const patientRes = await PatientService.createPatient(hospitalId, {
+          name: finalName,
+          phone: finalPhone,
+          age: finalAge,
+          gender: finalGender,
+          address: 'Bahraich',
+          city: 'Bahraich',
+          source: 'whatsapp'
+        });
+
+        // 2. Book Appointment & Generate Token Number
+        const appointment = await AppointmentService.bookAppointment(hospitalId, {
+          patientId: patientRes.patient.id,
+          doctorId: state.doctorId,
+          appointmentDate: finalDate,
+          appointmentTime: finalTime,
+          notes: `WhatsApp Booking for ${finalName} (${finalPhone})`,
+          bookingSource: 'whatsapp'
+        });
+
+        const docObj = mockDb.doctors.find(d => d.id === state.doctorId);
+        const deptObj = mockDb.departments.find(dep => dep.id === docObj?.department_id);
+        const departmentName = deptObj?.name || docObj?.specialization || 'General Medicine';
+
+        const confirmedDetails = {
+          tokenNumber: appointment.token_number || 'TOKEN #01',
+          appointmentCode: appointment.appointment_code,
+          patientName: finalName,
+          patientPhone: finalPhone,
+          age: finalAge,
+          gender: finalGender,
+          doctorName: state.doctorName,
+          department: departmentName,
+          date: finalDate,
+          time: finalTime
+        };
+
+        // 3. Append to Google Sheets
+        await GoogleSheetsService.appendAppointmentRow(confirmedDetails);
+
+        this.resetSession(cleanPhone);
+
+        return `✅ *APPOINTMENT CONFIRMED*\n\n🎫 **TOKEN NO**: *${confirmedDetails.tokenNumber}*\n\n👤 Patient Name: **${confirmedDetails.patientName}**\n📱 Phone: **${confirmedDetails.patientPhone}**\n🎂 Age/Gender: **${confirmedDetails.age} yrs (${confirmedDetails.gender})**\n👨‍⚕️ Doctor: **${confirmedDetails.doctorName}**\n📅 Date: **${confirmedDetails.date}**\n⏰ Time: **${confirmedDetails.time.substring(0, 5)}**\n\n📍 **Vardan Hospital**, RTO Office Road, Next to Adnan Complex, Nazir Pura, Bahraich (Pin: 271801)\n📞 Reception Helpline: +91 98123 45678`;
+      } catch (err) {
+        console.error('[ConversationManager Booking Error]', err);
+        this.resetSession(cleanPhone);
+        return `⚠️ Appointment booking me samasya aayi. Kripya reception par call karein: +91 98123 45678`;
+      }
+    }
+
+    // -------------------------------------------------------------
+    // 8.5 LANGUAGE SWITCH REQUEST CHECK
+    // -------------------------------------------------------------
+    const langSwitchKeywords = ['language change', 'bhasha badlo', 'change language', 'bhasha badliye', 'english me', 'hindi me', 'bhojpuri', 'gujarati', 'marathi', 'tamil', 'language'];
+    if (langSwitchKeywords.some(kw => input.includes(kw))) {
+      const aiResponse = await AIService.processDialogue(hospitalId, cleanPhone, text);
+      if (aiResponse?.replyText) {
+        return aiResponse.replyText;
+      }
+    }
+
+    // -------------------------------------------------------------
+    // 9. WELCOME MENU GREETINGS FALLBACK
+    // -------------------------------------------------------------
+    const greetings = ['hi', 'hello', 'namaste', 'hey', 'start', 'menu', 'hosp', 'shuru'];
+    if (greetings.some(g => input === g || input.startsWith(g))) {
+      return `Namaste ji 🙏\n**Vardan Hospital, Bahraich** WhatsApp Assistant mein aapka swagat hai.\n\n📍 RTO Office Road, Nazir Pura, Bahraich (24x7 Open)\n\nAap kya karna chahte hain?\n\n1. Appointment Book Karein\n2. Doctors aur Neurology Camp Timings\n3. Hospital Address aur Route\n4. Meri Appointment Check Karein\n5. Receptionist se baat karein\n\nKripya (1, 2, 3, 4 ya 5) reply karein.`;
+    }
+
+    // -------------------------------------------------------------
+    // 10. AI GENERATIVE NLU FALLBACK (OpenRouter Llama 3.3 70B)
+    // -------------------------------------------------------------
+    const aiResponse = await AIService.processDialogue(hospitalId, cleanPhone, text);
+    if (aiResponse?.replyText) {
+      return aiResponse.replyText;
+    }
+
+    return `Namaste ji 🙏\n**Vardan Hospital, Bahraich**\n\nAapki madad ke liye reply karein:\n1. Appointment Book Karein\n2. Doctor Timings\n3. Hospital Location\n4. Staff se baat karein`;
+  }
+}
+
+module.exports = new ConversationManager();

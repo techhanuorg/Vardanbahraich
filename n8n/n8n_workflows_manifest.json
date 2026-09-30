@@ -1,0 +1,26 @@
+{
+  "system": "Techhanu Hospital WhatsApp Automation",
+  "total_workflows": 20,
+  "workflows": [
+    { "id": "wf_01", "name": "Incoming WhatsApp Message", "file": "01_incoming_whatsapp_message.json", "trigger": "Webhook /openwa-inbound" },
+    { "id": "wf_02", "name": "Patient Registration", "file": "02_patient_registration.json", "trigger": "HTTP POST /api/patients" },
+    { "id": "wf_03", "name": "Patient Data Normalization", "file": "03_patient_data_normalization.json", "trigger": "AI Service Extraction Event" },
+    { "id": "wf_04", "name": "Appointment Booking", "file": "04_appointment_booking.json", "trigger": "WhatsApp Menu Selection" },
+    { "id": "wf_05", "name": "Appointment Confirmation", "file": "05_appointment_confirmation.json", "trigger": "Appointment Booked Event" },
+    { "id": "wf_06", "name": "Appointment Reminder", "file": "06_appointment_reminder.json", "trigger": "Cron Schedule (24h/2h before)" },
+    { "id": "wf_07", "name": "Follow-up Scheduler", "file": "07_followup_scheduler.json", "trigger": "Medication Course End Date Calculation" },
+    { "id": "wf_08", "name": "Follow-up Reminder", "file": "08_followup_reminder.json", "trigger": "Cron Schedule (Daily 9 AM)" },
+    { "id": "wf_09", "name": "Doctor Information", "file": "09_doctor_information.json", "trigger": "WhatsApp Query" },
+    { "id": "wf_10", "name": "Patient Import", "file": "10_patient_import.json", "trigger": "Dashboard Upload Event" },
+    { "id": "wf_11", "name": "CSV/XLSX Processing", "file": "11_csv_xlsx_processing.json", "trigger": "File Drag & Drop Pipeline" },
+    { "id": "wf_12", "name": "Google Sheets Import", "file": "12_google_sheets_import.json", "trigger": "Google API Cron/Manual Trigger" },
+    { "id": "wf_13", "name": "Google Sheets Export/Sync", "file": "13_google_sheets_export_sync.json", "trigger": "Patient Record Updated Event" },
+    { "id": "wf_14", "name": "Bulk Messaging", "file": "14_bulk_messaging.json", "trigger": "Campaign Dispatch Trigger" },
+    { "id": "wf_15", "name": "Human Handoff", "file": "15_human_handoff.json", "trigger": "Low Confidence / Staff Keyword Event" },
+    { "id": "wf_16", "name": "AI Conversation", "file": "16_ai_conversation.json", "trigger": "Natural Language Hinglish Processor" },
+    { "id": "wf_17", "name": "Failed Message Retry", "file": "17_failed_message_retry.json", "trigger": "Exponential Backoff Retry Worker" },
+    { "id": "wf_18", "name": "Message Logging", "file": "18_message_logging.json", "trigger": "Inbound/Outbound Message Interceptor" },
+    { "id": "wf_19", "name": "Daily Reports", "file": "19_daily_reports.json", "trigger": "Cron Schedule (Daily 11:59 PM)" },
+    { "id": "wf_20", "name": "System Health Monitoring", "file": "20_system_health_monitoring.json", "trigger": "Heartbeat Poller (Every 5 mins)" }
+  ]
+}

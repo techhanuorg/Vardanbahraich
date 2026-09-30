@@ -1,0 +1,69 @@
+const express = require('express');
+const router = express.Router();
+const controller = require('../controllers/api.controller');
+const webhookController = require('../controllers/webhook.controller');
+const { authenticateToken, requireRole } = require('../middleware/auth.middleware');
+const { enforceTenantScope } = require('../middleware/tenant.middleware');
+const { validateWebhook } = require('../middleware/error.middleware');
+
+// Public Auth & Webhooks
+router.post('/auth/login', controller.login);
+router.post('/webhooks/openwa', validateWebhook, webhookController.handleWhatsAppWebhook);
+router.post('/webhooks/n8n', validateWebhook, webhookController.handleWhatsAppWebhook);
+
+// Protected API Routes (Authenticated + Tenant Scoped)
+router.use(authenticateToken);
+router.use(enforceTenantScope);
+
+// WhatsApp Gateway Session Management (QR & Pairing Code)
+router.get('/whatsapp/status', controller.getWhatsAppStatus);
+router.post('/whatsapp/qr/generate', controller.generateWhatsAppQR);
+router.post('/whatsapp/pairing/generate', controller.generateWhatsAppPairingCode);
+router.post('/whatsapp/connect', controller.connectWhatsAppSession);
+router.post('/whatsapp/disconnect', controller.disconnectWhatsAppSession);
+router.post('/whatsapp/test-chat', controller.testWhatsAppChat);
+
+// Dashboard Summary & Health
+router.get('/dashboard/summary', controller.getDashboardSummary);
+router.get('/health', controller.getSystemHealth);
+
+// Patients
+router.get('/patients', controller.listPatients);
+router.post('/patients', controller.createPatient);
+router.get('/patients/:id', controller.getPatientProfile);
+
+// Doctors
+router.get('/doctors', controller.listDoctors);
+router.post('/doctors', controller.createDoctor);
+router.put('/doctors/:id', controller.updateDoctor);
+router.delete('/doctors/:id', controller.deleteDoctor);
+
+// Appointments
+router.get('/appointments/slots', controller.getAvailableSlots);
+router.get('/appointments', controller.listAppointments);
+router.post('/appointments', controller.bookAppointment);
+router.put('/appointments/:id/status', controller.updateAppointmentStatus);
+
+// Follow-ups
+router.get('/followups', controller.listFollowups);
+router.post('/followups', controller.createFollowup);
+router.post('/followups/:id/reminder', controller.triggerFollowupReminder);
+
+// Imports & Google Sheets
+router.post('/imports/preview', controller.previewImport);
+router.post('/imports/:id/confirm', controller.confirmImport);
+router.get('/google/connection', controller.getGoogleConnection);
+router.post('/google/sync', controller.syncGoogleSheets);
+
+// Campaigns & Messages
+router.get('/campaigns', controller.listCampaigns);
+router.post('/campaigns', controller.createCampaign);
+router.post('/campaigns/:id/dispatch', controller.dispatchCampaign);
+router.get('/handoff/queue', controller.getHandoffQueue);
+router.post('/handoff/:id/resolve', controller.resolveHandoff);
+
+// Super Admin & Logs
+router.get('/admin/hospitals', requireRole('SUPER_ADMIN'), controller.listHospitals);
+router.get('/admin/audit-logs', controller.getAuditLogs);
+
+module.exports = router;

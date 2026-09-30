@@ -1,0 +1,31 @@
+{
+  "name": "01_Incoming_WhatsApp_Message",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "openwa-inbound",
+        "options": {}
+      },
+      "name": "OpenWA Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [250, 300]
+    },
+    {
+      "parameters": {
+        "url": "http://localhost:5000/api/webhooks/openwa",
+        "options": {}
+      },
+      "name": "Route to Node Backend API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 2,
+      "position": [450, 300]
+    }
+  ],
+  "connections": {
+    "OpenWA Webhook Trigger": {
+      "main": [[{ "node": "Route to Node Backend API", "type": "main", "index": 0 }]]
+    }
+  }
+}
