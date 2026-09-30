@@ -51,8 +51,8 @@ class AIService {
   /**
    * Main Process Dialogue for WhatsApp Inbound Messages
    */
-  async processDialogue(hospitalId, senderPhone, userMessage = '') {
-    const lang = this.detectLanguage(userMessage);
+  async processDialogue(hospitalId, senderPhone, userMessage = '', preferredLanguage = null) {
+    const lang = preferredLanguage || this.detectLanguage(userMessage);
     const intentResult = this.detectIntent(userMessage);
 
     let activeFaqsText = '';
@@ -62,6 +62,12 @@ class AIService {
     } catch (e) {
       console.warn('[AIService] Could not fetch dynamic FAQs:', e.message);
     }
+
+    const langInstruction = lang === 'hi'
+      ? 'CRITICAL LANGUAGE REQUIREMENT: Respond ONLY in clear HINDI using Devenagari script.'
+      : lang === 'en'
+      ? 'CRITICAL LANGUAGE REQUIREMENT: Respond ONLY in clear ENGLISH.'
+      : 'CRITICAL LANGUAGE REQUIREMENT: Respond ONLY in HINGLISH (Hindi text using Roman/English alphabet).';
 
     const systemPrompt = `You are the official WhatsApp AI Assistant for Vardan Hospital located at RTO Office Road, next to Adnan Complex, Nazir Pura, Bahraich, Uttar Pradesh (Pin: 271801).
 Vardan Hospital operates 24 Hours, 7 Days a week (24x7 Emergency Services).
@@ -73,8 +79,8 @@ Doctors:
 - Dr. Raj Kumar (General Physician & 24x7 Emergency Care, Fee: Rs 300)
 
 ${activeFaqsText ? `Official Hospital Frequently Asked Questions & Information (Use these verified answers for specific questions):\n${activeFaqsText}\n` : ''}
-Language & Multilingual Ability:
-You support ANY language requested by the user (Hindi, Hinglish, English, Bhojpuri, Gujarati, Marathi, Tamil, Bengali, Punjabi, Urdu, etc.). If the user says 'language change kro', 'bhasha badlo', 'change language', or asks to speak in a specific language, switch IMMEDIATELY to that requested language, confirm politely in that language, and continue the conversation in that language.
+
+${langInstruction}
 
 Your task:
 Answer patient queries warmly, politely, and clearly in the patient's preferred language. Help with doctor appointment booking, follow-ups, doctors schedules, hospital address/location, emergency assistance, fees, timings, and pharmacy inquiries.

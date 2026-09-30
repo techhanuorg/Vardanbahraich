@@ -17,6 +17,20 @@ function getCleanPhone(phone) {
   return res.normalized || String(phone).replace(/[^\d]/g, '');
 }
 
+function getLanguageSelectionPrompt() {
+  return `🌐 **Vardan Hospital Bahraich - Language Selection / भाषा चयन**\n\nNamaste! Kripya aage badhne ke liye apni pasandida bhasha (Language) chunein:\n\n1. **Hindi (हिंदी)**\n2. **Hinglish (Hindi + English)**\n3. **English**\n\n(Kripya **1, 2, ya 3** reply karein / Please reply **1, 2, or 3**)`;
+}
+
+function getWelcomeMenu(lang = 'hinglish') {
+  if (lang === 'hi') {
+    return `नमस्ते जी! **वर्दान अस्पताल बहराइच** व्हाट्सएप असिस्टेंट में आपका स्वागत है। 🏥\n\n📍 RTO ऑफिस रोड, नजीर पुरा, बहराइच (24x7 खुला)\n\nआप क्या करना चाहते हैं?\n\n1. डॉक्टर अपॉइंटमेंट बुक करें\n2. डॉक्टर एवं न्यूरोलॉजी कैंप समय\n3. अस्पताल का पता एवं मार्ग\n4. अपनी अपॉइंटमेंट चेक करें\n5. रिसेप्शनिस्ट / स्टाफ से बात करें\n\n(कृपया **1, 2, 3, 4 या 5** रिप्लाई करें)`;
+  }
+  if (lang === 'en') {
+    return `Welcome to **Vardan Hospital, Bahraich** WhatsApp Assistant. 🏥\n\n📍 RTO Office Road, Nazir Pura, Bahraich (24x7 Open)\n\nHow can we assist you today?\n\n1. Book Doctor Appointment\n2. Doctors & Neurology Camp Timings\n3. Hospital Address & Route\n4. Check My Appointment Status\n5. Talk to Hospital Staff / Receptionist\n\n(Please reply with **1, 2, 3, 4, or 5**)`;
+  }
+  return `Namaste ji! **Vardan Hospital, Bahraich** WhatsApp Assistant mein aapka swagat hai. 🏥\n\n📍 RTO Office Road, Nazir Pura, Bahraich (24x7 Open)\n\nAap kya karna chahte hain?\n\n1. Doctor Appointment Book Karein\n2. Doctors aur Neurology Camp Timings\n3. Hospital Address aur Route\n4. Meri Appointment Check Karein\n5. Receptionist se baat karein\n\n(Kripya **1, 2, 3, 4 ya 5** reply karein)`;
+}
+
 class ConversationManager {
   /**
    * Get or initialize session state for phone
@@ -26,6 +40,7 @@ class ConversationManager {
     if (!sessions.has(cleanPhone)) {
       sessions.set(cleanPhone, {
         step: 'IDLE',
+        language: null, // null until patient selects preferred language!
         doctorId: null,
         doctorName: null,
         appointmentDate: null,
@@ -45,8 +60,10 @@ class ConversationManager {
    */
   resetSession(phone) {
     const cleanPhone = getCleanPhone(phone);
+    const existingLang = sessions.get(cleanPhone)?.language || null;
     sessions.set(cleanPhone, {
       step: 'IDLE',
+      language: existingLang,
       doctorId: null,
       doctorName: null,
       appointmentDate: null,
@@ -68,7 +85,7 @@ class ConversationManager {
     const input = text.toLowerCase();
     const state = this.getSession(cleanPhone);
 
-    console.log(`[ConversationManager] Phone: ${cleanPhone} | Step: ${state.step} | Msg: "${text}"`);
+    console.log(`[ConversationManager] Phone: ${cleanPhone} | Step: ${state.step} | Lang: ${state.language} | Msg: "${text}"`);
 
     // -------------------------------------------------------------
     // 1. HUMAN HANDOFF CHECK & TAKEOVER
@@ -82,7 +99,7 @@ class ConversationManager {
         await HandoffService.resolveHandoff(hospitalId, activeHandoff?.id);
         state.isHumanHandoff = false;
         this.resetSession(cleanPhone);
-        return `🤖 **Vardan Hospital Automated WhatsApp Assistant Re-activated**\n\nNamaste! Main Vardan Hospital Assistant hoon. Aapki kya madad kar sakta hoon?\n\n1. Appointment Book Karein\n2. Doctors Timings\n3. Hospital Address\n4. Existing Appointment Check`;
+        return `🤖 **Vardan Hospital Automated WhatsApp Assistant Re-activated**\n\n` + getWelcomeMenu(state.language || 'hinglish');
       }
       // Pause automated bot response while human receptionist has taken over
       console.log(`[ConversationManager] Human Handoff active for ${cleanPhone}. Skipping automated bot reply.`);
@@ -115,6 +132,39 @@ class ConversationManager {
       await HandoffService.triggerHandoff(hospitalId, { phone: cleanPhone, reason: 'Patient requested receptionist' });
       state.isHumanHandoff = true;
       return `Namaste ji 🙏\n\n**Vardan Hospital Bahraich Receptionist/Staff** ko aapse connect kiya jaa raha hai. Kripya thodi der prateeksha karein.\n\n(Bot restart karne ke liye **reset** reply karein).`;
+    }
+
+    // -------------------------------------------------------------
+    // 4.5 LANGUAGE CHOICE & CHANGE HANDLING (MUST HAPPEN BEFORE OPTIONS!)
+    // -------------------------------------------------------------
+    const langChangeKeywords = ['bhasha badlo', 'change language', 'language', 'bhasha', 'language switch', 'change lang'];
+    if (langChangeKeywords.some(kw => input.includes(kw))) {
+      state.step = 'SELECT_LANGUAGE';
+      return getLanguageSelectionPrompt();
+    }
+
+    if (state.step === 'SELECT_LANGUAGE') {
+      if (input === '1' || input.includes('hindi') || input.includes('हिंदी')) {
+        state.language = 'hi';
+        state.step = 'IDLE';
+        return `✅ **भाषा: हिंदी चुनी गई।**\n\n` + getWelcomeMenu('hi');
+      } else if (input === '2' || input.includes('hinglish')) {
+        state.language = 'hinglish';
+        state.step = 'IDLE';
+        return `✅ **Language: Hinglish selected.**\n\n` + getWelcomeMenu('hinglish');
+      } else if (input === '3' || input.includes('english') || input === 'en') {
+        state.language = 'en';
+        state.step = 'IDLE';
+        return `✅ **Language: English selected.**\n\n` + getWelcomeMenu('en');
+      } else {
+        return `Kripya sahi bhasha chunne ke liye **1, 2, ya 3** reply karein / Please reply **1, 2, or 3**:\n\n1. **Hindi (हिंदी)**\n2. **Hinglish (Hindi + English)**\n3. **English**`;
+      }
+    }
+
+    // ENFORCE LANGUAGE SELECTION ON FIRST GREETING OR UNSET SESSION
+    if (!state.language) {
+      state.step = 'SELECT_LANGUAGE';
+      return getLanguageSelectionPrompt();
     }
 
     // -------------------------------------------------------------
@@ -370,18 +420,18 @@ class ConversationManager {
     // -------------------------------------------------------------
     const greetings = ['hi', 'hello', 'namaste', 'hey', 'start', 'menu', 'hosp', 'shuru'];
     if (greetings.some(g => input === g || input.startsWith(g))) {
-      return `Namaste ji 🙏\n**Vardan Hospital, Bahraich** WhatsApp Assistant mein aapka swagat hai.\n\n📍 RTO Office Road, Nazir Pura, Bahraich (24x7 Open)\n\nAap kya karna chahte hain?\n\n1. Appointment Book Karein\n2. Doctors aur Neurology Camp Timings\n3. Hospital Address aur Route\n4. Meri Appointment Check Karein\n5. Receptionist se baat karein\n\nKripya (1, 2, 3, 4 ya 5) reply karein.`;
+      return getWelcomeMenu(state.language || 'hinglish');
     }
 
     // -------------------------------------------------------------
-    // 10. AI GENERATIVE NLU FALLBACK (OpenRouter Llama 3.3 70B)
+    // 10. AI GENERATIVE NLU FALLBACK (Gemini 2.5 Flash / Llama 3.3 70B)
     // -------------------------------------------------------------
-    const aiResponse = await AIService.processDialogue(hospitalId, cleanPhone, text);
+    const aiResponse = await AIService.processDialogue(hospitalId, cleanPhone, text, state.language || 'hinglish');
     if (aiResponse?.replyText) {
       return aiResponse.replyText;
     }
 
-    return `Namaste ji 🙏\n**Vardan Hospital, Bahraich**\n\nAapki madad ke liye reply karein:\n1. Appointment Book Karein\n2. Doctor Timings\n3. Hospital Location\n4. Staff se baat karein`;
+    return getWelcomeMenu(state.language || 'hinglish');
   }
 }
 
