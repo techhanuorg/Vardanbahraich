@@ -99,77 +99,9 @@ const mockDb = {
       status: 'active'
     }
   ],
-  patients: [
-    {
-      id: 'pat_ramesh_kumar',
-      hospital_id: 'hosp_techhanu_001',
-      patient_code: 'PAT-10001',
-      name: 'Ramesh Kumar',
-      phone: '919876543210',
-      alternate_phone: '',
-      age: 42,
-      gender: 'male',
-      preferred_language: 'hi',
-      address: 'Nazir Pura',
-      city: 'Bahraich',
-      source: 'whatsapp',
-      consent_status: 'opted_in',
-      notes: 'General Physician Checkup',
-      created_at: new Date()
-    },
-    {
-      id: 'pat_sunita_devi',
-      hospital_id: 'hosp_techhanu_001',
-      patient_code: 'PAT-10002',
-      name: 'Sunita Devi',
-      phone: '919823456789',
-      alternate_phone: '',
-      age: 38,
-      gender: 'female',
-      preferred_language: 'hinglish',
-      address: 'RTO Office Road',
-      city: 'Bahraich',
-      source: 'whatsapp',
-      consent_status: 'opted_in',
-      notes: 'Neurology Consultation Camp registration',
-      created_at: new Date()
-    }
-  ],
-  appointments: [
-    {
-      id: 'apt_1001',
-      hospital_id: 'hosp_techhanu_001',
-      appointment_code: 'VRD-10482',
-      patient_id: 'pat_ramesh_kumar',
-      patient_name: 'Ramesh Kumar',
-      doctor_id: 'doc_amit_sharma',
-      doctor_name: 'Dr. Amit Sharma',
-      department_id: 'dept_genmed',
-      appointment_date: new Date().toISOString().split('T')[0],
-      appointment_time: '09:30:00',
-      status: 'confirmed',
-      booking_source: 'whatsapp',
-      notes: 'General Checkup at Vardan Hospital',
-      created_at: new Date()
-    }
-  ],
-  followups: [
-    {
-      id: 'fol_2001',
-      hospital_id: 'hosp_techhanu_001',
-      patient_id: 'pat_ramesh_kumar',
-      patient_name: 'Ramesh Kumar',
-      doctor_id: 'doc_amit_sharma',
-      doctor_name: 'Dr. Amit Sharma',
-      appointment_id: 'apt_1001',
-      start_date: new Date(Date.now() - 5 * 86400000).toISOString().split('T')[0],
-      duration_days: 7,
-      followup_date: new Date(Date.now() + 86400000).toISOString().split('T')[0],
-      status: 'scheduled',
-      reason: 'Medication Course & BP Review',
-      created_at: new Date()
-    }
-  ],
+  patients: [],
+  appointments: [],
+  followups: [],
   message_templates: [],
   messages: [],
   campaigns: [],

@@ -280,7 +280,7 @@ async function getDashboardSummary(req, res) {
         totalPatients,
         todayAppointmentsCount: todayAppointments.length,
         pendingFollowupsCount: pendingFollowups.length,
-        messagesSentToday: 142
+        messagesSentToday: mockDb.messages.length
       },
       todayAppointments,
       pendingFollowups: pendingFollowups.slice(0, 5),
