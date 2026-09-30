@@ -1,39 +1,50 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { Plus, Search, Filter, Download, MessageSquare, Eye, Edit } from 'lucide-react';
+import { Plus, Search, Filter, Download, MessageSquare, Eye, RefreshCw } from 'lucide-react';
+import api from '../services/api';
 
 export default function PatientsPage() {
-  const [patients, setPatients] = useState([
-    { id: 101, name: 'Ramesh Kumar', phone: '9876543210', age: 42, gender: 'Male', lastAppointment: '2026-09-23', nextFollowup: '2026-10-01', status: 'Active' },
-    { id: 102, name: 'Sunita Devi', phone: '9823456789', age: 38, gender: 'Female', lastAppointment: '2026-09-23', nextFollowup: '2026-09-30', status: 'Active' },
-    { id: 103, name: 'Arjun Singh', phone: '9812345678', age: 45, gender: 'Male', lastAppointment: '2026-09-23', nextFollowup: '2026-10-05', status: 'Active' },
-    { id: 104, name: 'Anita Devi', phone: '9711223344', age: 50, gender: 'Female', lastAppointment: '2026-09-18', nextFollowup: '2026-10-02', status: 'Active' },
-    { id: 105, name: 'Rahul Kumar', phone: '9811122233', age: 29, gender: 'Male', lastAppointment: '2026-09-20', nextFollowup: 'Tomorrow', status: 'Pending Followup' }
-  ]);
-
+  const [patients, setPatients] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [genderFilter, setGenderFilter] = useState('All');
   const [showAddModal, setShowAddModal] = useState(false);
   const [newPatient, setNewPatient] = useState({ name: '', phone: '', age: '', gender: 'Male', address: '' });
 
-  const handleAddPatient = (e) => {
+  const fetchPatients = async () => {
+    setLoading(true);
+    try {
+      const res = await api.get('/patients');
+      if (res.data?.data?.patients) {
+        setPatients(res.data.data.patients);
+      }
+    } catch (err) {
+      console.warn('Failed to fetch patients:', err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchPatients();
+  }, []);
+
+  const handleAddPatient = async (e) => {
     e.preventDefault();
     if (!newPatient.name || !newPatient.phone) return;
-    const added = {
-      id: 100 + patients.length + 1,
-      ...newPatient,
-      lastAppointment: new Date().toISOString().split('T')[0],
-      nextFollowup: 'Scheduled',
-      status: 'Active'
-    };
-    setPatients([added, ...patients]);
-    setShowAddModal(false);
-    setNewPatient({ name: '', phone: '', age: '', gender: 'Male', address: '' });
+    try {
+      await api.post('/patients', newPatient);
+      fetchPatients();
+      setShowAddModal(false);
+      setNewPatient({ name: '', phone: '', age: '', gender: 'Male', address: '' });
+    } catch (err) {
+      console.error('Failed to create patient:', err);
+    }
   };
 
   const filtered = patients.filter(p => {
-    const matchesSearch = p.name.toLowerCase().includes(searchTerm.toLowerCase()) || p.phone.includes(searchTerm);
-    const matchesGender = genderFilter === 'All' || p.gender === genderFilter;
+    const matchesSearch = (p.name || '').toLowerCase().includes(searchTerm.toLowerCase()) || (p.phone || '').includes(searchTerm);
+    const matchesGender = genderFilter === 'All' || (p.gender || '').toLowerCase() === genderFilter.toLowerCase();
     return matchesSearch && matchesGender;
   });
 
@@ -47,6 +58,9 @@ export default function PatientsPage() {
         </div>
 
         <div className="mt-2 sm:mt-0 flex items-center space-x-2">
+          <button onClick={fetchPatients} className="btn-secondary text-xs">
+            <RefreshCw className="w-3.5 h-3.5" /> Refresh
+          </button>
           <button onClick={() => setShowAddModal(true)} className="btn-primary text-xs">
             <Plus className="w-4 h-4" /> Add Patient
           </button>
@@ -87,47 +101,53 @@ export default function PatientsPage() {
       {/* Patients Data Table */}
       <div className="admin-card p-0 overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="admin-table">
-            <thead>
-              <tr>
-                <th className="w-24">Patient ID</th>
-                <th>Full Name</th>
-                <th>Phone Number</th>
-                <th>Age</th>
-                <th>Gender</th>
-                <th>Last Visit</th>
-                <th>Next Follow-up</th>
-                <th>Status</th>
-                <th className="text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map(p => (
-                <tr key={p.id} className="hover:bg-gray-50 transition-colors">
-                  <td className="font-mono text-gray-500 text-xs font-bold">PAT-{p.id}</td>
-                  <td className="font-bold text-gray-900">{p.name}</td>
-                  <td className="font-mono text-gray-700">{p.phone}</td>
-                  <td>{p.age} yrs</td>
-                  <td>{p.gender}</td>
-                  <td className="font-mono text-xs text-gray-600">{p.lastAppointment}</td>
-                  <td className="font-mono text-xs text-gray-600">{p.nextFollowup}</td>
-                  <td>
-                    <span className={p.status === 'Active' ? 'badge badge-success' : 'badge badge-warning'}>
-                      {p.status}
-                    </span>
-                  </td>
-                  <td className="text-right space-x-2">
-                    <Link to={`/patients/${p.id}`} className="text-blue-600 hover:text-blue-800 font-semibold text-xs inline-flex items-center gap-0.5">
-                      <Eye className="w-3 h-3" /> Profile
-                    </Link>
-                    <Link to="/messages" className="text-emerald-700 hover:text-emerald-900 font-semibold text-xs inline-flex items-center gap-0.5">
-                      <MessageSquare className="w-3 h-3" /> WhatsApp
-                    </Link>
-                  </td>
+          {loading ? (
+            <div className="p-8 text-center text-xs text-gray-500">Loading patients from database...</div>
+          ) : filtered.length === 0 ? (
+            <div className="p-8 text-center text-xs text-gray-500">
+              No patients found in system. Book an appointment on WhatsApp to add live patients automatically!
+            </div>
+          ) : (
+            <table className="admin-table">
+              <thead>
+                <tr>
+                  <th className="w-28">Patient ID</th>
+                  <th>Full Name</th>
+                  <th>Phone Number</th>
+                  <th>Age</th>
+                  <th>Gender</th>
+                  <th>Source</th>
+                  <th>Registered On</th>
+                  <th>Status</th>
+                  <th className="text-right">Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {filtered.map(p => (
+                  <tr key={p.id} className="hover:bg-gray-50 transition-colors">
+                    <td className="font-mono text-gray-500 text-xs font-bold">{p.patient_code || p.id}</td>
+                    <td className="font-bold text-gray-900">{p.name}</td>
+                    <td className="font-mono text-gray-700">{p.phone}</td>
+                    <td>{p.age ? `${p.age} yrs` : 'N/A'}</td>
+                    <td className="capitalize">{p.gender}</td>
+                    <td className="uppercase text-[10px] font-semibold text-emerald-700">{p.source || 'whatsapp'}</td>
+                    <td className="font-mono text-xs text-gray-600">{new Date(p.created_at || Date.now()).toLocaleDateString()}</td>
+                    <td>
+                      <span className="badge badge-success">Active</span>
+                    </td>
+                    <td className="text-right space-x-2">
+                      <Link to={`/patients/${p.id}`} className="text-blue-600 hover:text-blue-800 font-semibold text-xs inline-flex items-center gap-0.5">
+                        <Eye className="w-3 h-3" /> Profile
+                      </Link>
+                      <Link to="/messages" className="text-emerald-700 hover:text-emerald-900 font-semibold text-xs inline-flex items-center gap-0.5">
+                        <MessageSquare className="w-3 h-3" /> WhatsApp
+                      </Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
         </div>
       </div>
 
