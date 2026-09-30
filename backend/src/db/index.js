@@ -149,6 +149,76 @@ const mockDb = {
       keywords: 'emergency, accident, ambulance, helpline, serious, khoon, chest pain',
       status: 'active',
       created_at: new Date()
+    },
+    {
+      id: 'faq_106',
+      hospital_id: 'hosp_techhanu_001',
+      question: 'Neurology Camp kab lagta hai aur Senior Doctor kab aate hain?',
+      answer: '🧠 Visiting Senior Neurologist Dr. Neha Verma dwara Vardan Hospital Bahraich mein Har Saturday aur Sunday ko Special Neurology Camp aayojit kiya jata hai (Timing: 10:00 AM se 04:00 PM).\nConsultation Fee: ₹1000. Prior booking ke liye WhatsApp par 1 dabaayein.',
+      category: 'Timings',
+      keywords: 'neuro, neurologist, brain, dimag, camp, saturday, sunday, neha verma, camp kab hai',
+      status: 'active',
+      created_at: new Date()
+    },
+    {
+      id: 'faq_107',
+      hospital_id: 'hosp_techhanu_001',
+      question: 'Blood Test, Pathology Lab aur Digital X-Ray ki suvidha hai kya?',
+      answer: '🔬 Haan, Vardan Hospital mein In-House Pathology Lab aur Digital X-Ray unit 24 Ghante uplabdh hai. CBC, LFT, KFT, ECG aur Routine Blood Tests ki report samay par di jaati hai.',
+      category: 'Services',
+      keywords: 'blood test, pathology, lab, x-ray, ecg, test, khun ki janch, report',
+      status: 'active',
+      created_at: new Date()
+    },
+    {
+      id: 'faq_108',
+      hospital_id: 'hosp_techhanu_001',
+      question: 'Ambulance ki suvidha uplabdh hai kya?',
+      answer: '🚑 Haan, Vardan Hospital Bahraich mein 24x7 Patient Transport aur Emergency Ambulance service uplabdh hai.\n📞 Emergency Helpline: +91 98123 45678',
+      category: 'Emergency',
+      keywords: 'ambulance, gadi, transport, emergency vehicle, rto road',
+      status: 'active',
+      created_at: new Date()
+    },
+    {
+      id: 'faq_109',
+      hospital_id: 'hosp_techhanu_001',
+      question: 'Ayushman Card ya Health Insurance chalta hai kya?',
+      answer: '💳 Vardan Hospital mein cashless TPA Insurance aur Ayushman Bharat registration desk uplabdh hai. Kripya apna Ayushman Card / Health Card aur Aadhaar Card reception par dikhayein.',
+      category: 'Fees',
+      keywords: 'ayushman, card, insurance, free, cashless, tpa, policy, sarkari card',
+      status: 'active',
+      created_at: new Date()
+    },
+    {
+      id: 'faq_110',
+      hospital_id: 'hosp_techhanu_001',
+      question: 'Parking aur Wheelchair ki suvidha hai kya?',
+      answer: '♿ Haan, Vardan Hospital campus mein spacious Car & Bike Parking aur Senior Citizens & Patients ke liye Wheelchair & Ramp facility uplabdh hai.',
+      category: 'Services',
+      keywords: 'parking, wheelchair, ramp, car, bike, gadi parking, stretcher',
+      status: 'active',
+      created_at: new Date()
+    },
+    {
+      id: 'faq_111',
+      hospital_id: 'hosp_techhanu_001',
+      question: 'Patient se milne ka samay (Visiting Hours) kya hai?',
+      answer: '🕰️ Patient Visiting Hours: Subah 11:00 AM se 01:00 PM tak aur Shaam 05:00 PM se 07:00 PM tak. Infection control ke liye ek samay par kewal 2 attendant/visitor hi allowed hain.',
+      category: 'Timings',
+      keywords: 'visiting, milna, visitor, samay, attendant, patient se milna',
+      status: 'active',
+      created_at: new Date()
+    },
+    {
+      id: 'faq_112',
+      hospital_id: 'hosp_techhanu_001',
+      question: 'Dr. Amit Sharma General Physician ki OPD timings kya hain?',
+      answer: '👨‍⚕️ Dr. Amit Sharma (General Physician & General Medicine) ki OPD Monday se Saturday subah 09:00 AM se shaam 08:00 PM tak khuli rehti hai. Consultation Fee: ₹400.',
+      category: 'Timings',
+      keywords: 'amit sharma, opd, general medicine, physician, dr amit',
+      status: 'active',
+      created_at: new Date()
     }
   ],
   patients: [],
