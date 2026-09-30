@@ -46,12 +46,25 @@ class WhatsAppService {
       this.sock = makeWASocket({
         version,
         logger: pino({ level: 'silent' }),
-        printQRInTerminal: true,
+        printQRInTerminal: false,
         auth: state,
-        browser: ['Ubuntu', 'Chrome', '20.0.04']
+        browser: ['Vardan Hospital Cloud', 'Chrome', '120.0.0'],
+        keepAliveIntervalMs: 25000,
+        connectTimeoutMs: 60000,
+        defaultQueryTimeoutMs: 60000,
+        emitOwnEvents: false,
+        markOnlineOnConnect: true,
+        syncFullHistory: false,
+        retryRequestDelayMs: 3000
       });
 
-      this.sock.ev.on('creds.update', saveCreds);
+      this.sock.ev.on('creds.update', async () => {
+        try {
+          await saveCreds();
+        } catch (e) {
+          console.warn('[Baileys Creds Save Error]', e.message);
+        }
+      });
 
       // Handle Connection Updates (QR Code & Connection Status)
       this.sock.ev.on('connection.update', async (update) => {
@@ -87,16 +100,19 @@ class WhatsAppService {
 
         if (connection === 'close') {
           const statusCode = lastDisconnect?.error?.output?.statusCode;
-          const isConflict = statusCode === DisconnectReason.connectionReplaced || lastDisconnect?.error?.message?.includes('conflict');
-          const shouldReconnect = (statusCode !== DisconnectReason.loggedOut) && !isConflict;
+          const isLoggedOut = statusCode === DisconnectReason.loggedOut;
+          const shouldReconnect = !isLoggedOut;
 
-          console.log(`[Baileys Engine] Connection closed (Reason: ${lastDisconnect?.error?.message}). Reconnect: ${shouldReconnect}`);
+          console.log(`[Baileys Cloud Engine] Connection closed (Status: ${statusCode}, Reason: ${lastDisconnect?.error?.message}). Reconnect: ${shouldReconnect}`);
           
           this.sessionStatus = 'DISCONNECTED';
-          this.connectedPhone = null;
 
           if (shouldReconnect) {
+            console.log('🔄 [Baileys Cloud Engine] Auto-reconnecting to WhatsApp WebSocket in 5 seconds...');
             setTimeout(() => this.initBaileys(), 5000);
+          } else {
+            console.warn('⚠️ [Baileys Cloud Engine] Session logged out by WhatsApp phone. Requires new QR/Pairing Code.');
+            this.connectedPhone = null;
           }
         }
       });

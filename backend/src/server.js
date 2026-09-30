@@ -56,6 +56,26 @@ if (fs.existsSync(frontendDistPath)) {
   });
 }
 
+// 24x7 Cloud Anti-Sleep Keep-Alive Ping Service (Prevents Render Free Container Sleeping)
+const http = require('http');
+const https = require('https');
+
+function startCloudKeepAlivePing(port) {
+  const pingUrl = process.env.RENDER_EXTERNAL_URL || `http://localhost:${port}/api/health-check`;
+  console.log(`📡 [24x7 Cloud KeepAlive] Anti-Sleep Guard active for: ${pingUrl}`);
+  
+  setInterval(() => {
+    try {
+      const client = pingUrl.startsWith('https') ? https : http;
+      client.get(pingUrl, (res) => {
+        console.log(`💓 [24x7 KeepAlive Ping] Cloud Server online & active (Status: ${res.statusCode})`);
+      }).on('error', (err) => {
+        // Silently handle transient network warnings
+      });
+    } catch (e) {}
+  }, 300000); // Self-ping every 5 minutes (300s)
+}
+
 // Global Error Handler
 app.use(errorHandler);
 
@@ -74,4 +94,7 @@ app.listen(PORT, () => {
   } catch (err) {
     console.error('Failed to start ReminderScheduler:', err.message);
   }
+
+  // Start 24x7 Cloud Keep-Alive Ping
+  startCloudKeepAlivePing(PORT);
 });
