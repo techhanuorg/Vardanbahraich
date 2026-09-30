@@ -153,7 +153,7 @@ class ConversationManager {
     // -------------------------------------------------------------
 
     // -------------------------------------------------------------
-    // 8. STATEFUL APPOINTMENT BOOKING FLOW (SELECT DOCTOR -> COLLECT DETAILS)
+    // 8. STATEFUL APPOINTMENT BOOKING FLOW (DOCTOR -> FETCH AVAILABLE SLOTS (MAX 10 PM) -> DETAILS)
     // -------------------------------------------------------------
 
     // Real-time Today's Date
@@ -163,12 +163,11 @@ class ConversationManager {
     if (state.step === 'IDLE' && (input === '1' || input.includes('appointment') || input.includes('book') || input.includes('dikhaana') || input.includes('milna'))) {
       state.step = 'SELECT_DOCTOR';
       state.appointmentDate = todayStr;
-      state.appointmentTime = '11:30:00';
 
       return `🏥 **Vardan Hospital Bahraich - Appointment Booking (Aaj Ke Liye: ${todayStr})**\n\nKripya bataiye kis Doctor se appointment lena chahte hain?\n\n1. **Dr. Amit Sharma** (General Physician & General Medicine)\n2. **Dr. Neha Verma** (Visiting Senior Neurologist - Special Camp)\n3. **Dr. Raj Kumar** (General Physician & Emergency Care)\n\n(Kripya **1, 2, ya 3** reply karein)`;
     }
 
-    // STEP B: Doctor Selection -> Confirm Doctor and Immediately Request Patient Details
+    // STEP B: Doctor Selection -> Fetch ONLY AVAILABLE Slots up to 10:00 PM for TODAY!
     if (state.step === 'SELECT_DOCTOR') {
       let doc = null;
       if (input === '1' || input.includes('amit') || input.includes('general physician')) {
@@ -185,12 +184,59 @@ class ConversationManager {
 
       state.doctorId = doc.id;
       state.doctorName = doc.name;
-      state.step = 'COLLECT_PATIENT_DETAILS';
 
-      return `👨‍⚕️ Doctor Selected: **${doc.name}** (${doc.specialization})\n\nKripya patient ki jankari bhejein:\n\n1. **Patient Ka Naam (Full Name)**\n2. **Mobile Number**\n3. **Umar (Age)**\n4. **Gender (Male / Female)**\n\n*(Aap ek saath bhi reply kar sakte hain, e.g. "Nitin Singh, 9876543210, 25 saal, Male")*`;
+      // Fetch Available Slots for TODAY up to 10 PM!
+      const allSlots = await AppointmentService.getAvailableSlots(hospitalId, doc.id, todayStr);
+      const openSlots = allSlots.filter(s => s.available).slice(0, 6);
+
+      if (openSlots.length === 0) {
+        return `⚠️ Dr. ${doc.name} ke aaj (raat 10 baje tak) saare slots booked hain. Kripya kisi doosre doctor ko select karein.`;
+      }
+
+      state.availableSlots = openSlots;
+      state.step = 'SELECT_TIME_SLOT';
+
+      const slotListFormatted = openSlots.map((s, idx) => `${idx + 1}. **${s.formattedTime}**`).join('\n');
+
+      return `👨‍⚕️ Doctor Selected: **${doc.name}** (${doc.specialization})\n\n⏰ **Aaj Ke Khali Time Slots (Raat 10 Baje Tak)**:\n${slotListFormatted}\n\nKripya apna pasandida **Time Slot Number (1, 2, 3, etc.)** reply karein.`;
     }
 
-    // STEP C: Patient Details Collection & Today's Booking Finalization
+    // STEP C: Time Slot Selection -> Confirm Time & Immediately Request Patient Details
+    if (state.step === 'SELECT_TIME_SLOT') {
+      let chosenSlotObj = null;
+
+      // Check numeric choice 1, 2, 3...
+      if (/^\d+$/.test(text)) {
+        const idx = parseInt(text, 10) - 1;
+        if (idx >= 0 && state.availableSlots && idx < state.availableSlots.length) {
+          chosenSlotObj = state.availableSlots[idx];
+        }
+      }
+
+      // Check text matching time format (e.g. 10:00 AM, 11:30, 2 PM)
+      if (!chosenSlotObj && state.availableSlots) {
+        chosenSlotObj = state.availableSlots.find(s => 
+          input.includes(s.formattedTime.toLowerCase()) || 
+          input.includes(s.time.substring(0, 5))
+        );
+      }
+
+      // Fallback to first available slot if ambiguous
+      if (!chosenSlotObj && state.availableSlots && state.availableSlots.length > 0) {
+        chosenSlotObj = state.availableSlots[0];
+      }
+
+      if (!chosenSlotObj) {
+        return `Kripya khali time slots me se select karne ke liye slot ka number (**1, 2, 3**) reply karein.`;
+      }
+
+      state.appointmentTime = chosenSlotObj.time;
+      state.step = 'COLLECT_PATIENT_DETAILS';
+
+      return `⏰ Time Slot Selected: **${chosenSlotObj.formattedTime}**\n\nKripya patient ki jankari bhejein:\n\n1. **Patient Ka Naam (Full Name)**\n2. **Mobile Number**\n3. **Umar (Age)**\n4. **Gender (Male / Female)**\n\n*(Aap ek saath bhi reply kar sakte hain, e.g. "Nitin Singh, 9876543210, 25 saal, Male")*`;
+    }
+
+    // STEP D: Patient Details Collection & Today's Booking Finalization
     if (state.step === 'COLLECT_PATIENT_DETAILS') {
       // Extract Patient Details using AI NLU & Regex
       const extractedInfo = AIService.extractPatientData(text);
@@ -218,7 +264,7 @@ class ConversationManager {
       if (!state.patientGender) missingFields.push('Gender (Male / Female)');
 
       if (missingFields.length > 0) {
-        let capturedMsg = `Selected Doctor: **${state.doctorName}**\n`;
+        let capturedMsg = `Selected Doctor: **${state.doctorName}**\nTime Slot: **${state.appointmentTime}**\n`;
         if (state.patientName) capturedMsg += `- Name: ${state.patientName}\n`;
         if (state.patientAge) capturedMsg += `- Age: ${state.patientAge}\n`;
         if (state.patientGender) capturedMsg += `- Gender: ${state.patientGender}\n`;

@@ -5,18 +5,24 @@ const WhatsAppService = require('./WhatsAppService');
 
 class AppointmentService {
   /**
-   * Generate available time slots for a doctor on a specific date
+   * Generate available time slots for a doctor on a specific date (Max 10:00 PM)
    */
   async getAvailableSlots(hospitalId, doctorId, dateStr) {
     const doctor = await DoctorService.getDoctorById(hospitalId, doctorId);
     if (!doctor) return [];
 
-    const hours = doctor.available_hours || { start: '09:00', end: '17:00', slot_duration_mins: 30 };
+    const hours = doctor.available_hours || { start: '09:00', end: '22:00', slot_duration_mins: 30 };
     const duration = hours.slot_duration_mins || 30;
 
     const slots = [];
     const [startH, startM] = hours.start.split(':').map(Number);
-    const [endH, endM] = hours.end.split(':').map(Number);
+    let [endH, endM] = hours.end.split(':').map(Number);
+
+    // Max 10:00 PM (22:00) cutoff rule
+    if (endH > 22 || (endH === 22 && endM > 0)) {
+      endH = 22;
+      endM = 0;
+    }
 
     let curr = new Date(2026, 0, 1, startH, startM);
     const end = new Date(2026, 0, 1, endH, endM);
@@ -25,15 +31,21 @@ class AppointmentService {
       .filter(a => a.hospital_id === hospitalId && a.doctor_id === doctorId && a.appointment_date === dateStr && a.status !== 'cancelled')
       .map(a => a.appointment_time.substring(0, 5));
 
-    while (curr < end) {
+    while (curr <= end) {
       const timeString = curr.toTimeString().substring(0, 5);
-      const isBooked = bookedSlots.includes(timeString);
-
-      slots.push({
-        time: timeString,
-        available: !isBooked,
-        formattedTime: curr.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true })
-      });
+      const hourNum = curr.getHours();
+      
+      // Strict rule: up to 10:00 PM (22:00) max
+      if (hourNum <= 22) {
+        const isBooked = bookedSlots.includes(timeString);
+        if (!isBooked) {
+          slots.push({
+            time: timeString + ':00',
+            available: true,
+            formattedTime: curr.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true })
+          });
+        }
+      }
 
       curr.setMinutes(curr.getMinutes() + duration);
     }
