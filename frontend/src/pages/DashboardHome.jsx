@@ -106,61 +106,44 @@ export default function DashboardHome() {
         </div>
       </div>
 
-      {/* Main 2-Column Dashboard Sections */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        {/* LEFT COLUMN: Today's Appointments (2 Cols) */}
-        <div className="lg:col-span-2 admin-card space-y-3">
-          <div className="flex items-center justify-between border-b border-[#e5e7eb] pb-2.5">
-            <h3 className="font-bold text-[#111827] text-sm">Today's Appointments</h3>
-            <Link to="/appointments" className="text-xs text-[#2563eb] hover:underline font-semibold">View All</Link>
-          </div>
-
-          <div className="overflow-x-auto">
-            {todayAppointments.length === 0 ? (
-              <div className="p-6 text-center text-xs text-gray-500">
-                No appointments booked for today yet. New WhatsApp bookings will appear here instantly!
-              </div>
-            ) : (
-              <table className="admin-table text-xs">
-                <thead>
-                  <tr>
-                    <th>Token</th>
-                    <th>Patient Name</th>
-                    <th>Doctor Name</th>
-                    <th>Time Slot</th>
-                    <th>Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {todayAppointments.map(a => (
-                    <tr key={a.id} className="hover:bg-gray-50">
-                      <td className="font-mono text-emerald-700 font-bold">{a.token_number || 'TOKEN #01'}</td>
-                      <td className="font-bold text-[#111827]">{a.patient_name}</td>
-                      <td className="text-gray-700">{a.doctor_name}</td>
-                      <td className="font-mono text-gray-600">{a.appointment_time ? a.appointment_time.substring(0, 5) : '11:30'}</td>
-                      <td>
-                        <span className="badge badge-success">Confirmed</span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
+      {/* Today's Appointments Section */}
+      <div className="admin-card space-y-3">
+        <div className="flex items-center justify-between border-b border-[#e5e7eb] pb-2.5">
+          <h3 className="font-bold text-[#111827] text-sm">Today's Appointments</h3>
+          <Link to="/appointments" className="text-xs text-[#2563eb] hover:underline font-semibold">View All</Link>
         </div>
 
-        {/* RIGHT COLUMN: System Health & Quick Actions */}
-        <div className="space-y-4">
-          <div className="admin-card space-y-3">
-            <h3 className="font-bold text-[#111827] text-sm border-b border-[#e5e7eb] pb-2">WhatsApp AI Bot Status</h3>
-            <div className="flex items-center space-x-2 text-xs text-emerald-700 font-bold bg-emerald-50 border border-emerald-200 p-2.5 rounded-md">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-              <span>WhatsApp Baileys Engine Connected & Live</span>
+        <div className="overflow-x-auto">
+          {todayAppointments.length === 0 ? (
+            <div className="p-6 text-center text-xs text-gray-500">
+              No appointments booked for today yet. New WhatsApp bookings will appear here instantly!
             </div>
-            <p className="text-[11px] text-gray-500">
-              Patients booking appointments on WhatsApp are automatically added to the Patient Directory and synced to Google Sheets.
-            </p>
-          </div>
+          ) : (
+            <table className="admin-table text-xs">
+              <thead>
+                <tr>
+                  <th>Token</th>
+                  <th>Patient Name</th>
+                  <th>Doctor Name</th>
+                  <th>Time Slot</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {todayAppointments.map(a => (
+                  <tr key={a.id} className="hover:bg-gray-50">
+                    <td className="font-mono text-emerald-700 font-bold">{a.token_number || 'TOKEN #01'}</td>
+                    <td className="font-bold text-[#111827]">{a.patient_name}</td>
+                    <td className="text-gray-700">{a.doctor_name}</td>
+                    <td className="font-mono text-gray-600">{a.appointment_time ? a.appointment_time.substring(0, 5) : '11:30'}</td>
+                    <td>
+                      <span className="badge badge-success">Confirmed</span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
         </div>
       </div>
 
