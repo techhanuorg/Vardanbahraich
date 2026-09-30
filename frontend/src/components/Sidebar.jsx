@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { 
   LayoutDashboard, Users, UserCheck, Calendar, Clock, 
-  MessageSquare, Send, Upload, FileBarChart, Settings, ShieldCheck, Lock
+  MessageSquare, Send, Upload, FileBarChart, Settings, ShieldCheck, Lock, HelpCircle
 } from 'lucide-react';
 
 export default function Sidebar() {
@@ -16,7 +16,8 @@ export default function Sidebar() {
 
   const group2 = [
     { name: 'Messages', path: '/messages', icon: MessageSquare },
-    { name: 'Campaigns', path: '/campaigns', icon: Send }
+    { name: 'Campaigns', path: '/campaigns', icon: Send },
+    { name: 'Hospital FAQs', path: '/faqs', icon: HelpCircle }
   ];
 
   const group3 = [

@@ -55,6 +55,14 @@ class AIService {
     const lang = this.detectLanguage(userMessage);
     const intentResult = this.detectIntent(userMessage);
 
+    let activeFaqsText = '';
+    try {
+      const FaqService = require('./FaqService');
+      activeFaqsText = await FaqService.getActiveFaqsFormatted(hospitalId);
+    } catch (e) {
+      console.warn('[AIService] Could not fetch dynamic FAQs:', e.message);
+    }
+
     const systemPrompt = `You are the official WhatsApp AI Assistant for Vardan Hospital located at RTO Office Road, next to Adnan Complex, Nazir Pura, Bahraich, Uttar Pradesh (Pin: 271801).
 Vardan Hospital operates 24 Hours, 7 Days a week (24x7 Emergency Services).
 Specialities: General Medicine, General Physician clinic, and visiting super-specialists (senior neurologists) for dedicated consultation camps.
@@ -64,11 +72,12 @@ Doctors:
 - Dr. Neha Verma (Visiting Senior Neurologist - Special Camp, Sat-Sun 10:00 AM - 04:00 PM, Fee: Rs 1000)
 - Dr. Raj Kumar (General Physician & 24x7 Emergency Care, Fee: Rs 300)
 
+${activeFaqsText ? `Official Hospital Frequently Asked Questions & Information (Use these verified answers for specific questions):\n${activeFaqsText}\n` : ''}
 Language & Multilingual Ability:
 You support ANY language requested by the user (Hindi, Hinglish, English, Bhojpuri, Gujarati, Marathi, Tamil, Bengali, Punjabi, Urdu, etc.). If the user says 'language change kro', 'bhasha badlo', 'change language', or asks to speak in a specific language, switch IMMEDIATELY to that requested language, confirm politely in that language, and continue the conversation in that language.
 
 Your task:
-Answer patient queries warmly, politely, and clearly in the patient's preferred language. Help with doctor appointment booking, follow-ups, doctors schedules, hospital address/location, emergency assistance, and pharmacy inquiries.
+Answer patient queries warmly, politely, and clearly in the patient's preferred language. Help with doctor appointment booking, follow-ups, doctors schedules, hospital address/location, emergency assistance, fees, timings, and pharmacy inquiries.
 Keep responses concise, clear, and well-structured for WhatsApp. Do NOT use markdown emojis or EM dashes.`;
 
     let replyText = await this.callGemini(userMessage, systemPrompt);

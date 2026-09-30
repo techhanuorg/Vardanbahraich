@@ -62,6 +62,12 @@ router.post('/campaigns/:id/dispatch', controller.dispatchCampaign);
 router.get('/handoff/queue', controller.getHandoffQueue);
 router.post('/handoff/:id/resolve', controller.resolveHandoff);
 
+// FAQs Management
+router.get('/faqs', controller.listFaqs);
+router.post('/faqs', controller.createFaq);
+router.put('/faqs/:id', controller.updateFaq);
+router.delete('/faqs/:id', controller.deleteFaq);
+
 // Super Admin & Logs
 router.get('/admin/hospitals', requireRole('SUPER_ADMIN'), controller.listHospitals);
 router.get('/admin/audit-logs', controller.getAuditLogs);

@@ -133,6 +133,28 @@ class ConversationManager {
     }
 
     // -------------------------------------------------------------
+    // 5.5 DYNAMIC FAQ LOOKUP (LOCATION, TIMINGS, FEES, SERVICES, ETC.)
+    // -------------------------------------------------------------
+    if (state.step === 'IDLE' && input.length > 2 && input !== '1' && input !== '2' && input !== '4' && !input.startsWith('reset')) {
+      try {
+        const FaqService = require('./FaqService');
+        const activeFaqs = await FaqService.listFaqs(hospitalId, { status: 'active' });
+        const matchedFaq = activeFaqs.find(f => {
+          const q = f.question.toLowerCase();
+          const kwList = (f.keywords || '').toLowerCase().split(',').map(k => k.trim()).filter(Boolean);
+          if (q.includes(input)) return true;
+          return kwList.some(kw => kw.length >= 3 && input.includes(kw));
+        });
+
+        if (matchedFaq) {
+          return `❓ **${matchedFaq.question}**\n\n${matchedFaq.answer}`;
+        }
+      } catch (e) {
+        console.warn('[ConversationManager] FAQ Lookup error:', e.message);
+      }
+    }
+
+    // -------------------------------------------------------------
     // 6. HOSPITAL LOCATION / INFORMATION
     // -------------------------------------------------------------
     if (state.step === 'IDLE' && (input.includes('address') || input.includes('kahan') || input.includes('location') || input.includes('rto') || input.includes('rasta') || input === '3')) {

@@ -12,6 +12,7 @@ const CampaignService = require('../services/CampaignService');
 const HandoffService = require('../services/HandoffService');
 const WhatsAppService = require('../services/WhatsAppService');
 const AIService = require('../services/AIService');
+const FaqService = require('../services/FaqService');
 const AuditService = require('../services/AuditService');
 const HealthService = require('../services/HealthService');
 
@@ -300,6 +301,44 @@ async function getAuditLogs(req, res) {
   res.json({ success: true, data: logs });
 }
 
+// --- FAQ CONTROLLERS ---
+async function listFaqs(req, res) {
+  try {
+    const { category, search, status } = req.query;
+    const faqs = await FaqService.listFaqs(req.hospitalId, { category, search, status });
+    res.json({ success: true, data: faqs, total: faqs.length });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+async function createFaq(req, res) {
+  try {
+    const faq = await FaqService.createFaq(req.hospitalId, req.body);
+    res.status(201).json({ success: true, data: faq, message: 'FAQ created successfully' });
+  } catch (err) {
+    res.status(400).json({ success: false, message: err.message });
+  }
+}
+
+async function updateFaq(req, res) {
+  try {
+    const faq = await FaqService.updateFaq(req.hospitalId, req.params.id, req.body);
+    res.json({ success: true, data: faq, message: 'FAQ updated successfully' });
+  } catch (err) {
+    res.status(400).json({ success: false, message: err.message });
+  }
+}
+
+async function deleteFaq(req, res) {
+  try {
+    const deleted = await FaqService.deleteFaq(req.hospitalId, req.params.id);
+    res.json({ success: true, data: deleted, message: 'FAQ deleted successfully' });
+  } catch (err) {
+    res.status(400).json({ success: false, message: err.message });
+  }
+}
+
 module.exports = {
   login,
   getWhatsAppStatus,
@@ -334,5 +373,9 @@ module.exports = {
   getDashboardSummary,
   listHospitals,
   getAuditLogs,
-  testWhatsAppChat
+  testWhatsAppChat,
+  listFaqs,
+  createFaq,
+  updateFaq,
+  deleteFaq
 };

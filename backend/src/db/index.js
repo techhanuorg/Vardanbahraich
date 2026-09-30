@@ -99,6 +99,58 @@ const mockDb = {
       status: 'active'
     }
   ],
+  faqs: [
+    {
+      id: 'faq_101',
+      hospital_id: 'hosp_techhanu_001',
+      question: 'Vardan Hospital kahan hai / Address kya hai?',
+      answer: '📍 Vardan Hospital, RTO Office Road, Adnan Complex ke paas, Nazir Pura, Bahraich, Uttar Pradesh (Pin: 271801).\n📞 Helpline: +91 98123 45678',
+      category: 'Location',
+      keywords: 'address, location, kahan, rto, rasta, map, pata, location batao',
+      status: 'active',
+      created_at: new Date()
+    },
+    {
+      id: 'faq_102',
+      hospital_id: 'hosp_techhanu_001',
+      question: 'Hospital ke khulne ka samay / Timings kya hai?',
+      answer: '⏰ Vardan Hospital 24 Ghante Khula rehta hai (24x7 Emergency Services).\nGeneral Medicine OPD Mon-Sat (09:00 AM - 08:00 PM) tak chalti hai.',
+      category: 'Timings',
+      keywords: 'timing, open, samay, time, 24x7, emergency, kab khula, kab tak open hai',
+      status: 'active',
+      created_at: new Date()
+    },
+    {
+      id: 'faq_103',
+      hospital_id: 'hosp_techhanu_001',
+      question: 'Doctor ki fees kitni hai?',
+      answer: '💵 General Physician Consultation Fee: ₹400 | Emergency Doctor Fee: ₹300 | Visiting Senior Neurologist Camp Fee: ₹1000.',
+      category: 'Fees',
+      keywords: 'fee, fees, kitna lagega, paise, consultation, charge, kitne paise',
+      status: 'active',
+      created_at: new Date()
+    },
+    {
+      id: 'faq_104',
+      hospital_id: 'hosp_techhanu_001',
+      question: 'Dawa dukan / Pharmacy suvidha hai kya?',
+      answer: '💊 Haan, Vardan Hospital ke andar 24x7 In-House Chemist Shop (Dawa Dukan) uplabdh hai jahan sabhi certified dawaiyaan milti hain.',
+      category: 'Services',
+      keywords: 'dawa, medicine, chemist, pharmacy, medical store, tablet, syrup',
+      status: 'active',
+      created_at: new Date()
+    },
+    {
+      id: 'faq_105',
+      hospital_id: 'hosp_techhanu_001',
+      question: '24x7 Emergency helpline aur suvidha kya hai?',
+      answer: '🚨 Vardan Hospital mein 24 Hours Emergency medical care uplabdh hai.\n📞 Emergency Line: +91 98123 45678',
+      category: 'Emergency',
+      keywords: 'emergency, accident, ambulance, helpline, serious, khoon, chest pain',
+      status: 'active',
+      created_at: new Date()
+    }
+  ],
   patients: [],
   appointments: [],
   followups: [],

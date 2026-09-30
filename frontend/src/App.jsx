@@ -16,6 +16,7 @@ import CampaignsPage from './pages/CampaignsPage';
 import GoogleSheetsPage from './pages/GoogleSheetsPage';
 import ReportsPage from './pages/ReportsPage';
 import SettingsPage from './pages/SettingsPage';
+import FaqsPage from './pages/FaqsPage';
 import SuperAdminPage from './pages/SuperAdminPage';
 
 function DashboardLayout() {
@@ -40,6 +41,7 @@ function DashboardLayout() {
             <Route path="/messages" element={<MessagesPage />} />
             <Route path="/campaigns" element={<CampaignsPage />} />
             <Route path="/google-sheets" element={<GoogleSheetsPage />} />
+            <Route path="/faqs" element={<FaqsPage />} />
             <Route path="/reports" element={<ReportsPage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/super-admin" element={<SuperAdminPage />} />
