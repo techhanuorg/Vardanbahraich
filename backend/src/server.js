@@ -20,11 +20,14 @@ app.use((req, res, next) => {
   next();
 });
 
-// Root Ping
-app.get('/', (req, res) => {
+const path = require('path');
+const fs = require('fs');
+
+// Root Health Ping
+app.get('/api/health-check', (req, res) => {
   res.json({
     status: 'online',
-    service: 'Techhanu Hospital WhatsApp Automation Backend',
+    service: 'Vardan Hospital WhatsApp Automation System',
     version: '1.0.0',
     timestamp: new Date().toISOString()
   });
@@ -32,6 +35,26 @@ app.get('/', (req, res) => {
 
 // Register API Routes
 app.use('/api', apiRoutes);
+
+// Serve Frontend Static Build in Production / Render
+const frontendDistPath = path.join(__dirname, '../../frontend/dist');
+if (fs.existsSync(frontendDistPath)) {
+  console.log(`[Production Deployment] Serving static frontend from ${frontendDistPath}`);
+  app.use(express.static(frontendDistPath));
+  app.get('*', (req, res, next) => {
+    if (req.path.startsWith('/api')) return next();
+    res.sendFile(path.join(frontendDistPath, 'index.html'));
+  });
+} else {
+  app.get('/', (req, res) => {
+    res.json({
+      status: 'online',
+      service: 'Vardan Hospital WhatsApp Automation Backend',
+      version: '1.0.0',
+      timestamp: new Date().toISOString()
+    });
+  });
+}
 
 // Global Error Handler
 app.use(errorHandler);

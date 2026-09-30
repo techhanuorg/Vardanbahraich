@@ -1,0 +1,15 @@
+{
+  "name": "vardan-hospital-system",
+  "version": "1.0.0",
+  "description": "Vardan Hospital WhatsApp AI Automation & Management System",
+  "main": "backend/src/server.js",
+  "private": true,
+  "scripts": {
+    "postinstall": "npm install --prefix backend && npm install --prefix frontend",
+    "build": "npm run build --prefix frontend",
+    "start": "node backend/src/server.js"
+  },
+  "keywords": [],
+  "author": "Techhanu Team",
+  "license": "ISC"
+}
