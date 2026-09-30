@@ -9,8 +9,8 @@ export default function DashboardHome() {
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  const fetchSummary = async () => {
-    setLoading(true);
+  const fetchSummary = async (showLoading = false) => {
+    if (showLoading) setLoading(true);
     try {
       const res = await api.get('/dashboard/summary');
       if (res.data?.data) {
@@ -19,12 +19,17 @@ export default function DashboardHome() {
     } catch (err) {
       console.warn('Failed to fetch dashboard summary:', err.message);
     } finally {
-      setLoading(false);
+      if (showLoading) setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchSummary();
+    fetchSummary(true);
+    // Real-time automatic polling every 5 seconds
+    const interval = setInterval(() => {
+      fetchSummary(false);
+    }, 5000);
+    return () => clearInterval(interval);
   }, []);
 
   const metrics = summary?.metrics || {
