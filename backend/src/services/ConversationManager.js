@@ -120,7 +120,7 @@ class ConversationManager {
     // -------------------------------------------------------------
     // 5. EXISTING APPOINTMENT CHECK
     // -------------------------------------------------------------
-    if (input.includes('meri appointment') || input.includes('check appointment') || input.includes('my appointment') || input === '4') {
+    if (state.step === 'IDLE' && (input.includes('meri appointment') || input.includes('check appointment') || input.includes('my appointment') || input === '4')) {
       const apts = mockDb.appointments.filter(
         a => a.hospital_id === hospitalId && (a.patient_id === 'pat_' + cleanPhone || a.notes.includes(cleanPhone))
       );
@@ -135,7 +135,7 @@ class ConversationManager {
     // -------------------------------------------------------------
     // 6. HOSPITAL LOCATION / INFORMATION
     // -------------------------------------------------------------
-    if (input.includes('address') || input.includes('kahan') || input.includes('location') || input.includes('rto') || input.includes('rasta') || input === '3') {
+    if (state.step === 'IDLE' && (input.includes('address') || input.includes('kahan') || input.includes('location') || input.includes('rto') || input.includes('rasta') || input === '3')) {
       return `📍 **VARDAN HOSPITAL BAHRAICH**\n\n**Pata**: RTO Office Road, Adnan Complex ke paas, Nazir Pura, Bahraich, Uttar Pradesh (Pin: 271801).\n\n⏰ **Samay**: 24 Ghante Khula (24x7 Emergency Services).\n🏥 **Suvidhaen**: General Medicine, In-house Chemist Shop (Dawa Dukan), Wheelchair Accessible Parking, Sterilized Equipment.\n📞 **Helpline**: +91 98123 45678`;
     }
 
