@@ -7,7 +7,7 @@ const connectionString = process.env.DATABASE_URL || 'postgresql://postgres:post
 let pool;
 let isPgConnected = false;
 
-// Vardan Hospital In-Memory Data Store
+// Vardan Hospital In-Memory Data Store (Single Source of Truth)
 const mockDb = {
   hospitals: [
     {
@@ -116,7 +116,7 @@ const mockDb = {
       question: 'Hospital ke khulne ka samay / Timings kya hai?',
       answer: '⏰ Vardan Hospital 24 Ghante Khula rehta hai (24x7 Emergency Services).\nGeneral Medicine OPD Mon-Sat (09:00 AM - 08:00 PM) tak chalti hai.',
       category: 'Timings',
-      keywords: 'timing, open, samay, time, 24x7, emergency, kab khula, kab tak open hai',
+      keywords: 'timing, open, samay, time, 24x7, emergency, kab khula, kab tak open hai, khulta',
       status: 'active',
       created_at: new Date()
     },
@@ -219,6 +219,86 @@ const mockDb = {
       keywords: 'amit sharma, opd, general medicine, physician, dr amit',
       status: 'active',
       created_at: new Date()
+    },
+    {
+      id: 'faq_113',
+      hospital_id: 'hosp_techhanu_001',
+      question: 'Appointment kaise book karein / Procedure kya hai?',
+      answer: '📱 Appointment book karne ke liye WhatsApp par 1 reply karein ya reception hotline +91 98123 45678 par call karein. Aapko instant daily token number aur confirm slot mil jayega.',
+      category: 'General',
+      keywords: 'appointment, book, kaise, tarika, slot, token, parchi',
+      status: 'active',
+      created_at: new Date()
+    },
+    {
+      id: 'faq_114',
+      hospital_id: 'hosp_techhanu_001',
+      question: 'ICU aur Patient Admission suvidha hai kya?',
+      answer: '🏥 Haan, Vardan Hospital Bahraich mein Fully Equipped ICU (Intensive Care Unit), General Ward, Semi-Private aur Private Deluxe Rooms ki 24x7 admission facility uplabdh hai.',
+      category: 'Services',
+      keywords: 'icu, admission, bharti, ward, room, bed, admit',
+      status: 'active',
+      created_at: new Date()
+    },
+    {
+      id: 'faq_115',
+      hospital_id: 'hosp_techhanu_001',
+      question: 'Child Specialist / Bachho ke doctor kab milenge?',
+      answer: '👶 Dr. Priya Gupta (Pediatrics & Child Specialist) Vardan Hospital mein Monday se Saturday (10:00 AM - 05:00 PM) tak uplabdh rehte hain. Vaccination & Newborn care available.',
+      category: 'Timings',
+      keywords: 'child, bachha, pediatric, priya gupta, vaccine, teeka, newborn',
+      status: 'active',
+      created_at: new Date()
+    },
+    {
+      id: 'faq_116',
+      hospital_id: 'hosp_techhanu_001',
+      question: 'Emergency Doctor Dr. Raj Kumar ki timing kya hai?',
+      answer: '🚨 Dr. Raj Kumar (General Physician & Emergency Medical Officer) Vardan Hospital emergency unit mein 24 Ghante (24x7) uplabdh rehte hain. Fee: ₹300.',
+      category: 'Emergency',
+      keywords: 'raj kumar, raj, emergency doctor, raat me doctor, 24x7 doctor',
+      status: 'active',
+      created_at: new Date()
+    },
+    {
+      id: 'faq_117',
+      hospital_id: 'hosp_techhanu_001',
+      question: 'Report WhatsApp par mil sakti hai kya?',
+      answer: '📄 Haan, Pathology Lab aur X-Ray test reports ready hone par patient ke registered WhatsApp number par PDF format mein bhej di jaati hain.',
+      category: 'Services',
+      keywords: 'report, pdf, whatsapp, online report, result',
+      status: 'active',
+      created_at: new Date()
+    },
+    {
+      id: 'faq_118',
+      hospital_id: 'hosp_techhanu_001',
+      question: 'Payment ke liye UPI, PhonePe, Paytm ya Card chalta hai kya?',
+      answer: '💳 Haan, Vardan Hospital reception par Cash ke elawa UPI (GPay, PhonePe, Paytm), Debit Card aur Credit Card accept kiye jaate hain.',
+      category: 'Fees',
+      keywords: 'payment, upi, phonepe, gpay, paytm, card, cash, paise',
+      status: 'active',
+      created_at: new Date()
+    },
+    {
+      id: 'faq_119',
+      hospital_id: 'hosp_techhanu_001',
+      question: 'Sunday ko kaun se doctor milenge?',
+      answer: '🗓️ Sunday ko Vardan Hospital mein 24x7 Emergency Care & Emergency Doctor available rehte hain. Iske elawa Visiting Senior Neurologist Dr. Neha Verma Camp (10 AM - 4 PM) lagta hai.',
+      category: 'Timings',
+      keywords: 'sunday, itwar, ravivar, chutti, sunday open',
+      status: 'active',
+      created_at: new Date()
+    },
+    {
+      id: 'faq_120',
+      hospital_id: 'hosp_techhanu_001',
+      question: 'Appointment cancel ya reschedule kaise karein?',
+      answer: '🔄 Appointment reschedule ya cancel karne ke liye WhatsApp par "reset" likhein ya Reception Helpline +91 98123 45678 par call karke bataayein.',
+      category: 'General',
+      keywords: 'cancel, reschedule, date badlo, time badlo, radd',
+      status: 'active',
+      created_at: new Date()
     }
   ],
   patients: [],
@@ -233,6 +313,7 @@ const mockDb = {
   whatsapp_sessions: [],
   human_handoffs: [],
   audit_logs: [],
+  suggested_faqs: [],
   webhook_events: new Set()
 };
 
