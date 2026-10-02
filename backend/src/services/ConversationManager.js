@@ -168,6 +168,22 @@ class ConversationManager {
     }
 
     // -------------------------------------------------------------
+    // 4.8 PRESCRIPTION & FOLLOW-UP REPLY HANDLING
+    // -------------------------------------------------------------
+    const pendingPrescriptionFollowup = mockDb.followups.find(
+      f => f.hospital_id === hospitalId &&
+           (f.patient_id === 'pat_' + cleanPhone || f.patient_id === (mockDb.patients.find(p => p.phone === cleanPhone)?.id)) &&
+           f.status === 'prescription_requested'
+    );
+
+    if (pendingPrescriptionFollowup || state.step === 'WAITING_PRESCRIPTION_FOLLOWUP' || (input.includes('parcha') && (input.includes('din') || input.includes('baad') || input.includes('photo')))) {
+      const FollowupService = require('./FollowupService');
+      const reply = await FollowupService.processPrescriptionReply(hospitalId, cleanPhone, rawText);
+      state.step = 'IDLE';
+      return reply;
+    }
+
+    // -------------------------------------------------------------
     // 5. EXISTING APPOINTMENT CHECK
     // -------------------------------------------------------------
     if (state.step === 'IDLE' && (input.includes('meri appointment') || input.includes('check appointment') || input.includes('my appointment') || input === '4')) {

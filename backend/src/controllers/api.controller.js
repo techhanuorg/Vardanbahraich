@@ -205,6 +205,25 @@ async function createFollowup(req, res) {
   res.status(201).json({ success: true, data: fol, message: 'Follow-up scheduled' });
 }
 
+async function updateFollowup(req, res) {
+  try {
+    const fol = await FollowupService.updateFollowup(req.hospitalId, req.params.id, req.body);
+    res.json({ success: true, data: fol, message: 'Follow-up updated successfully' });
+  } catch (err) {
+    res.status(400).json({ success: false, message: err.message });
+  }
+}
+
+async function requestPrescriptionFollowup(req, res) {
+  try {
+    const { patientId, doctorId, appointmentId, phone } = req.body;
+    const fol = await FollowupService.requestPrescriptionFollowup(req.hospitalId, { patientId, doctorId, appointmentId, phone });
+    res.json({ success: true, data: fol, message: 'WhatsApp Prescription Request sent successfully' });
+  } catch (err) {
+    res.status(400).json({ success: false, message: err.message });
+  }
+}
+
 async function triggerFollowupReminder(req, res) {
   const fol = await FollowupService.triggerReminder(req.hospitalId, req.params.id);
   res.json({ success: true, data: fol, message: 'Follow-up reminder dispatched' });
@@ -483,6 +502,8 @@ module.exports = {
   updateAppointmentStatus,
   listFollowups,
   createFollowup,
+  updateFollowup,
+  requestPrescriptionFollowup,
   triggerFollowupReminder,
   previewImport,
   confirmImport,

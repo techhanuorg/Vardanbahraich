@@ -48,6 +48,8 @@ router.put('/appointments/:id/status', controller.updateAppointmentStatus);
 // Follow-ups
 router.get('/followups', controller.listFollowups);
 router.post('/followups', controller.createFollowup);
+router.put('/followups/:id', controller.updateFollowup);
+router.post('/followups/request-prescription', controller.requestPrescriptionFollowup);
 router.post('/followups/:id/reminder', controller.triggerFollowupReminder);
 
 const multer = require('multer');

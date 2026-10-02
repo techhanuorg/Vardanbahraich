@@ -220,6 +220,23 @@ class AppointmentService {
     apt.updated_at = new Date();
     if (cancelReason) apt.cancel_reason = cancelReason;
 
+    // Trigger WhatsApp Prescription & Follow-up auto-request on Visit Completion
+    if (status === 'completed') {
+      try {
+        const FollowupService = require('./FollowupService');
+        const patient = mockDb.patients.find(p => p.id === apt.patient_id);
+        const phone = patient ? patient.phone : null;
+        await FollowupService.requestPrescriptionFollowup(hospitalId, {
+          patientId: apt.patient_id,
+          doctorId: apt.doctor_id,
+          appointmentId: apt.id,
+          phone
+        });
+      } catch (err) {
+        console.warn('Failed to trigger auto prescription followup request:', err.message);
+      }
+    }
+
     return apt;
   }
 }
