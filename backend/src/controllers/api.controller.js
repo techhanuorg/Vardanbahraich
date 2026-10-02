@@ -221,6 +221,7 @@ async function previewImport(req, res) {
       filename = req.file.originalname;
       rowsOrBuffer = req.file.buffer;
       if (filename.endsWith('.xlsx') || filename.endsWith('.xls')) sourceType = 'excel';
+      else if (filename.endsWith('.vcf') || filename.endsWith('.vcard')) sourceType = 'vcard';
     }
 
     const result = await ImportService.processAndPreview(req.hospitalId || 'hosp_techhanu_001', filename, rowsOrBuffer, sourceType);

@@ -159,6 +159,15 @@ describe('Vardan Hospital System Fixes & Features Verification', () => {
       assert.strictEqual(updatedPatient.age, 50);
       assert.strictEqual(updatedPatient.address, 'RTO Road Bahraich');
     });
+
+    test('13. vCard (.vcf / .vcard) contact file import parsing', async () => {
+      const vcardText = `BEGIN:VCARD\nVERSION:3.0\nFN:Nitin Singh\nTEL;TYPE=CELL:+91 94511 83429\nNOTE:Age: 28, Gender: Male, Address: Bahraich\nEND:VCARD`;
+      const preview = await ImportService.processAndPreview(hospitalId, 'contacts.vcf', vcardText, 'vcard');
+      assert.strictEqual(preview.summary.totalRows, 1);
+      assert.strictEqual(preview.summary.validRows, 1);
+      assert.strictEqual(preview.previewRows[0].normalized_data.name, 'Nitin Singh');
+      assert.strictEqual(preview.previewRows[0].normalized_data.phone, '919451183429');
+    });
   });
 
   // -------------------------------------------------------------

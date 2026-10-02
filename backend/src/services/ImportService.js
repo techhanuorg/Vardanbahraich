@@ -35,13 +35,13 @@ function normalizeHeaderKey(key) {
   let k = String(key).replace(/^\uFEFF/, '').trim();
   const cleaned = k.toLowerCase().replace(/[^a-z0-9]/g, '');
 
-  if (['name', 'patientname', 'fullname', 'patient', 'patientenname'].includes(cleaned)) return 'name';
-  if (['phone', 'mobile', 'mobilenumber', 'phonenumber', 'whatsappnumber', 'contact', 'contactnumber', 'mobile1', 'phone1'].includes(cleaned)) return 'phone';
+  if (['name', 'patientname', 'fullname', 'patient', 'fn', 'formattedname'].includes(cleaned)) return 'name';
+  if (['phone', 'mobile', 'mobilenumber', 'phonenumber', 'whatsappnumber', 'contact', 'tel', 'cell'].includes(cleaned)) return 'phone';
   if (['age', 'umar', 'patientage', 'years'].includes(cleaned)) return 'age';
   if (['gender', 'sex'].includes(cleaned)) return 'gender';
   if (['dob', 'dateofbirth', 'birthdate'].includes(cleaned)) return 'date_of_birth';
-  if (['address', 'pata', 'location', 'city', 'fulladdress'].includes(cleaned)) return 'address';
-  if (['doctor', 'doctorname', 'assigneddoctor', 'docname'].includes(cleaned)) return 'doctor';
+  if (['address', 'pata', 'location', 'city', 'fulladdress', 'adr'].includes(cleaned)) return 'address';
+  if (['doctor', 'doctorname', 'assigneddoctor'].includes(cleaned)) return 'doctor';
   if (['department', 'dept'].includes(cleaned)) return 'department';
   if (['appointmentdate', 'aptdate'].includes(cleaned)) return 'appointment_date';
   if (['appointmenttime', 'apttime'].includes(cleaned)) return 'appointment_time';
@@ -50,23 +50,94 @@ function normalizeHeaderKey(key) {
   return k;
 }
 
+/**
+ * Parse vCard (.vcf / .vcard) text format
+ */
+function parseVCardText(vcardText) {
+  const text = stripBOM(vcardText);
+  const blocks = text.split(/BEGIN:VCARD/i).filter(b => b.trim().length > 0);
+  const rows = [];
+
+  for (const block of blocks) {
+    let name = '';
+    let phone = '';
+    let age = null;
+    let gender = 'unknown';
+    let address = '';
+
+    const lines = block.split(/\r?\n/);
+    for (const line of lines) {
+      const trimmed = line.trim();
+
+      // Extract Formatted Name (FN) or Name (N)
+      if (/^FN[;: ]/i.test(trimmed) || /^FN:/i.test(trimmed)) {
+        name = trimmed.replace(/^FN[;: ]+|^FN:/i, '').replace(/;/g, ' ').trim();
+      } else if (!name && (/^N[;: ]/i.test(trimmed) || /^N:/i.test(trimmed))) {
+        const parts = trimmed.replace(/^N[;: ]+|^N:/i, '').split(';').filter(Boolean);
+        name = parts.reverse().join(' ').trim();
+      }
+
+      // Extract Telephone Number (TEL)
+      if (/^TEL[;: ]/i.test(trimmed) || /^TEL:/i.test(trimmed)) {
+        const phoneVal = trimmed.replace(/^TEL.*?:/i, '').replace(/[^\d\+]/g, '').trim();
+        if (phoneVal && !phone) {
+          phone = phoneVal;
+        }
+      }
+
+      // Extract Address (ADR)
+      if (/^ADR[;: ]/i.test(trimmed) || /^ADR:/i.test(trimmed)) {
+        address = trimmed.replace(/^ADR.*?:/i, '').replace(/;/g, ' ').trim();
+      }
+
+      // Extract Note for Age/Gender
+      if (/^NOTE[;: ]/i.test(trimmed) || /^NOTE:/i.test(trimmed)) {
+        const noteVal = trimmed.replace(/^NOTE.*?:/i, '');
+        const ageM = noteVal.match(/(?:age|umar|saal)\s*[:=]?\s*(\d{1,3})/i);
+        if (ageM) age = parseInt(ageM[1], 10);
+        if (/female|mahila/i.test(noteVal)) gender = 'female';
+        else if (/male|purush/i.test(noteVal)) gender = 'male';
+      }
+    }
+
+    if (name || phone) {
+      rows.push({
+        Name: name || 'vCard Contact',
+        Phone: phone,
+        Age: age,
+        Gender: gender,
+        Address: address
+      });
+    }
+  }
+
+  return rows;
+}
+
 class ImportService {
   /**
-   * Parse CSV / XLSX / XLS Buffer or Raw Text into normalized objects
+   * Parse CSV / XLSX / XLS / VCF Buffer or Raw Text into normalized objects
    */
   parseFileData(fileBufferOrText, filename = 'import.csv') {
     const ext = filename.toLowerCase().substring(filename.lastIndexOf('.'));
     let rawRows = [];
 
-    if (ext === '.xlsx' || ext === '.xls') {
+    if (ext === '.vcf' || ext === '.vcard') {
+      const vcardStr = typeof fileBufferOrText === 'string' ? fileBufferOrText : fileBufferOrText.toString('utf-8');
+      rawRows = parseVCardText(vcardStr);
+    } else if (ext === '.xlsx' || ext === '.xls') {
       const workbook = xlsx.read(fileBufferOrText, { type: Buffer.isBuffer(fileBufferOrText) ? 'buffer' : 'base64' });
       const sheetName = workbook.SheetNames[0];
       const worksheet = workbook.Sheets[sheetName];
       rawRows = xlsx.utils.sheet_to_json(worksheet, { defval: '' });
     } else {
-      // CSV handling
+      // CSV or plain text handling
       let text = typeof fileBufferOrText === 'string' ? fileBufferOrText : fileBufferOrText.toString('utf-8');
       text = stripBOM(text);
+
+      if (text.includes('BEGIN:VCARD')) {
+        return parseVCardText(text);
+      }
 
       const delimiter = detectDelimiter(text);
       const lines = text.split(/\r?\n/).filter(line => line.trim().length > 0);
@@ -89,7 +160,7 @@ class ImportService {
   }
 
   /**
-   * Process raw CSV/XLSX text/JSON data, normalize rows, detect duplicates & invalid phone numbers
+   * Process raw CSV/XLSX/VCF text/JSON data, normalize rows, detect duplicates & invalid phone numbers
    */
   async processAndPreview(hospitalId, filename, rawInput, sourceType = 'csv') {
     let rawRows = [];
@@ -112,7 +183,7 @@ class ImportService {
         normalizedRow[normKey] = row[key];
       });
 
-      const name = (normalizedRow.name || 'Unknown Patient').trim();
+      const name = (normalizedRow.name || 'vCard Patient').trim();
       const rawPhone = (normalizedRow.phone || '').trim();
       const ageRaw = normalizedRow.age;
       const gender = (normalizedRow.gender || 'unknown').toLowerCase().trim();
@@ -191,7 +262,6 @@ class ImportService {
 
   /**
    * Confirm and execute import of valid records
-   * Merges non-blank fields into duplicate existing patients without overwriting existing data with empty values!
    */
   async confirmImport(hospitalId, importId, { mergeDuplicates = true } = {}) {
     const importRecord = mockDb.imports.find(i => i.hospital_id === hospitalId && i.id === importId);
@@ -213,10 +283,9 @@ class ImportService {
         row.status = 'imported';
         importedCount++;
       } else if (row.status === 'duplicate' && mergeDuplicates) {
-        // Merge non-blank fields into existing record!
         const existingPatient = mockDb.patients.find(p => p.hospital_id === hospitalId && p.phone === row.normalized_data.phone);
         if (existingPatient) {
-          if (!existingPatient.name || existingPatient.name === 'Unknown Patient') {
+          if (!existingPatient.name || existingPatient.name === 'Unknown Patient' || existingPatient.name === 'vCard Contact') {
             if (row.normalized_data.name) existingPatient.name = row.normalized_data.name;
           }
           if (!existingPatient.age && row.normalized_data.age) {

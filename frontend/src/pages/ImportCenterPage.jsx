@@ -59,8 +59,8 @@ export default function ImportCenterPage() {
   const processSelectedFile = async (file) => {
     if (!file) return;
     const ext = file.name.toLowerCase().substring(file.name.lastIndexOf('.'));
-    if (!['.csv', '.xlsx', '.xls'].includes(ext)) {
-      setError('Invalid file format. Please upload a .CSV, .XLSX, or .XLS file.');
+    if (!['.csv', '.xlsx', '.xls', '.vcf', '.vcard'].includes(ext)) {
+      setError('Invalid file format. Please upload a .CSV, .XLSX, .XLS, or .VCF (vCard) file.');
       return;
     }
 
@@ -84,7 +84,7 @@ export default function ImportCenterPage() {
       }
     } catch (err) {
       console.error('[Import Error]', err);
-      setError(err.response?.data?.message || 'Failed to parse file. Ensure it is a valid CSV or Excel file.');
+      setError(err.response?.data?.message || 'Failed to parse file. Ensure it is a valid CSV, Excel, or vCard (.vcf) file.');
     } finally {
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -135,7 +135,7 @@ export default function ImportCenterPage() {
         <div>
           <h1 className="text-xl font-bold text-gray-900 tracking-tight">Patient Import Center</h1>
           <p className="text-xs text-gray-500 mt-1">
-            Bulk upload patient contacts from CSV or Excel (.xlsx/.xls) files with automatic delimiter detection and phone normalization.
+            Bulk upload patient contacts from CSV, Excel (.xlsx/.xls), or Phone Contacts (.vcf / vCard) files with automatic phone normalization.
           </p>
         </div>
 
@@ -153,7 +153,7 @@ export default function ImportCenterPage() {
         type="file"
         ref={fileInputRef}
         onChange={handleFileSelect}
-        accept=".csv, .xlsx, .xls"
+        accept=".csv, .xlsx, .xls, .vcf, .vcard"
         className="hidden"
       />
 
@@ -182,7 +182,7 @@ export default function ImportCenterPage() {
             {uploading ? 'Processing File Preview...' : 'Click to Upload or Drag & Drop Contact File'}
           </h3>
           <p className="text-xs text-gray-500 mt-1">
-            Supports <span className="font-semibold text-gray-700">.CSV</span>, <span className="font-semibold text-gray-700">.XLSX</span>, and <span className="font-semibold text-gray-700">.XLS</span> formats.
+            Supports <span className="font-semibold text-gray-700">.CSV</span>, <span className="font-semibold text-gray-700">.XLSX</span>, <span className="font-semibold text-gray-700">.XLS</span>, and <span className="font-semibold text-gray-700">.VCF (vCard)</span> formats.
           </p>
           <p className="text-[11px] text-gray-400 mt-0.5">
             Auto-detects columns: Name, Mobile / Phone Number, Age, Gender, Address.
