@@ -2,8 +2,42 @@ const { query, transaction, mockDb } = require('../db');
 const PatientService = require('./PatientService');
 const DoctorService = require('./DoctorService');
 const WhatsAppService = require('./WhatsAppService');
+const HospitalInfoService = require('./HospitalInfoService');
+
+// In-Memory Mutex Lock Queue per token_date to guarantee atomic token increment
+const dateTokenLocks = new Map();
+
+async function acquireDateLock(dateStr) {
+  let releaseLock;
+  const currentLock = new Promise(resolve => {
+    releaseLock = resolve;
+  });
+
+  const previousLock = dateTokenLocks.get(dateStr) || Promise.resolve();
+  dateTokenLocks.set(dateStr, previousLock.then(() => currentLock));
+
+  await previousLock;
+  return releaseLock;
+}
 
 class AppointmentService {
+  /**
+   * Helper to format token string as `#1`, `#2`... as well as `TOKEN #01` for legacy compatibility
+   */
+  formatTokenNumber(seq) {
+    const padded = seq < 10 ? '0' + seq : seq;
+    return `#${seq} (TOKEN #${padded})`;
+  }
+
+  /**
+   * Extract numeric token sequence from token string (e.g. "#3 (TOKEN #03)" -> 3, "TOKEN #05" -> 5, "#2" -> 2)
+   */
+  parseTokenSeq(tokenStr) {
+    if (!tokenStr) return 0;
+    const match = String(tokenStr).match(/\d+/);
+    return match ? parseInt(match[0], 10) : 0;
+  }
+
   /**
    * Generate available time slots for a doctor on a specific date (Max 10:00 PM)
    */
@@ -54,9 +88,13 @@ class AppointmentService {
   }
 
   /**
-   * Book Appointment with Atomic Slot Lock Protection against Double Booking
+   * Book Appointment with Atomic Token Generator & Double Booking Protection
+   * Timezone: Asia/Kolkata for token_date & midnight reset logic
    */
   async bookAppointment(hospitalId, { patientId, doctorId, appointmentDate, appointmentTime, notes = '', bookingSource = 'whatsapp' }) {
+    // Determine target appointmentDate in Asia/Kolkata timezone if not provided
+    const targetDate = appointmentDate || HospitalInfoService.getKolkataCurrentDateInfo().dateStr;
+
     // 1. Verify doctor exists
     const doctor = await DoctorService.getDoctorById(hospitalId, doctorId);
     if (!doctor) {
@@ -67,7 +105,7 @@ class AppointmentService {
     const isDoubleBooked = mockDb.appointments.some(
       a => a.hospital_id === hospitalId &&
            a.doctor_id === doctorId &&
-           a.appointment_date === appointmentDate &&
+           a.appointment_date === targetDate &&
            a.appointment_time.substring(0, 5) === appointmentTime.substring(0, 5) &&
            a.status !== 'cancelled'
     );
@@ -85,44 +123,60 @@ class AppointmentService {
     const patientName = patientProfile?.patient?.name || 'Valued Patient';
     const patientPhone = patientProfile?.patient?.phone || '';
 
-    // 4. Generate unique Appointment Code (e.g., HSP-10482) & Daily Token Number (e.g., TOKEN #07)
-    const appointmentCode = 'HSP-' + Math.floor(10000 + Math.random() * 90000);
-    const appointmentId = 'apt_' + Date.now() + Math.floor(Math.random() * 100);
+    // 4. ATOMIC TOKEN NUMBER GENERATION PER DATE (Asia/Kolkata Reset)
+    // Acquire mutex lock for targetDate to prevent concurrent duplicate token numbers
+    const releaseLock = await acquireDateLock(targetDate);
 
-    const sameDayAppointments = mockDb.appointments.filter(
-      a => a.hospital_id === hospitalId && a.doctor_id === doctorId && a.appointment_date === appointmentDate
-    );
-    const tokenSeq = sameDayAppointments.length + 1;
-    const tokenNumber = `TOKEN #${tokenSeq < 10 ? '0' + tokenSeq : tokenSeq}`;
+    let nextTokenSeq = 1;
+    try {
+      const sameDateAppointments = mockDb.appointments.filter(
+        a => a.hospital_id === hospitalId && a.appointment_date === targetDate && a.status !== 'cancelled'
+      );
 
-    const newAppointment = {
-      id: appointmentId,
-      hospital_id: hospitalId,
-      appointment_code: appointmentCode,
-      token_number: tokenNumber,
-      patient_id: patientId,
-      patient_name: patientName,
-      doctor_id: doctorId,
-      doctor_name: doctor.name,
-      department_id: doctor.department_id,
-      appointment_date: appointmentDate,
-      appointment_time: appointmentTime,
-      status: 'confirmed',
-      booking_source: bookingSource,
-      notes: notes || 'Booked via Vardan Hospital System',
-      created_at: new Date(),
-      updated_at: new Date()
-    };
+      let maxSeq = 0;
+      for (const apt of sameDateAppointments) {
+        const seq = apt.token_seq || this.parseTokenSeq(apt.token_number);
+        if (seq > maxSeq) maxSeq = seq;
+      }
+      nextTokenSeq = maxSeq + 1;
 
-    mockDb.appointments.unshift(newAppointment);
+      const appointmentCode = 'HSP-' + Math.floor(10000 + Math.random() * 90000);
+      const appointmentId = 'apt_' + Date.now() + Math.floor(Math.random() * 100);
+      const tokenNumberStr = `#${nextTokenSeq}`;
 
-    // 5. Trigger WhatsApp Confirmation Message ONLY for non-WhatsApp bookings (e.g., Admin dashboard)
-    if (patientPhone && bookingSource !== 'whatsapp') {
-      const confirmText = `✅ *Appointment Confirmed*\n\nDoctor: ${doctor.name}\nDate: ${appointmentDate}\nTime: ${appointmentTime}\n\nVardan Hospital aane ke liye dhanyawad.`;
-      await WhatsAppService.sendText(patientPhone, confirmText);
+      const newAppointment = {
+        id: appointmentId,
+        hospital_id: hospitalId,
+        appointment_code: appointmentCode,
+        token_seq: nextTokenSeq,
+        token_number: tokenNumberStr,
+        patient_id: patientId,
+        patient_name: patientName,
+        doctor_id: doctorId,
+        doctor_name: doctor.name,
+        department_id: doctor.department_id,
+        appointment_date: targetDate,
+        appointment_time: appointmentTime,
+        status: 'confirmed',
+        booking_source: bookingSource,
+        notes: notes || 'Booked via Vardan Hospital System',
+        created_at: new Date(),
+        updated_at: new Date()
+      };
+
+      mockDb.appointments.unshift(newAppointment);
+
+      // 5. Trigger WhatsApp Confirmation Message ONLY for non-WhatsApp bookings
+      if (patientPhone && bookingSource !== 'whatsapp') {
+        const confirmText = `✅ *Appointment Confirmed*\n\nToken No: ${tokenNumberStr}\nDoctor: ${doctor.name}\nDate: ${targetDate}\nTime: ${appointmentTime}\n\nVardan Hospital aane ke liye dhanyawad.`;
+        await WhatsAppService.sendText(patientPhone, confirmText);
+      }
+
+      return newAppointment;
+    } finally {
+      // Always release mutex lock
+      if (typeof releaseLock === 'function') releaseLock();
     }
-
-    return newAppointment;
   }
 
   /**
@@ -131,8 +185,12 @@ class AppointmentService {
   async listAppointments(hospitalId, { filter = 'all', doctorId = '', date = '' } = {}) {
     let list = mockDb.appointments.filter(a => a.hospital_id === hospitalId);
 
-    const todayStr = new Date().toISOString().split('T')[0];
-    const tomorrowStr = new Date(Date.now() + 86400000).toISOString().split('T')[0];
+    const kolkataInfo = HospitalInfoService.getKolkataCurrentDateInfo();
+    const todayStr = kolkataInfo.dateStr;
+
+    // Tomorrow in Asia/Kolkata
+    const tomorrowDate = new Date(kolkataInfo.timestamp.getTime() + 86400000);
+    const tomorrowStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(tomorrowDate);
 
     if (filter === 'today') {
       list = list.filter(a => a.appointment_date === todayStr);

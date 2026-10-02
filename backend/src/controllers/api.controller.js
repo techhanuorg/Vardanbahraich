@@ -212,14 +212,27 @@ async function triggerFollowupReminder(req, res) {
 
 // --- IMPORT CONTROLLERS ---
 async function previewImport(req, res) {
-  const { filename, rows, sourceType } = req.body;
-  const result = await ImportService.processAndPreview(req.hospitalId, filename || 'import.csv', rows || [], sourceType || 'csv');
-  res.json({ success: true, data: result });
+  try {
+    let filename = req.body?.filename || 'import.csv';
+    let rowsOrBuffer = req.body?.rows || req.body?.content || req.body?.fileData;
+    let sourceType = req.body?.sourceType || 'csv';
+
+    if (req.file) {
+      filename = req.file.originalname;
+      rowsOrBuffer = req.file.buffer;
+      if (filename.endsWith('.xlsx') || filename.endsWith('.xls')) sourceType = 'excel';
+    }
+
+    const result = await ImportService.processAndPreview(req.hospitalId || 'hosp_techhanu_001', filename, rowsOrBuffer, sourceType);
+    res.json({ success: true, data: result });
+  } catch (err) {
+    res.status(400).json({ success: false, message: err.message });
+  }
 }
 
 async function confirmImport(req, res) {
-  const result = await ImportService.confirmImport(req.hospitalId, req.params.id);
-  await AuditService.logAction(req.hospitalId, { userId: req.user?.id, action: 'PATIENT_IMPORT', resource: 'imports', resourceId: req.params.id });
+  const result = await ImportService.confirmImport(req.hospitalId || 'hosp_techhanu_001', req.params.id, req.body || {});
+  await AuditService.logAction(req.hospitalId || 'hosp_techhanu_001', { userId: req.user?.id, action: 'PATIENT_IMPORT', resource: 'imports', resourceId: req.params.id });
   res.json({ success: true, data: result, message: 'Patients imported successfully' });
 }
 
@@ -339,6 +352,33 @@ async function deleteFaq(req, res) {
   }
 }
 
+async function listSuggestedFaqs(req, res) {
+  try {
+    const suggested = await FaqService.listSuggestedFaqs(req.hospitalId);
+    res.json({ success: true, data: suggested, total: suggested.length });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+async function approveSuggestedFaq(req, res) {
+  try {
+    const approvedFaq = await FaqService.approveSuggestedFaq(req.hospitalId, req.params.id, req.body);
+    res.json({ success: true, data: approvedFaq, message: 'Suggested FAQ approved and added to active FAQs' });
+  } catch (err) {
+    res.status(400).json({ success: false, message: err.message });
+  }
+}
+
+async function rejectSuggestedFaq(req, res) {
+  try {
+    const rejected = await FaqService.rejectSuggestedFaq(req.hospitalId, req.params.id);
+    res.json({ success: true, data: rejected, message: 'Suggested FAQ rejected' });
+  } catch (err) {
+    res.status(400).json({ success: false, message: err.message });
+  }
+}
+
 module.exports = {
   login,
   getWhatsAppStatus,
@@ -377,5 +417,8 @@ module.exports = {
   listFaqs,
   createFaq,
   updateFaq,
-  deleteFaq
+  deleteFaq,
+  listSuggestedFaqs,
+  approveSuggestedFaq,
+  rejectSuggestedFaq
 };

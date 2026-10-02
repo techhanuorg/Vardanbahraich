@@ -1,13 +1,15 @@
 require('dotenv').config();
 const axios = require('axios');
 const { normalizePhoneNumber } = require('../utils/phoneNormalizer');
+const HospitalInfoService = require('./HospitalInfoService');
+const DoctorService = require('./DoctorService');
+const FaqService = require('./FaqService');
 
 class AIService {
   constructor() {
     this.provider = process.env.AI_PROVIDER || 'gemini';
     this.primaryModel = process.env.AI_MODEL || 'gemini-2.5-flash';
 
-    // 15 Gemini API Keys Pool with automatic rotation & failover
     this.geminiKeyPool = [];
     for (let i = 1; i <= 15; i++) {
       const key = process.env[`GEMINI_API_KEY_${i}`];
@@ -17,7 +19,6 @@ class AIService {
     }
     this.currentGeminiKeyIndex = 0;
 
-    // OpenRouter Fallback Pool
     this.openrouterKeyPool = [];
     for (let i = 1; i <= 10; i++) {
       const key = process.env[`OPENROUTER_API_KEY_${i}`];
@@ -28,9 +29,6 @@ class AIService {
     this.currentOpenrouterKeyIndex = 0;
   }
 
-  /**
-   * Get Active Gemini API Key with Round-Robin Rotation across all 15 Gemini Keys
-   */
   getGeminiApiKey() {
     if (this.geminiKeyPool.length === 0) return null;
     const key = this.geminiKeyPool[this.currentGeminiKeyIndex];
@@ -38,9 +36,6 @@ class AIService {
     return key;
   }
 
-  /**
-   * Get Active OpenRouter API Key with Round-Robin Rotation
-   */
   getOpenRouterApiKey() {
     if (this.openrouterKeyPool.length === 0) return process.env.AI_API_KEY || null;
     const key = this.openrouterKeyPool[this.currentOpenrouterKeyIndex];
@@ -50,41 +45,155 @@ class AIService {
 
   /**
    * Main Process Dialogue for WhatsApp Inbound Messages
+   * Enforces 3-Tier Priority System & Strict NO-HALLUCINATION Policy
    */
   async processDialogue(hospitalId, senderPhone, userMessage = '', preferredLanguage = null) {
     const lang = preferredLanguage || this.detectLanguage(userMessage);
     const intentResult = this.detectIntent(userMessage);
+    const input = userMessage.trim().toLowerCase();
+    const kolkataInfo = HospitalInfoService.getKolkataCurrentDateInfo();
+    const hospSummary = HospitalInfoService.getHospitalSummary(hospitalId);
 
-    let activeFaqsText = '';
-    try {
-      const FaqService = require('./FaqService');
-      activeFaqsText = await FaqService.getActiveFaqsFormatted(hospitalId);
-    } catch (e) {
-      console.warn('[AIService] Could not fetch dynamic FAQs:', e.message);
+    // -------------------------------------------------------------
+    // PRIORITY 1 — LIVE / STRUCTURED DATABASE QUERY (DOCTORS, SCHEDULES, TIMINGS, LOCATION)
+    // -------------------------------------------------------------
+    
+    // 1A. Hospital Timing & Emergency Query
+    const isTimingQuery = /\b(open|khulta|khulne|samay|timing|timings|hours|24x7|kab tak)\b/i.test(input) && !input.includes('doctor') && !input.includes('dr');
+    if (isTimingQuery) {
+      const reply = `⏰ **Vardan Hospital Timings**:\n- Vardan Hospital 24 Ghante Khula Rehta Hai (24x7 Emergency Care & Admission Available).\n- OPD Timing: Monday to Saturday (09:00 AM to 08:00 PM).\n- Emergency Helpline: ${hospSummary.emergencyPhone}`;
+      return { success: true, intent: 'hospital_timing', language: lang, replyText: reply, requiresHandoff: false };
     }
 
+    // 1B. Doctor Query & Schedule
+    const isDoctorQuery = /\b(doctor|dr|timing|timings|aaj|kal|available|aate|schedule|fee|fees|opd|specialist|physician|neurologist|cardiologist|ent|child)\b/i.test(input);
+
+    if (isDoctorQuery) {
+      const liveDoctors = await DoctorService.listDoctors(hospitalId, { status: 'active' });
+
+      // Match doctor by name parts or specialization
+      const docMatch = liveDoctors.find(d => {
+        const nameParts = d.name.toLowerCase().replace('dr.', '').trim().split(/\s+/);
+        const specLower = (d.specialization || '').toLowerCase();
+        return nameParts.some(p => p.length >= 3 && input.includes(p)) ||
+               (specLower && input.includes(specLower));
+      });
+
+      if (docMatch) {
+        const isToday = input.includes('aaj') || (!input.includes('kal') && !input.includes('sunday') && !input.includes('monday') && !input.includes('tuesday') && !input.includes('wednesday') && !input.includes('thursday') && !input.includes('friday') && !input.includes('saturday'));
+        const targetDay = isToday ? kolkataInfo.dayName : (input.includes('kal') ? HospitalInfoService.getDayNameForDate(new Date(kolkataInfo.timestamp.getTime() + 86400000).toISOString().split('T')[0]) : kolkataInfo.dayName);
+        const isAvail = docMatch.available_days.some(day => day.toLowerCase() === targetDay.toLowerCase());
+
+        let reply = '';
+        if (lang === 'hi') {
+          reply = `👨‍⚕️ **${docMatch.name}** (${docMatch.specialization})\nयोग्यता: ${docMatch.qualification}\nफीस: ₹${docMatch.consultation_fee}\n\n`;
+          if (isAvail) {
+            reply += `✅ ${targetDay} को डॉक्टर उपलब्ध हैं। समय: ${docMatch.available_hours.start} से ${docMatch.available_hours.end}.`;
+          } else {
+            reply += `❌ ${targetDay} को डॉक्टर उपलब्ध नहीं हैं। उपलब्ध दिन: ${docMatch.available_days.join(', ')}.`;
+          }
+        } else {
+          reply = `👨‍⚕️ **${docMatch.name}** (${docMatch.specialization})\nQualification: ${docMatch.qualification}\nConsultation Fee: ₹${docMatch.consultation_fee}\n\n`;
+          if (isAvail) {
+            reply += `✅ Doctor is available on ${targetDay} (${docMatch.available_hours.start} - ${docMatch.available_hours.end}).`;
+          } else {
+            reply += `❌ Doctor is not scheduled on ${targetDay}. Available Days: ${docMatch.available_days.join(', ')}.`;
+          }
+        }
+
+        return { success: true, intent: 'doctor_info', language: lang, replyText: reply, requiresHandoff: false };
+      }
+
+      // Check unconfigured specialty query (e.g. Cardiologist, ENT, Dentist)
+      const specialtyKeywords = ['cardiologist', 'ent', 'dermatologist', 'eye doctor', 'dentist', 'skin doctor'];
+      const foundSpecialty = specialtyKeywords.find(sk => input.includes(sk));
+      if (foundSpecialty) {
+        await FaqService.recordSuggestedFaq(hospitalId, userMessage, `${foundSpecialty} specialist availability query`);
+        
+        return {
+          success: true,
+          intent: 'unknown_specialist',
+          language: lang,
+          replyText: 'Is information ka record abhi available nahi hai. Aap hospital reception se confirm kar sakte hain.',
+          requiresHandoff: false
+        };
+      }
+    }
+
+    // -------------------------------------------------------------
+    // PRIORITY 2 — FAQ / KNOWLEDGE BASE SEARCH
+    // -------------------------------------------------------------
+    try {
+      const activeFaqs = await FaqService.listFaqs(hospitalId, { status: 'active' });
+      const matchedFaq = activeFaqs.find(f => {
+        const q = f.question.toLowerCase();
+        const ans = f.answer.toLowerCase();
+        const kwList = (f.keywords || '').toLowerCase().split(',').map(k => k.trim()).filter(Boolean);
+        
+        if (q.includes(input) || input.includes(q)) return true;
+        
+        const inputWords = input.split(/\s+/).filter(w => w.length >= 3);
+        const matchKeyword = kwList.some(kw => input.includes(kw));
+        const matchQuestionWord = inputWords.filter(w => q.includes(w) || ans.includes(w)).length >= 2;
+        
+        return matchKeyword || matchQuestionWord;
+      });
+
+      if (matchedFaq) {
+        return {
+          success: true,
+          intent: 'faq_matched',
+          language: lang,
+          replyText: matchedFaq.answer,
+          requiresHandoff: false
+        };
+      }
+    } catch (e) {
+      console.warn('[AIService] FAQ lookup error:', e.message);
+    }
+
+    // -------------------------------------------------------------
+    // PRIORITY 3 — GENERAL AI WITH STRICT NO-HALLUCINATION GUARDRAIL
+    // -------------------------------------------------------------
+    let activeFaqsText = '';
+    try {
+      activeFaqsText = await FaqService.getActiveFaqsFormatted(hospitalId);
+    } catch (e) {}
+
+    const liveDocs = await DoctorService.listDoctors(hospitalId, { status: 'active' });
+    const docsFormatted = liveDocs.map(d => `- ${d.name} (${d.specialization}, Days: ${d.available_days.join('/')}, Time: ${d.available_hours.start}-${d.available_hours.end}, Fee: Rs ${d.consultation_fee})`).join('\n');
+
     const langInstruction = lang === 'hi'
-      ? 'CRITICAL LANGUAGE REQUIREMENT: Respond ONLY in clear HINDI using Devenagari script.'
+      ? 'Respond strictly in clear HINDI using Devenagari script.'
       : lang === 'en'
-      ? 'CRITICAL LANGUAGE REQUIREMENT: Respond ONLY in clear ENGLISH.'
-      : 'CRITICAL LANGUAGE REQUIREMENT: Respond ONLY in HINGLISH (Hindi text using Roman/English alphabet).';
+      ? 'Respond strictly in clear ENGLISH.'
+      : 'Respond strictly in HINGLISH (Hindi using Roman script).';
 
-    const systemPrompt = `You are the official WhatsApp AI Assistant for Vardan Hospital located at RTO Office Road, next to Adnan Complex, Nazir Pura, Bahraich, Uttar Pradesh (Pin: 271801).
-Vardan Hospital operates 24 Hours, 7 Days a week (24x7 Emergency Services).
-Specialities: General Medicine, General Physician clinic, and visiting super-specialists (senior neurologists) for dedicated consultation camps.
-Facilities: In-house Chemist / Pharmacy shop, Wheelchair-accessible parking lot, and sterilized medical equipment.
-Doctors:
-- Dr. Amit Sharma (General Physician & General Medicine, Mon-Sat 09:00 AM - 08:00 PM, Fee: Rs 400)
-- Dr. Neha Verma (Visiting Senior Neurologist - Special Camp, Sat-Sun 10:00 AM - 04:00 PM, Fee: Rs 1000)
-- Dr. Raj Kumar (General Physician & 24x7 Emergency Care, Fee: Rs 300)
+    const systemPrompt = `You are the official WhatsApp AI Assistant for Vardan Hospital.
+Current Timezone: Asia/Kolkata (Today is ${kolkataInfo.dayName}, Date: ${kolkataInfo.dateStr}).
 
-${activeFaqsText ? `Official Hospital Frequently Asked Questions & Information (Use these verified answers for specific questions):\n${activeFaqsText}\n` : ''}
+AUTHORIZED HOSPITAL DATA:
+Hospital Name: ${hospSummary.name}
+Address: ${hospSummary.address}
+Emergency Phone: ${hospSummary.emergencyPhone}
+Hours: ${hospSummary.hospitalHours.description}
+OPD: ${hospSummary.opdHours.generalOpd}
+Facilities: ${hospSummary.facilities.join(', ')}
+
+LIVE DOCTORS RECORD:
+${docsFormatted}
+
+OFFICIAL FAQS:
+${activeFaqsText}
 
 ${langInstruction}
 
-Your task:
-Answer patient queries warmly, politely, and clearly in the patient's preferred language. Help with doctor appointment booking, follow-ups, doctors schedules, hospital address/location, emergency assistance, fees, timings, and pharmacy inquiries.
-Keep responses concise, clear, and well-structured for WhatsApp. Do NOT use markdown emojis or EM dashes.`;
+CRITICAL NO-HALLUCINATION RULE:
+1. You MUST ONLY use the authorized hospital data provided above.
+2. NEVER invent or guess doctor names, timings, fees, hospital hours, facilities, departments, or emergency numbers.
+3. If the user asks for hospital-specific facts, doctor timings, or services that ARE NOT explicitly listed in the authorized data above, you MUST respond ONLY with exact text:
+"Is information ka record abhi available nahi hai. Aap hospital reception se confirm kar sakte hain."
+4. Do NOT make up any hospital information.`;
 
     let replyText = await this.callGemini(userMessage, systemPrompt);
 
@@ -96,6 +205,10 @@ Keep responses concise, clear, and well-structured for WhatsApp. Do NOT use mark
       replyText = this.generateLowLiteracyReply(intentResult.intent, {}, lang);
     }
 
+    if (replyText.includes('available nahi hai') || replyText.includes('confirm kar sakte hain')) {
+      await FaqService.recordSuggestedFaq(hospitalId, userMessage);
+    }
+
     return {
       success: true,
       intent: intentResult.intent,
@@ -105,121 +218,6 @@ Keep responses concise, clear, and well-structured for WhatsApp. Do NOT use mark
     };
   }
 
-  /**
-   * Call Google Gemini REST API with automatic failover key rotation across all 15 Gemini Keys
-   */
-  async callGemini(prompt, systemPrompt) {
-    if (this.geminiKeyPool.length === 0) return null;
-
-    const geminiModels = ['gemini-2.5-flash', 'gemini-1.5-flash', 'gemini-1.5-pro'];
-
-    for (const modelCandidate of geminiModels) {
-      let attempts = 0;
-      const maxAttempts = Math.min(this.geminiKeyPool.length, 15);
-
-      while (attempts < maxAttempts) {
-        const apiKey = this.getGeminiApiKey();
-        if (!apiKey) break;
-
-        try {
-          const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelCandidate}:generateContent?key=${apiKey}`;
-          const response = await axios.post(
-            endpoint,
-            {
-              contents: [
-                {
-                  role: 'user',
-                  parts: [
-                    { text: `${systemPrompt}\n\nUser Message: ${prompt}` }
-                  ]
-                }
-              ],
-              generationConfig: {
-                temperature: 0.3,
-                maxOutputTokens: 500
-              }
-            },
-            {
-              headers: { 'Content-Type': 'application/json' },
-              timeout: 8000
-            }
-          );
-
-          const candidateText = response.data?.candidates?.[0]?.content?.parts?.[0]?.text;
-          if (candidateText) {
-            console.log(`[Gemini API Success] Responded using model ${modelCandidate}`);
-            return candidateText.trim();
-          }
-        } catch (err) {
-          console.warn(`[Gemini Model ${modelCandidate} / Key Attempt ${attempts + 1} Error]: ${err.message}. Rotating key...`);
-          attempts++;
-        }
-      }
-    }
-
-    return null;
-  }
-
-  /**
-   * Call OpenRouter API as fallback
-   */
-  async callOpenRouter(prompt, systemPrompt) {
-    if (this.openrouterKeyPool.length === 0) return null;
-
-    const fallbackModels = [
-      'meta-llama/llama-3.3-70b-instruct',
-      'openai/gpt-4o-mini',
-      'deepseek/deepseek-chat'
-    ];
-
-    for (const modelCandidate of fallbackModels) {
-      let attempts = 0;
-      const maxAttempts = Math.min(this.openrouterKeyPool.length, 5);
-
-      while (attempts < maxAttempts) {
-        const apiKey = this.getOpenRouterApiKey();
-        if (!apiKey) break;
-
-        try {
-          const response = await axios.post(
-            'https://openrouter.ai/api/v1/chat/completions',
-            {
-              model: modelCandidate,
-              messages: [
-                { role: 'system', content: systemPrompt },
-                { role: 'user', content: prompt }
-              ],
-              temperature: 0.3
-            },
-            {
-              headers: {
-                'Authorization': `Bearer ${apiKey}`,
-                'HTTP-Referer': 'https://vardanhospital.com',
-                'X-Title': 'Vardan Hospital WhatsApp Automation',
-                'Content-Type': 'application/json'
-              },
-              timeout: 8000
-            }
-          );
-
-          const content = response.data?.choices?.[0]?.message?.content;
-          if (content) {
-            console.log(`[OpenRouter Success] Responded using model: ${modelCandidate}`);
-            return content;
-          }
-        } catch (err) {
-          console.warn(`[OpenRouter Error]: ${err.message}. Retrying...`);
-          attempts++;
-        }
-      }
-    }
-
-    return null;
-  }
-
-  /**
-   * Detect User Language (Hindi, Hinglish, English)
-   */
   detectLanguage(text = '') {
     const input = text.toLowerCase();
     const hindiRegex = /[\u0900-\u097F]/;
@@ -231,35 +229,27 @@ Keep responses concise, clear, and well-structured for WhatsApp. Do NOT use mark
     return 'en';
   }
 
-  /**
-   * Detect User Intent
-   */
   detectIntent(text = '') {
     const input = text.toLowerCase();
 
-    // Emergency Detection
     const emergencyKeywords = ['chest pain', 'blood loss', 'heart attack', 'unconscious', 'emergency', 'saans nahi aari', 'sine me dard', 'accidents', 'behoshi', 'emergency 24x7'];
     if (emergencyKeywords.some(kw => input.includes(kw))) {
       return { intent: 'emergency_medical', confidence: 0.99, requiresHandoff: true };
     }
 
-    // Human Staff Request
     const handoffKeywords = ['staff', 'human', 'baat karni hai', 'receptionist', 'manager', 'shikayat', 'agent'];
     if (handoffKeywords.some(kw => input.includes(kw))) {
       return { intent: 'human_staff_request', confidence: 0.95, requiresHandoff: true };
     }
 
-    // Hospital Address / Location Inquiry
     if (input.includes('address') || input.includes('kahan') || input.includes('location') || input.includes('rto') || input.includes('rasta')) {
       return { intent: 'hospital_location', confidence: 0.92, requiresHandoff: false };
     }
 
-    // Doctor Info & Visiting Specialist Camps
     if (input.includes('doctor') || input.includes('kab') || input.includes('timings') || input.includes('fee') || input.includes('neurologist') || input.includes('physician')) {
       return { intent: 'doctor_info', confidence: 0.90, requiresHandoff: false };
     }
 
-    // Appointment Booking Intent
     if (input.includes('appointment') || input.includes('book') || input.includes('dikhaana') || input.includes('milna') || input.includes('slot')) {
       return { intent: 'appointment_booking', confidence: 0.92, requiresHandoff: false };
     }
@@ -267,9 +257,6 @@ Keep responses concise, clear, and well-structured for WhatsApp. Do NOT use mark
     return { intent: 'general_inquiry', confidence: 0.70, requiresHandoff: false };
   }
 
-  /**
-   * Extract patient data from unstructured text input (handles any format)
-   */
   extractPatientData(text = '') {
     const input = text.trim();
     let name = null;
@@ -277,20 +264,17 @@ Keep responses concise, clear, and well-structured for WhatsApp. Do NOT use mark
     let gender = null;
     let phone = null;
 
-    // 1. Phone Number Extraction (10-digit Indian Mobile)
     const phoneMatch = input.match(/(?:\+91|91)?\s*([6-9]\d{9})/);
     if (phoneMatch) {
       phone = '91' + phoneMatch[1];
     }
 
-    // 2. Gender Extraction
-    if (/\b(?:female|aurat|mahila|woman|girl|lady)\b/i.test(input) || /\bfemale\b/i.test(input)) {
+    if (/\b(?:female|aurat|mahila|woman|girl|lady)\b/i.test(input)) {
       gender = 'female';
-    } else if (/\b(?:male|aadmi|man|boy|purush)\b/i.test(input) || /\bmale\b/i.test(input)) {
+    } else if (/\b(?:male|aadmi|man|boy|purush)\b/i.test(input)) {
       gender = 'male';
     }
 
-    // 3. Age Extraction
     const ageMatch = input.match(/(?:age|umar|saal|years|yr|yrs)\s*[:=]?\s*(\d{1,3})|\b(\d{1,2})\s*(?:saal|years|yr|yrs)/i);
     if (ageMatch) {
       age = parseInt(ageMatch[1] || ageMatch[2], 10);
@@ -307,60 +291,28 @@ Keep responses concise, clear, and well-structured for WhatsApp. Do NOT use mark
       }
     }
 
-    // 4. Name Extraction
     const nameMatch = input.match(/(?:naam|name|i am|mera naam is|mera naam)\s+([A-Za-z\s]+?)(?=\s+(?:hai|is|number|phone|age|umar|male|female|\d+|$))/i);
     if (nameMatch && nameMatch[1].trim()) {
       name = nameMatch[1].trim();
-    } else {
-      let cleaned = input
-        .replace(/(?:\+91|91)?\s*[6-9]\d{9}/g, '')
-        .replace(/(?:age|umar|saal|years|yr|yrs)\s*[:=]?\s*\d{1,3}/gi, '')
-        .replace(/\b(?:male|female|purush|mahila|aadmi|aurat|man|woman|boy|girl|saal|years|yr|yrs)\b/gi, '')
-        .replace(/\b(?:naam|name|mera|hai|is|number|phone|patient)\b/gi, '')
-        .replace(/[0-9]/g, '')
-        .replace(/[^A-Za-z\s]/g, '')
-        .trim();
-
-      if (cleaned.length >= 2) {
-        name = cleaned.replace(/\s+/g, ' ');
-      }
     }
 
-    const isComplete = Boolean(name && age && gender);
-
     return {
-      extracted: {
-        name: name || 'Unknown Patient',
-        phone: phone || '919876543210',
-        age: age || 30,
-        gender: gender || 'male'
-      },
+      extracted: { name: name || 'Unknown Patient', phone: phone || '919876543210', age: age || 30, gender: gender || 'male' },
       rawExtracted: { name, phone, age, gender },
-      isComplete
+      isComplete: Boolean(name && age && gender)
     };
   }
 
-  /**
-   * Low-Literacy Hinglish/Hindi Structured Dialogue Generator (Fallback)
-   */
   generateLowLiteracyReply(intent, state = {}, userLanguage = 'hinglish') {
     if (intent === 'emergency_medical') {
       return `VARDAN HOSPITAL EMERGENCY (24x7)\n\nKripya turant hospital emergency room mein pahuche:\nRTO Office Road, Next to Adnan Complex, Nazir Pura, Bahraich (Pin: 271801)\nEmergency Line: +91 98123 45678\n\nHospital Medical Staff ko soochit kar diya gaya hai.`;
-    }
-
-    if (intent === 'human_staff_request') {
-      return `Namaste ji.\n\nVardan Hospital Bahraich Receptionist/Staff ko aapse connect kiya jaa raha hai. Kripya thodi der prateeksha karein.`;
     }
 
     if (intent === 'hospital_location') {
       return `VARDAN HOSPITAL BAHRAICH\n\nPata: RTO Office Road, Adnan Complex ke paas, Nazir Pura, Bahraich (Pin: 271801).\n\nSamay: 24 Ghante Khula (24x7 Emergency Services).\nSuvidhaen: General Medicine, In-house Chemist Shop (Dawa Dukan), Wheelchair Accessible Parking.`;
     }
 
-    if (intent === 'doctor_info') {
-      return `Vardan Hospital Bahraich - Doctor Timings:\n\n1. Dr. Amit Sharma (General Physician & General Medicine)\n   Timing: Mon-Sat (09:00 AM - 08:00 PM) | Fee: Rs 400\n\n2. Dr. Neha Verma (Visiting Senior Neurologist - Special Camp)\n   Timing: Sat & Sun (10:00 AM - 04:00 PM) | Fee: Rs 1000\n\n3. Dr. Raj Kumar (General Physician & Emergency Care)\n   Timing: 24x7 Available | Fee: Rs 300\n\nAppointment booking ke liye 1 reply karein.`;
-    }
-
-    return `Namaste ji.\nVardan Hospital, Bahraich WhatsApp Assistant mein aapka swagat hai.\n\nRTO Office Road, Nazir Pura, Bahraich (24x7 Open)\n\nAapko kya jankari chahiye?\n\n1. Doctor Appointment Booking\n2. Doctors aur Neurology Camp Timings\n3. Hospital Address aur Route\n4. Staff se baat karein\n\nKripya (1, 2, 3 ya 4) reply karein.`;
+    return `Is information ka record abhi available nahi hai. Aap hospital reception se confirm kar sakte hain.`;
   }
 }
 

@@ -1,23 +1,124 @@
+const xlsx = require('xlsx');
 const { mockDb } = require('../db');
 const { normalizePhoneNumber } = require('../utils/phoneNormalizer');
 const PatientService = require('./PatientService');
 
+/**
+ * Strip UTF-8 BOM from string
+ */
+function stripBOM(content) {
+  if (typeof content === 'string' && content.charCodeAt(0) === 0xFEFF) {
+    return content.slice(1);
+  }
+  return content;
+}
+
+/**
+ * Automatically detect CSV delimiter (comma, semicolon, tab)
+ */
+function detectDelimiter(text) {
+  const sample = text.split(/\r?\n/)[0] || '';
+  const commas = (sample.match(/,/g) || []).length;
+  const semicolons = (sample.match(/;/g) || []).length;
+  const tabs = (sample.match(/\t/g) || []).length;
+
+  if (semicolons > commas && semicolons > tabs) return ';';
+  if (tabs > commas && tabs > semicolons) return '\t';
+  return ',';
+}
+
+/**
+ * Header Normalization Dictionary
+ */
+function normalizeHeaderKey(key) {
+  if (!key) return '';
+  let k = String(key).replace(/^\uFEFF/, '').trim();
+  const cleaned = k.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+  if (['name', 'patientname', 'fullname', 'patient', 'patientenname'].includes(cleaned)) return 'name';
+  if (['phone', 'mobile', 'mobilenumber', 'phonenumber', 'whatsappnumber', 'contact', 'contactnumber', 'mobile1', 'phone1'].includes(cleaned)) return 'phone';
+  if (['age', 'umar', 'patientage', 'years'].includes(cleaned)) return 'age';
+  if (['gender', 'sex'].includes(cleaned)) return 'gender';
+  if (['dob', 'dateofbirth', 'birthdate'].includes(cleaned)) return 'date_of_birth';
+  if (['address', 'pata', 'location', 'city', 'fulladdress'].includes(cleaned)) return 'address';
+  if (['doctor', 'doctorname', 'assigneddoctor', 'docname'].includes(cleaned)) return 'doctor';
+  if (['department', 'dept'].includes(cleaned)) return 'department';
+  if (['appointmentdate', 'aptdate'].includes(cleaned)) return 'appointment_date';
+  if (['appointmenttime', 'apttime'].includes(cleaned)) return 'appointment_time';
+  if (['patientid', 'patientcode', 'patid'].includes(cleaned)) return 'patient_code';
+
+  return k;
+}
+
 class ImportService {
+  /**
+   * Parse CSV / XLSX / XLS Buffer or Raw Text into normalized objects
+   */
+  parseFileData(fileBufferOrText, filename = 'import.csv') {
+    const ext = filename.toLowerCase().substring(filename.lastIndexOf('.'));
+    let rawRows = [];
+
+    if (ext === '.xlsx' || ext === '.xls') {
+      const workbook = xlsx.read(fileBufferOrText, { type: Buffer.isBuffer(fileBufferOrText) ? 'buffer' : 'base64' });
+      const sheetName = workbook.SheetNames[0];
+      const worksheet = workbook.Sheets[sheetName];
+      rawRows = xlsx.utils.sheet_to_json(worksheet, { defval: '' });
+    } else {
+      // CSV handling
+      let text = typeof fileBufferOrText === 'string' ? fileBufferOrText : fileBufferOrText.toString('utf-8');
+      text = stripBOM(text);
+
+      const delimiter = detectDelimiter(text);
+      const lines = text.split(/\r?\n/).filter(line => line.trim().length > 0);
+
+      if (lines.length > 0) {
+        const headers = lines[0].split(delimiter).map(h => h.trim().replace(/^["']|["']$/g, ''));
+        
+        for (let i = 1; i < lines.length; i++) {
+          const cols = lines[i].split(delimiter).map(c => c.trim().replace(/^["']|["']$/g, ''));
+          const rowObj = {};
+          headers.forEach((h, idx) => {
+            rowObj[h] = cols[idx] !== undefined ? cols[idx] : '';
+          });
+          rawRows.push(rowObj);
+        }
+      }
+    }
+
+    return rawRows;
+  }
+
   /**
    * Process raw CSV/XLSX text/JSON data, normalize rows, detect duplicates & invalid phone numbers
    */
-  async processAndPreview(hospitalId, filename, rawRows, sourceType = 'csv') {
+  async processAndPreview(hospitalId, filename, rawInput, sourceType = 'csv') {
+    let rawRows = [];
+    if (Array.isArray(rawInput)) {
+      rawRows = rawInput;
+    } else if (typeof rawInput === 'string' || Buffer.isBuffer(rawInput)) {
+      rawRows = this.parseFileData(rawInput, filename);
+    }
+
     const importId = 'imp_' + Date.now();
     let validCount = 0;
     let invalidCount = 0;
     let duplicateCount = 0;
 
     const processedRows = rawRows.map((row, idx) => {
-      const name = row['Name'] || row['name'] || row['Full Name'] || row['Patient Name'] || 'Unknown';
-      const rawPhone = row['Phone'] || row['phone'] || row['Mobile'] || row['Contact'] || '';
-      const age = row['Age'] || row['age'] || null;
-      const gender = (row['Gender'] || row['gender'] || 'unknown').toLowerCase();
-      const address = row['Address'] || row['address'] || '';
+      // Normalize row keys using header dictionary
+      const normalizedRow = {};
+      Object.keys(row).forEach(key => {
+        const normKey = normalizeHeaderKey(key);
+        normalizedRow[normKey] = row[key];
+      });
+
+      const name = (normalizedRow.name || 'Unknown Patient').trim();
+      const rawPhone = (normalizedRow.phone || '').trim();
+      const ageRaw = normalizedRow.age;
+      const gender = (normalizedRow.gender || 'unknown').toLowerCase().trim();
+      const address = (normalizedRow.address || '').trim();
+      const doctor = (normalizedRow.doctor || '').trim();
+      const department = (normalizedRow.department || '').trim();
 
       const phoneNorm = normalizePhoneNumber(rawPhone);
 
@@ -29,10 +130,10 @@ class ImportService {
         errorDetails = 'Invalid Indian phone number format';
         invalidCount++;
       } else {
-        const isDup = mockDb.patients.some(p => p.hospital_id === hospitalId && p.phone === phoneNorm.normalized);
-        if (isDup) {
+        const existingPatient = mockDb.patients.find(p => p.hospital_id === hospitalId && p.phone === phoneNorm.normalized);
+        if (existingPatient) {
           rowStatus = 'duplicate';
-          errorDetails = 'Patient phone already exists in hospital records';
+          errorDetails = `Patient phone already registered (${existingPatient.name})`;
           duplicateCount++;
         } else {
           validCount++;
@@ -46,11 +147,13 @@ class ImportService {
         raw_data: row,
         normalized_data: {
           name,
-          phone: phoneNorm.normalized,
-          formattedPhone: phoneNorm.formatted,
-          age: age ? parseInt(age, 10) : null,
-          gender,
-          address
+          phone: phoneNorm.normalized || rawPhone,
+          formattedPhone: phoneNorm.formatted || rawPhone,
+          age: ageRaw ? parseInt(ageRaw, 10) : null,
+          gender: gender || 'unknown',
+          address,
+          doctor,
+          department
         },
         status: rowStatus,
         error_details: errorDetails
@@ -88,12 +191,15 @@ class ImportService {
 
   /**
    * Confirm and execute import of valid records
+   * Merges non-blank fields into duplicate existing patients without overwriting existing data with empty values!
    */
-  async confirmImport(hospitalId, importId) {
+  async confirmImport(hospitalId, importId, { mergeDuplicates = true } = {}) {
     const importRecord = mockDb.imports.find(i => i.hospital_id === hospitalId && i.id === importId);
     if (!importRecord) return { success: false, message: 'Import job not found' };
 
     let importedCount = 0;
+    let mergedCount = 0;
+
     for (const row of importRecord.rows) {
       if (row.status === 'valid') {
         await PatientService.createPatient(hospitalId, {
@@ -106,16 +212,37 @@ class ImportService {
         });
         row.status = 'imported';
         importedCount++;
+      } else if (row.status === 'duplicate' && mergeDuplicates) {
+        // Merge non-blank fields into existing record!
+        const existingPatient = mockDb.patients.find(p => p.hospital_id === hospitalId && p.phone === row.normalized_data.phone);
+        if (existingPatient) {
+          if (!existingPatient.name || existingPatient.name === 'Unknown Patient') {
+            if (row.normalized_data.name) existingPatient.name = row.normalized_data.name;
+          }
+          if (!existingPatient.age && row.normalized_data.age) {
+            existingPatient.age = row.normalized_data.age;
+          }
+          if ((!existingPatient.gender || existingPatient.gender === 'unknown') && row.normalized_data.gender) {
+            existingPatient.gender = row.normalized_data.gender;
+          }
+          if (!existingPatient.address && row.normalized_data.address) {
+            existingPatient.address = row.normalized_data.address;
+          }
+          existingPatient.updated_at = new Date();
+          row.status = 'merged';
+          mergedCount++;
+        }
       }
     }
 
     importRecord.status = 'completed';
-    importRecord.imported_rows = importedCount;
+    importRecord.imported_rows = importedCount + mergedCount;
 
     return {
       success: true,
       importId,
       importedCount,
+      mergedCount,
       totalRows: importRecord.total_rows
     };
   }

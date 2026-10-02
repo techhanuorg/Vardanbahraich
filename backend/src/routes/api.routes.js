@@ -49,8 +49,11 @@ router.get('/followups', controller.listFollowups);
 router.post('/followups', controller.createFollowup);
 router.post('/followups/:id/reminder', controller.triggerFollowupReminder);
 
+const multer = require('multer');
+const upload = multer({ storage: multer.memoryStorage() });
+
 // Imports & Google Sheets
-router.post('/imports/preview', controller.previewImport);
+router.post('/imports/preview', upload.single('file'), controller.previewImport);
 router.post('/imports/:id/confirm', controller.confirmImport);
 router.get('/google/connection', controller.getGoogleConnection);
 router.post('/google/sync', controller.syncGoogleSheets);
@@ -63,6 +66,9 @@ router.get('/handoff/queue', controller.getHandoffQueue);
 router.post('/handoff/:id/resolve', controller.resolveHandoff);
 
 // FAQs Management
+router.get('/faqs/suggested', controller.listSuggestedFaqs);
+router.post('/faqs/suggested/:id/approve', controller.approveSuggestedFaq);
+router.delete('/faqs/suggested/:id', controller.rejectSuggestedFaq);
 router.get('/faqs', controller.listFaqs);
 router.post('/faqs', controller.createFaq);
 router.put('/faqs/:id', controller.updateFaq);
