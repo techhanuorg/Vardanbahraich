@@ -11,7 +11,7 @@ class AIService {
     this.primaryModel = process.env.AI_MODEL || 'gemini-2.5-flash';
 
     this.geminiKeyPool = [];
-    for (let i = 1; i <= 15; i++) {
+    for (let i = 1; i <= 50; i++) {
       const key = process.env[`GEMINI_API_KEY_${i}`];
       if (key && !key.startsWith('your_')) {
         this.geminiKeyPool.push(key);
@@ -20,7 +20,7 @@ class AIService {
     this.currentGeminiKeyIndex = 0;
 
     this.openrouterKeyPool = [];
-    for (let i = 1; i <= 10; i++) {
+    for (let i = 1; i <= 50; i++) {
       const key = process.env[`OPENROUTER_API_KEY_${i}`];
       if (key && !key.startsWith('your_')) {
         this.openrouterKeyPool.push(key);
