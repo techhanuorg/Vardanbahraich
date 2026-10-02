@@ -299,10 +299,10 @@ CRITICAL NO-HALLUCINATION RULE:
     // 4. Name Extraction
 
     // Pattern 1: Labeled format (e.g. "naam Aditya", "name: Nitin", "naam: Amit Srivastava")
-    const labeledNameMatch = input.match(/(?:naam|name|patient name|patient)\s*[:=\-]?\s*([A-Za-z\s]+?)(?=\r?\n|\b(?:mobile|phone|number|age|umar|gender|sex|male|female|\d+)\b|$)/i);
+    const labeledNameMatch = input.match(/(?:naam|name|patient name|patient)\s*[:=\-]?\s*([A-Za-z\s]+?)(?=\r?\n|\b(?:mobile|phone|number|age|umar|gender|sex|male|female|hai|is|hu|hoon|\d+)\b|$)/i);
     if (labeledNameMatch && labeledNameMatch[1].trim().length >= 2) {
       let candidate = labeledNameMatch[1].trim();
-      candidate = candidate.replace(/\b(?:mobile|phone|number|age|umar|gender|sex|male|female)\b/gi, '').trim();
+      candidate = candidate.replace(/\b(?:mobile|phone|number|age|umar|gender|sex|male|female|hai|is|hu|hoon)\b/gi, '').trim();
       if (candidate.length >= 2) {
         name = candidate;
       }
@@ -346,7 +346,7 @@ CRITICAL NO-HALLUCINATION RULE:
         name: name || 'Unknown Patient',
         phone: phone || '',
         age: age || null,
-        gender: gender || 'Male'
+        gender: gender ? gender.toLowerCase() : 'male'
       },
       rawExtracted: { name, phone, age, gender },
       isComplete: Boolean(name && age && gender)
