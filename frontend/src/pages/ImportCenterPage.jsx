@@ -17,10 +17,7 @@ export default function ImportCenterPage() {
   const [activeImport, setActiveImport] = useState(null);
 
   // Recent Imports History
-  const [recentImports, setRecentImports] = useState([
-    { id: 'imp_101', filename: 'patients_batch_september.csv', total_rows: 45, imported_rows: 42, invalid_rows: 3, created_at: '2026-09-22', status: 'completed' },
-    { id: 'imp_102', filename: 'referrals_august.xlsx', total_rows: 18, imported_rows: 18, invalid_rows: 0, created_at: '2026-09-15', status: 'completed' }
-  ]);
+  const [recentImports, setRecentImports] = useState([]);
 
   const triggerFileBrowser = () => {
     if (fileInputRef.current) {
