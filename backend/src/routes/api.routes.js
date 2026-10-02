@@ -23,8 +23,9 @@ router.post('/whatsapp/connect', controller.connectWhatsAppSession);
 router.post('/whatsapp/disconnect', controller.disconnectWhatsAppSession);
 router.post('/whatsapp/test-chat', controller.testWhatsAppChat);
 
-// Dashboard Summary & Health
+// Dashboard Summary & Health & Reports
 router.get('/dashboard/summary', controller.getDashboardSummary);
+router.get('/reports/summary', controller.getReportsSummary);
 router.get('/health', controller.getSystemHealth);
 
 // Patients

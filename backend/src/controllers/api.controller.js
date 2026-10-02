@@ -295,12 +295,95 @@ async function getDashboardSummary(req, res) {
         totalPatients,
         todayAppointmentsCount: todayAppointments.length,
         pendingFollowupsCount: pendingFollowups.length,
-        messagesSentToday: mockDb.messages.length
+        messagesSentToday: (mockDb.messages || []).length
       },
       todayAppointments,
       pendingFollowups: pendingFollowups.slice(0, 5),
-      recentMessages: mockDb.messages.slice(0, 5),
+      recentMessages: (mockDb.messages || []).slice(0, 5),
       systemStatus: 'CONNECTED'
+    }
+  });
+}
+
+async function getReportsSummary(req, res) {
+  const hospitalId = req.hospitalId || 'hosp_techhanu_001';
+  
+  // Real Patient Stats
+  const hospitalPatients = mockDb.patients.filter(p => p.hospital_id === hospitalId);
+  const totalPatients = hospitalPatients.length;
+  
+  const now = new Date();
+  const currentMonthYear = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const newPatientsThisMonth = hospitalPatients.filter(p => p.created_at && p.created_at.startsWith(currentMonthYear)).length;
+  
+  // Real Appointment Stats
+  const hospitalAppointments = mockDb.appointments.filter(a => a.hospital_id === hospitalId);
+  const totalAppointments = hospitalAppointments.length;
+  const completedAppointments = hospitalAppointments.filter(a => a.status === 'completed' || a.status === 'confirmed').length;
+  const fulfillmentRate = totalAppointments > 0 ? Math.round((completedAppointments / totalAppointments) * 100) : 100;
+  
+  // Real Follow-up Stats
+  const hospitalFollowups = mockDb.followups.filter(f => f.hospital_id === hospitalId);
+  const totalFollowups = hospitalFollowups.length;
+  const completedFollowups = hospitalFollowups.filter(f => f.status === 'completed').length;
+  const followupResponseRate = totalFollowups > 0 ? Math.round((completedFollowups / totalFollowups) * 100) : 100;
+
+  // Real Messages Stats
+  const hospitalMessages = (mockDb.messages || []).filter(m => m.hospital_id === hospitalId);
+  const totalMessages = hospitalMessages.length;
+
+  // Real Appointments by Department
+  const doctors = mockDb.doctors.filter(d => d.hospital_id === hospitalId);
+  const deptCounts = {};
+  
+  doctors.forEach(doc => {
+    const dept = doc.department || doc.specialty || 'General Medicine';
+    if (!deptCounts[dept]) deptCounts[dept] = 0;
+  });
+
+  if (Object.keys(deptCounts).length === 0) {
+    deptCounts['General Medicine'] = 0;
+    deptCounts['Neurology'] = 0;
+    deptCounts['Emergency Care'] = 0;
+  }
+
+  hospitalAppointments.forEach(app => {
+    const doc = doctors.find(d => d.id === app.doctor_id);
+    const dept = doc ? (doc.department || doc.specialty || 'General Medicine') : 'General Medicine';
+    deptCounts[dept] = (deptCounts[dept] || 0) + 1;
+  });
+
+  const maxDeptCount = Math.max(...Object.values(deptCounts), 1);
+  const appointmentsByDepartment = Object.keys(deptCounts).map(dept => ({
+    dept,
+    count: deptCounts[dept],
+    percent: Math.round((deptCounts[dept] / maxDeptCount) * 100)
+  }));
+
+  // Real Monthly Patient Registration Trend (last 5 months)
+  const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const monthlyTrend = [];
+
+  for (let i = 4; i >= 0; i--) {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    const monthKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    const mName = monthNames[d.getMonth()];
+    const count = hospitalPatients.filter(p => p.created_at && p.created_at.startsWith(monthKey)).length;
+    monthlyTrend.push({ month: mName, val: count });
+  }
+
+  res.json({
+    success: true,
+    data: {
+      totalAppointments,
+      fulfillmentRate,
+      totalPatients,
+      newPatientsThisMonth,
+      totalFollowups,
+      followupResponseRate,
+      totalMessages,
+      appointmentsByDepartment,
+      monthlyPatientRegistrationTrend: monthlyTrend
     }
   });
 }
@@ -412,6 +495,7 @@ module.exports = {
   resolveHandoff,
   getSystemHealth,
   getDashboardSummary,
+  getReportsSummary,
   listHospitals,
   getAuditLogs,
   testWhatsAppChat,

@@ -15,7 +15,6 @@ export default function Header() {
     if (path === '/doctors') return 'Doctors';
     if (path === '/appointments') return 'Appointments';
     if (path === '/followups') return 'Follow-ups';
-    if (path === '/messages') return 'Messages';
     if (path === '/campaigns') return 'Campaigns';
     if (path === '/imports') return 'Imports';
     if (path === '/reports') return 'Reports';

@@ -11,7 +11,6 @@ import DoctorsPage from './pages/DoctorsPage';
 import AppointmentsPage from './pages/AppointmentsPage';
 import FollowupsPage from './pages/FollowupsPage';
 import ImportCenterPage from './pages/ImportCenterPage';
-import MessagesPage from './pages/MessagesPage';
 import CampaignsPage from './pages/CampaignsPage';
 import GoogleSheetsPage from './pages/GoogleSheetsPage';
 import ReportsPage from './pages/ReportsPage';
@@ -38,7 +37,6 @@ function DashboardLayout() {
             <Route path="/appointments" element={<AppointmentsPage />} />
             <Route path="/followups" element={<FollowupsPage />} />
             <Route path="/imports" element={<ImportCenterPage />} />
-            <Route path="/messages" element={<MessagesPage />} />
             <Route path="/campaigns" element={<CampaignsPage />} />
             <Route path="/google-sheets" element={<GoogleSheetsPage />} />
             <Route path="/faqs" element={<FaqsPage />} />

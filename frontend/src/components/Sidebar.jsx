@@ -15,7 +15,6 @@ export default function Sidebar() {
   ];
 
   const group2 = [
-    { name: 'Messages', path: '/messages', icon: MessageSquare },
     { name: 'Campaigns', path: '/campaigns', icon: Send },
     { name: 'Hospital FAQs', path: '/faqs', icon: HelpCircle }
   ];

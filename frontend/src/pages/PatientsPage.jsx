@@ -139,9 +139,6 @@ export default function PatientsPage() {
                       <Link to={`/patients/${p.id}`} className="text-blue-600 hover:text-blue-800 font-semibold text-xs inline-flex items-center gap-0.5">
                         <Eye className="w-3 h-3" /> Profile
                       </Link>
-                      <Link to="/messages" className="text-emerald-700 hover:text-emerald-900 font-semibold text-xs inline-flex items-center gap-0.5">
-                        <MessageSquare className="w-3 h-3" /> WhatsApp
-                      </Link>
                     </td>
                   </tr>
                 ))}
