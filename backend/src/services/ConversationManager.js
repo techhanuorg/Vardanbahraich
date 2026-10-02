@@ -212,12 +212,10 @@ class ConversationManager {
     }
 
     // -------------------------------------------------------------
-    // 7. DOCTOR INFORMATION & TIMINGS
+    // 7. DOCTOR INFORMATION & TIMINGS MENU
     // -------------------------------------------------------------
-    if ((input.includes('doctor') || input.includes('timings') || input.includes('neurologist')) && state.step === 'IDLE' && input !== '1') {
-      if (input === '2' || input.includes('doctor')) {
-        return `🏥 **Vardan Hospital Bahraich - Doctors & Camp Timings**:\n\n1. **Dr. Amit Sharma** (General Physician & General Medicine)\n   Timing: Mon-Sat (09:00 AM - 08:00 PM) | Fee: ₹400\n\n2. **Dr. Neha Verma** (Visiting Senior Neurologist - Special Camp)\n   Timing: Sat & Sun (10:00 AM - 04:00 PM) | Fee: ₹1000\n\n3. **Dr. Raj Kumar** (General Physician & Emergency Care)\n   Timing: 24x7 Available | Fee: ₹300\n\nAppointment book karne ke liye **1** reply karein.`;
-      }
+    if (state.step === 'IDLE' && (input === '2' || input === 'doctor list' || input === 'doctors list' || input === 'all doctors')) {
+      return `🏥 **Vardan Hospital Bahraich - Doctors & Camp Timings**:\n\n1. **Dr. Amit Sharma** (General Physician & General Medicine)\n   Timing: Mon-Sat (09:00 AM - 08:00 PM) | Fee: ₹400\n\n2. **Dr. Neha Verma** (Visiting Senior Neurologist - Special Camp)\n   Timing: Sat & Sun (10:00 AM - 04:00 PM) | Fee: ₹1000\n\n3. **Dr. Raj Kumar** (General Physician & Emergency Care)\n   Timing: 24x7 Available | Fee: ₹300\n\nAppointment book karne ke liye **1** reply karein.`;
     }
 
     // -------------------------------------------------------------
@@ -310,17 +308,16 @@ class ConversationManager {
 
     // STEP D: Patient Details Collection & Today's Booking Finalization
     if (state.step === 'COLLECT_PATIENT_DETAILS') {
-      // Extract Patient Details using AI NLU & Regex
+      // Extract Patient Details using multi-format AI NLU & Regex
       const extractedInfo = AIService.extractPatientData(text);
-      const rawExt = extractedInfo.rawExtracted || {};
 
-      if (rawExt.name && !state.patientName) state.patientName = rawExt.name;
-      if (rawExt.phone && state.patientPhone === cleanPhone) state.patientPhone = rawExt.phone;
-      if (rawExt.age && !state.patientAge) state.patientAge = rawExt.age;
-      if (rawExt.gender && !state.patientGender) state.patientGender = rawExt.gender;
+      if (extractedInfo.name && !state.patientName) state.patientName = extractedInfo.name;
+      if (extractedInfo.phone && state.patientPhone === cleanPhone) state.patientPhone = extractedInfo.phone;
+      if (extractedInfo.age && !state.patientAge) state.patientAge = extractedInfo.age;
+      if (extractedInfo.gender && !state.patientGender) state.patientGender = extractedInfo.gender;
 
-      // Fallback single-field assignment
-      if (!state.patientName && text.length >= 2 && !/\d/.test(text) && !/male|female/i.test(text)) {
+      // Fallback single-field assignment for step-by-step replies
+      if (!state.patientName && text.length >= 2 && !/\d/.test(text) && !/male|female|purush|mahila/i.test(text)) {
         state.patientName = text.trim();
       } else if (!state.patientAge && /\b\d{1,2}\b/.test(text)) {
         const num = parseInt(text.match(/\b\d{1,2}\b/)[0], 10);

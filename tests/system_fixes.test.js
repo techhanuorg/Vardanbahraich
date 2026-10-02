@@ -8,6 +8,7 @@ const AppointmentService = require('../backend/src/services/AppointmentService')
 const HospitalInfoService = require('../backend/src/services/HospitalInfoService');
 const PatientService = require('../backend/src/services/PatientService');
 const DoctorService = require('../backend/src/services/DoctorService');
+const ConversationManager = require('../backend/src/services/ConversationManager');
 const { normalizePhoneNumber } = require('../backend/src/utils/phoneNormalizer');
 const { mockDb } = require('../backend/src/db');
 
@@ -18,11 +19,11 @@ describe('Vardan Hospital System Fixes & Features Verification', () => {
   // PROBLEM 1: HOSPITAL KNOWLEDGE & AI RESPONSE LOGIC
   // -------------------------------------------------------------
   describe('Problem 1: Hospital Knowledge & AI Response Logic', () => {
-    test('1. Doctor FAQ query returns actual DB information', async () => {
-      const res = await AIService.processDialogue(hospitalId, '919876543210', 'Dr Sharma ki qualification aur fees kya hai?');
+    test('1. Specific Doctor Query returns ONLY that doctor details (not general list)', async () => {
+      const res = await AIService.processDialogue(hospitalId, '919876543210', 'doctor amit kab aate hai');
       assert.strictEqual(res.success, true);
       assert.ok(res.replyText.includes('Dr. Amit Sharma') || res.replyText.includes('Amit Sharma'));
-      assert.ok(res.replyText.includes('400') || res.replyText.includes('Fee'));
+      assert.ok(!res.replyText.includes('Dr. Neha Verma')); // Must NOT return general menu!
     });
 
     test('2. Doctor availability respects Asia/Kolkata date and day', async () => {
@@ -45,7 +46,6 @@ describe('Vardan Hospital System Fixes & Features Verification', () => {
     });
 
     test('5. Admin FAQ CRUD & Suggested FAQs capture works', async () => {
-      // Create FAQ
       const created = await FaqService.createFaq(hospitalId, {
         question: 'What are visiting hours?',
         answer: 'Visiting hours are 11 AM to 1 PM.',
@@ -54,11 +54,9 @@ describe('Vardan Hospital System Fixes & Features Verification', () => {
       });
       assert.strictEqual(created.question, 'What are visiting hours?');
 
-      // Update FAQ
       const updated = await FaqService.updateFaq(hospitalId, created.id, { answer: 'Visiting hours: 11 AM - 1 PM & 5 PM - 7 PM' });
       assert.ok(updated.answer.includes('5 PM'));
 
-      // Capture Suggested FAQ
       await FaqService.recordSuggestedFaq(hospitalId, 'Sunday ko child doctor milenge?');
       const suggestedList = await FaqService.listSuggestedFaqs(hospitalId);
       assert.ok(suggestedList.length > 0);
@@ -68,9 +66,40 @@ describe('Vardan Hospital System Fixes & Features Verification', () => {
       });
       assert.strictEqual(approved.status, 'active');
 
-      // Clean up FAQ
       await FaqService.deleteFaq(hospitalId, created.id);
       await FaqService.deleteFaq(hospitalId, approved.id);
+    });
+  });
+
+  // -------------------------------------------------------------
+  // PATIENT UNSTRUCTURED DATA EXTRACTION & FORMAT FIXES
+  // -------------------------------------------------------------
+  describe('Patient Unstructured Data Extraction & Multi-Format Parsing', () => {
+    test('Space-separated input: "Amit srivastava 9451183429 25 male"', () => {
+      const ext = AIService.extractPatientData('Amit srivastava 9451183429 25 male');
+      assert.strictEqual(ext.name, 'Amit srivastava');
+      assert.strictEqual(ext.phone, '919451183429');
+      assert.strictEqual(ext.age, 25);
+      assert.strictEqual(ext.gender, 'Male');
+      assert.strictEqual(ext.isComplete, true);
+    });
+
+    test('Multi-line un-labeled input: "aditya\\n8470901434\\n15\\nmale"', () => {
+      const ext = AIService.extractPatientData('aditya\n8470901434\n15\nmale');
+      assert.strictEqual(ext.name, 'aditya');
+      assert.strictEqual(ext.phone, '918470901434');
+      assert.strictEqual(ext.age, 15);
+      assert.strictEqual(ext.gender, 'Male');
+      assert.strictEqual(ext.isComplete, true);
+    });
+
+    test('Multi-line labeled input: "naam Aditya\\nmobile number 8470901434\\nage 15\\ngender male"', () => {
+      const ext = AIService.extractPatientData('naam Aditya \nmobile number 8470901434\nage 15\ngender male');
+      assert.strictEqual(ext.name, 'Aditya');
+      assert.strictEqual(ext.phone, '918470901434');
+      assert.strictEqual(ext.age, 15);
+      assert.strictEqual(ext.gender, 'Male');
+      assert.strictEqual(ext.isComplete, true);
     });
   });
 
@@ -112,7 +141,6 @@ describe('Vardan Hospital System Fixes & Features Verification', () => {
     });
 
     test('9. Duplicate detection & non-blank field merging', async () => {
-      // Create initial patient
       const p = await PatientService.createPatient(hospitalId, {
         name: 'Unknown Patient',
         phone: '919876543299',
@@ -124,7 +152,6 @@ describe('Vardan Hospital System Fixes & Features Verification', () => {
       const preview = await ImportService.processAndPreview(hospitalId, 'dup.csv', dupCsv, 'csv');
       assert.strictEqual(preview.summary.duplicateRows, 1);
 
-      // Confirm import with duplicate merging
       await ImportService.confirmImport(hospitalId, preview.importId, { mergeDuplicates: true });
 
       const updatedPatient = mockDb.patients.find(pt => pt.phone === '919876543299');
@@ -172,7 +199,7 @@ describe('Vardan Hospital System Fixes & Features Verification', () => {
       assert.ok(tokens.includes('#1'));
       assert.ok(tokens.includes('#2'));
       assert.ok(tokens.includes('#3'));
-      assert.strictEqual(new Set(tokens).size, 3); // No duplicate token numbers!
+      assert.strictEqual(new Set(tokens).size, 3);
     });
 
     test('12. Token sequence resets to #1 on a new date', async () => {

@@ -264,26 +264,31 @@ CRITICAL NO-HALLUCINATION RULE:
     let gender = null;
     let phone = null;
 
+    // 1. Phone Number Extraction (10-digit Indian Mobile)
     const phoneMatch = input.match(/(?:\+91|91)?\s*([6-9]\d{9})/);
     if (phoneMatch) {
       phone = '91' + phoneMatch[1];
     }
 
-    if (/\b(?:female|aurat|mahila|woman|girl|lady)\b/i.test(input)) {
-      gender = 'female';
-    } else if (/\b(?:male|aadmi|man|boy|purush)\b/i.test(input)) {
-      gender = 'male';
+    // 2. Gender Extraction
+    const cleanedForGender = input.replace(/\bfemale\b/gi, '');
+    if (/\b(?:female|aurat|mahila|woman|girl|lady|f)\b/i.test(input) && !/\b(?:male|aadmi|man|boy|purush)\b/i.test(cleanedForGender)) {
+      gender = 'Female';
+    } else if (/\b(?:male|aadmi|man|boy|purush|m)\b/i.test(input)) {
+      gender = 'Male';
     }
 
+    // 3. Age Extraction
     const ageMatch = input.match(/(?:age|umar|saal|years|yr|yrs)\s*[:=]?\s*(\d{1,3})|\b(\d{1,2})\s*(?:saal|years|yr|yrs)/i);
     if (ageMatch) {
       age = parseInt(ageMatch[1] || ageMatch[2], 10);
     } else {
-      const tokens = input.split(/\s+/);
-      for (const t of tokens) {
-        if (/^\d{2}$/.test(t)) {
-          const val = parseInt(t, 10);
-          if (val >= 1 && val <= 99) {
+      const sansPhone = input.replace(/(?:\+91|91)?\s*[6-9]\d{9}/g, '').replace(/\d{4}-\d{2}-\d{2}/g, '');
+      const numMatches = sansPhone.match(/\b([1-9]\d?)\b/g);
+      if (numMatches) {
+        for (const n of numMatches) {
+          const val = parseInt(n, 10);
+          if (val >= 1 && val <= 100) {
             age = val;
             break;
           }
@@ -291,13 +296,58 @@ CRITICAL NO-HALLUCINATION RULE:
       }
     }
 
-    const nameMatch = input.match(/(?:naam|name|i am|mera naam is|mera naam)\s+([A-Za-z\s]+?)(?=\s+(?:hai|is|number|phone|age|umar|male|female|\d+|$))/i);
-    if (nameMatch && nameMatch[1].trim()) {
-      name = nameMatch[1].trim();
+    // 4. Name Extraction
+
+    // Pattern 1: Labeled format (e.g. "naam Aditya", "name: Nitin", "naam: Amit Srivastava")
+    const labeledNameMatch = input.match(/(?:naam|name|patient name|patient)\s*[:=\-]?\s*([A-Za-z\s]+?)(?=\r?\n|\b(?:mobile|phone|number|age|umar|gender|sex|male|female|\d+)\b|$)/i);
+    if (labeledNameMatch && labeledNameMatch[1].trim().length >= 2) {
+      let candidate = labeledNameMatch[1].trim();
+      candidate = candidate.replace(/\b(?:mobile|phone|number|age|umar|gender|sex|male|female)\b/gi, '').trim();
+      if (candidate.length >= 2) {
+        name = candidate;
+      }
+    }
+
+    // Pattern 2: Multi-line inputs (e.g., "aditya\n8470901434\n15\nmale")
+    if (!name && input.includes('\n')) {
+      const lines = input.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      for (const line of lines) {
+        const lineClean = line.replace(/(?:naam|name)\s*[:=]?\s*/gi, '').trim();
+        if (/^[A-Za-z\s]{2,40}$/.test(lineClean) && !/^(male|female|boy|girl|man|woman|purush|mahila)$/i.test(lineClean)) {
+          name = lineClean;
+          break;
+        }
+      }
+    }
+
+    // Pattern 3: Single-line space/comma separated (e.g. "Amit srivastava 9451183429 25 male", "Nitin Singh, 9876543210, 25 saal, Male")
+    if (!name) {
+      let residual = input
+        .replace(/(?:\+91|91)?\s*[6-9]\d{9}/g, '')
+        .replace(/(?:age|umar|saal|years|yr|yrs)\s*[:=]?\s*\d{1,3}/gi, '')
+        .replace(/\b(?:male|female|purush|mahila|aadmi|aurat|man|woman|boy|girl|saal|years|yr|yrs)\b/gi, '')
+        .replace(/\b(?:naam|name|mera|hai|is|number|phone|mobile|patient|gender|sex|age|umar)\b/gi, '')
+        .replace(/[0-9]/g, '')
+        .replace(/[^A-Za-z\s]/g, ' ')
+        .trim();
+
+      residual = residual.replace(/\s+/g, ' ').trim();
+      if (residual.length >= 2 && !/^(male|female|purush|mahila)$/i.test(residual)) {
+        name = residual;
+      }
     }
 
     return {
-      extracted: { name: name || 'Unknown Patient', phone: phone || '919876543210', age: age || 30, gender: gender || 'male' },
+      name,
+      phone,
+      age,
+      gender,
+      extracted: {
+        name: name || 'Unknown Patient',
+        phone: phone || '',
+        age: age || null,
+        gender: gender || 'Male'
+      },
       rawExtracted: { name, phone, age, gender },
       isComplete: Boolean(name && age && gender)
     };
