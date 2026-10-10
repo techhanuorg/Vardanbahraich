@@ -1,4 +1,4 @@
-const { mockDb } = require('../db');
+const { mockDb, sqlite } = require('../db');
 const WhatsAppService = require('./WhatsAppService');
 
 class ReminderScheduler {
@@ -64,6 +64,10 @@ class ReminderScheduler {
 
         apt.reminder_sent = true;
         apt.reminder_sent_at = new Date().toISOString();
+
+        if (sqlite && sqlite.syncAppointmentReminder) {
+          await sqlite.syncAppointmentReminder(apt.id, apt.reminder_sent_at);
+        }
 
         sentCount++;
 

@@ -13,11 +13,16 @@ class DoctorService {
   }
 
   async createDoctor(hospitalId, doctorData) {
+    if (!doctorData || !doctorData.name || typeof doctorData.name !== 'string' || !doctorData.name.trim()) {
+      throw { statusCode: 400, code: 'VALIDATION_ERROR', message: 'Doctor name is required' };
+    }
+
+    const cleanName = doctorData.name.trim();
     const newDoc = {
       id: 'doc_' + Date.now(),
       hospital_id: hospitalId,
       department_id: doctorData.department_id || 'dept_genmed',
-      name: doctorData.name,
+      name: cleanName,
       photo_url: doctorData.photo_url || 'https://images.unsplash.com/photo-1622253692010-333f2da6031d?w=400&auto=format&fit=crop&q=80',
       specialization: doctorData.specialization || 'General Specialist',
       qualification: doctorData.qualification || 'MBBS',

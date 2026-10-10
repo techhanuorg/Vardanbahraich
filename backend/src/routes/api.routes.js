@@ -1,15 +1,49 @@
 const express = require('express');
 const router = express.Router();
-const controller = require('../controllers/api.controller');
-const webhookController = require('../controllers/webhook.controller');
+const rateLimit = require('express-rate-limit');
+const rawController = require('../controllers/api.controller');
+const rawWebhookController = require('../controllers/webhook.controller');
 const { authenticateToken, requireRole } = require('../middleware/auth.middleware');
 const { enforceTenantScope } = require('../middleware/tenant.middleware');
 const { validateWebhook } = require('../middleware/error.middleware');
 
+// Async handler wrapper to prevent unhandled promise rejections across all controllers
+const wrapControllers = (obj) => {
+  const wrapped = {};
+  for (const [key, fn] of Object.entries(obj)) {
+    if (typeof fn === 'function') {
+      wrapped[key] = (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+    } else {
+      wrapped[key] = fn;
+    }
+  }
+  return wrapped;
+};
+
+const controller = wrapControllers(rawController);
+const webhookController = wrapControllers(rawWebhookController);
+
+// Brute-force protection for login
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error: { code: 'TOO_MANY_REQUESTS', message: 'Too many login attempts. Please try again later.' } }
+});
+
+// Rate limiter for webhooks
+const webhookLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000,
+  max: 120,
+  standardHeaders: true,
+  legacyHeaders: false
+});
+
 // Public Auth & Webhooks
-router.post('/auth/login', controller.login);
-router.post('/webhooks/openwa', validateWebhook, webhookController.handleWhatsAppWebhook);
-router.post('/webhooks/n8n', validateWebhook, webhookController.handleWhatsAppWebhook);
+router.post('/auth/login', loginLimiter, controller.login);
+router.post('/webhooks/openwa', webhookLimiter, validateWebhook, webhookController.handleWhatsAppWebhook);
+router.post('/webhooks/n8n', webhookLimiter, validateWebhook, webhookController.handleWhatsAppWebhook);
 
 // Protected API Routes (Authenticated + Tenant Scoped)
 router.use(authenticateToken);

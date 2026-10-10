@@ -132,12 +132,28 @@ class AppointmentService {
     const patientName = patientProfile?.patient?.name || 'Valued Patient';
     const patientPhone = patientProfile?.patient?.phone || '';
 
-    // 4. ATOMIC TOKEN NUMBER GENERATION PER DATE (Asia/Kolkata Reset)
-    // Acquire mutex lock for targetDate to prevent concurrent duplicate token numbers
+    // 4. ATOMIC TOKEN NUMBER GENERATION & DOUBLE BOOKING LOCK PER DATE
+    // Acquire mutex lock for targetDate to prevent concurrent duplicate token numbers & double bookings
     const releaseLock = await acquireDateLock(targetDate);
 
     let nextTokenSeq = 1;
     try {
+      // Re-verify slot availability under mutex lock to eliminate concurrent double-booking race condition
+      const slotTakenUnderLock = mockDb.appointments.some(
+        a => a.hospital_id === hospitalId &&
+             a.doctor_id === doctorId &&
+             a.appointment_date === targetDate &&
+             a.appointment_time.substring(0, 5) === appointmentTime.substring(0, 5) &&
+             a.status !== 'cancelled'
+      );
+      if (slotTakenUnderLock) {
+        throw {
+          statusCode: 409,
+          code: 'APPOINTMENT_SLOT_TAKEN',
+          message: 'This appointment slot was just booked. Please select another time slot.'
+        };
+      }
+
       const sameDateAppointments = mockDb.appointments.filter(
         a => a.hospital_id === hospitalId && a.appointment_date === targetDate && a.status !== 'cancelled'
       );

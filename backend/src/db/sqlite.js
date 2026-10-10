@@ -139,8 +139,16 @@ async function initSchema() {
     booking_source TEXT DEFAULT 'whatsapp',
     notes TEXT,
     cancel_reason TEXT,
+    reminder_sent INTEGER DEFAULT 0,
+    reminder_sent_at TEXT,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP
   )`);
+  try {
+    await run(`ALTER TABLE appointments ADD COLUMN reminder_sent INTEGER DEFAULT 0`);
+  } catch (e) {}
+  try {
+    await run(`ALTER TABLE appointments ADD COLUMN reminder_sent_at TEXT`);
+  } catch (e) {}
 
   // 7. WARDS
   await run(`CREATE TABLE IF NOT EXISTS wards (
@@ -829,6 +837,41 @@ async function syncHandoffResolve(id) {
   }
 }
 
+async function syncRadiologyResult(id, status, findings) {
+  try {
+    await run(`UPDATE radiology_orders SET status = ?, findings = ? WHERE id = ?`, [status, findings, id]);
+  } catch (e) {
+    console.warn('[SQLite syncRadiologyResult Error]', e.message);
+  }
+}
+
+async function syncStaffUpdate(id, data) {
+  try {
+    const fields = [];
+    const values = [];
+    for (const [k, v] of Object.entries(data)) {
+      if (['name', 'role', 'department', 'phone', 'shift', 'status'].includes(k)) {
+        fields.push(`${k} = ?`);
+        values.push(v);
+      }
+    }
+    if (fields.length > 0) {
+      values.push(id);
+      await run(`UPDATE staff SET ${fields.join(', ')} WHERE id = ?`, values);
+    }
+  } catch (e) {
+    console.warn('[SQLite syncStaffUpdate Error]', e.message);
+  }
+}
+
+async function syncAppointmentReminder(id, sentAt = new Date().toISOString()) {
+  try {
+    await run(`UPDATE appointments SET reminder_sent = 1, reminder_sent_at = ? WHERE id = ?`, [sentAt, id]);
+  } catch (e) {
+    console.warn('[SQLite syncAppointmentReminder Error]', e.message);
+  }
+}
+
 module.exports = {
   db,
   run,
@@ -839,6 +882,7 @@ module.exports = {
   syncPatient,
   syncAppointment,
   syncAppointmentStatus,
+  syncAppointmentReminder,
   syncDoctor,
   syncDoctorUpdate,
   syncDoctorDelete,
@@ -851,8 +895,10 @@ module.exports = {
   syncLabOrder,
   syncLabOrderStatus,
   syncRadiologyOrder,
+  syncRadiologyResult,
   syncExpense,
   syncStaff,
+  syncStaffUpdate,
   syncFaq,
   syncFaqDelete,
   syncHandoff,

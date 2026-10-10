@@ -414,7 +414,7 @@ CRITICAL NO-HALLUCINATION RULE:
     }
 
     if (intent === 'hospital_location') {
-      return `VARDAN HOSPITAL BAHRAICH\n\nPata: RTO Office Road, Adnan Complex ke paas, Nazir Pura, Bahraich (Pin: 271801).\n\nSamay: 24 Ghante Khula (24x7 Emergency Services).\nSuvidhaen: General Medicine, In-house Chemist Shop (Dawa Dukan), Wheelchair Accessible Parking.`;
+      return `VARDAN HOSPITAL BAHRAICH\n\nPata: RTO Office Road, Adnan Complex ke paas, Nazir Pura, Bahraich (Pin: 271801).\n\nSamay: 24 Ghante Khula (24x7 Emergency Services).\nSuvidhaen: General Medicine, 24x7 In-house Pathology & Digital X-Ray, Wheelchair Accessible Parking.`;
     }
 
     return `Is information ka record abhi available nahi hai. Aap hospital reception se confirm kar sakte hain.`;
