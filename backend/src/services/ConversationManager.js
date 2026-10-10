@@ -88,6 +88,21 @@ class ConversationManager {
     console.log(`[ConversationManager] Phone: ${cleanPhone} | Step: ${state.step} | Lang: ${state.language} | Msg: "${text}"`);
 
     // -------------------------------------------------------------
+    // 0. GLOBAL RESET COMMAND (AVAILABLE IN ANY STATE)
+    // -------------------------------------------------------------
+    if (input === 'reset' || input === 'cancel' || input === 'restart' || input === 'start over' || input === 'shuru') {
+      const activeHandoff = mockDb.human_handoffs.find(
+        h => h.hospital_id === hospitalId && (h.phone === cleanPhone || h.phone === '+' + cleanPhone) && h.status !== 'resolved'
+      );
+      if (activeHandoff) {
+        await HandoffService.resolveHandoff(hospitalId, activeHandoff.id);
+      }
+      state.isHumanHandoff = false;
+      this.resetSession(cleanPhone);
+      return `🔄 **Vardan Hospital WhatsApp Assistant Reset Ho Gaya Hai**\n\n` + getWelcomeMenu(state.language || 'hinglish');
+    }
+
+    // -------------------------------------------------------------
     // 1. HUMAN HANDOFF CHECK & TAKEOVER
     // -------------------------------------------------------------
     const activeHandoff = mockDb.human_handoffs.find(
@@ -95,7 +110,7 @@ class ConversationManager {
     );
 
     if (activeHandoff || state.isHumanHandoff) {
-      if (input === 'reset' || input === 'bot' || input === 'restart') {
+      if (input === 'bot' || input === 'unpause') {
         await HandoffService.resolveHandoff(hospitalId, activeHandoff?.id);
         state.isHumanHandoff = false;
         this.resetSession(cleanPhone);
@@ -188,7 +203,7 @@ class ConversationManager {
     // -------------------------------------------------------------
     if (state.step === 'IDLE' && (input.includes('meri appointment') || input.includes('check appointment') || input.includes('my appointment') || input === '4')) {
       const apts = mockDb.appointments.filter(
-        a => a.hospital_id === hospitalId && (a.patient_id === 'pat_' + cleanPhone || a.notes.includes(cleanPhone))
+        a => a.hospital_id === hospitalId && (a.patient_id === 'pat_' + cleanPhone || a.notes?.includes(cleanPhone))
       );
       if (apts.length > 0) {
         const latest = apts[0];
@@ -224,48 +239,79 @@ class ConversationManager {
     // 6. HOSPITAL LOCATION / INFORMATION
     // -------------------------------------------------------------
     if (state.step === 'IDLE' && (input.includes('address') || input.includes('kahan') || input.includes('location') || input.includes('rto') || input.includes('rasta') || input === '3')) {
-      return `📍 **VARDAN HOSPITAL BAHRAICH**\n\n**Pata**: RTO Office Road, Adnan Complex ke paas, Nazir Pura, Bahraich, Uttar Pradesh (Pin: 271801).\n\n⏰ **Samay**: 24 Ghante Khula (24x7 Emergency Services).\n🏥 **Suvidhaen**: General Medicine, In-house Chemist Shop (Dawa Dukan), Wheelchair Accessible Parking, Sterilized Equipment.\n📞 **Helpline**: +91 98123 45678`;
+      return `📍 **VARDAN HOSPITAL BAHRAICH**\n\n**Pata**: RTO Office Road, Adnan Complex ke paas, Nazir Pura, Bahraich, Uttar Pradesh (Pin: 271801).\n\n⏰ **Samay**: 24 Ghante Khula (24x7 Emergency Services).\n🏥 **Suvidhaen**: General Medicine, 24x7 In-house Pathology & Digital X-Ray, Wheelchair Accessible Parking, Sterilized Equipment.\n📞 **Helpline**: +91 98123 45678`;
     }
 
     // -------------------------------------------------------------
-    // 7. DOCTOR INFORMATION & TIMINGS MENU
+    // 7. DOCTOR INFORMATION & TIMINGS MENU (DYNAMIC DOCTORS FROM DATABASE)
     // -------------------------------------------------------------
-    if (state.step === 'IDLE' && (input === '2' || input === 'doctor list' || input === 'doctors list' || input === 'all doctors')) {
-      return `🏥 **Vardan Hospital Bahraich - Doctors & Camp Timings**:\n\n1. **Dr. Amit Sharma** (General Physician & General Medicine)\n   Timing: Mon-Sat (09:00 AM - 08:00 PM) | Fee: ₹400\n\n2. **Dr. Neha Verma** (Visiting Senior Neurologist - Special Camp)\n   Timing: Sat & Sun (10:00 AM - 04:00 PM) | Fee: ₹1000\n\n3. **Dr. Raj Kumar** (General Physician & Emergency Care)\n   Timing: 24x7 Available | Fee: ₹300\n\nAppointment book karne ke liye **1** reply karein.`;
+    if (state.step === 'IDLE' && (input === '2' || input === 'doctor list' || input === 'doctors list' || input === 'all doctors' || input === 'doctors')) {
+      const activeDoctors = await DoctorService.listDoctors(hospitalId, { status: 'active' });
+      if (activeDoctors.length === 0) {
+        return `🏥 Vardan Hospital mein filhal koi doctor active nahi hain. Kripya reception par call karein: +91 98123 45678`;
+      }
+      const docLines = activeDoctors.map((d, i) => `${i + 1}. **${d.name}** (${d.specialization})\n   Timing: ${d.available_hours ? (d.available_hours.start + ' - ' + d.available_hours.end) : 'Available'} | Fee: ₹${d.consultation_fee}`).join('\n\n');
+      return `🏥 **Vardan Hospital Bahraich - Doctors & Camp Timings**:\n\n${docLines}\n\nAppointment book karne ke liye **1** reply karein.`;
     }
 
     // -------------------------------------------------------------
-    // 8. STATEFUL APPOINTMENT BOOKING FLOW
+    // 8. STATEFUL APPOINTMENT BOOKING FLOW (DYNAMIC DOCTORS & SLOTS)
     // -------------------------------------------------------------
-
-    // -------------------------------------------------------------
-    // 8. STATEFUL APPOINTMENT BOOKING FLOW (DOCTOR -> FETCH AVAILABLE SLOTS (MAX 10 PM) -> DETAILS)
-    // -------------------------------------------------------------
-
-    // Real-time Today's Date
     const todayStr = new Date().toISOString().split('T')[0];
 
-    // STEP A: Start Booking Intent or option '1' -> Present Doctor Choice First
+    // STEP A: Start Booking Intent or option '1' -> Present Dynamic Doctor Choice First
     if (state.step === 'IDLE' && (input === '1' || input.includes('appointment') || input.includes('book') || input.includes('dikhaana') || input.includes('milna'))) {
+      const activeDoctors = await DoctorService.listDoctors(hospitalId, { status: 'active' });
+      if (activeDoctors.length === 0) {
+        return `⚠️ Vardan Hospital mein filhal appointment ke liye koi active doctor uplabdh nahi hain. Kripya reception helpline par call karein: +91 98123 45678`;
+      }
+
       state.step = 'SELECT_DOCTOR';
       state.appointmentDate = todayStr;
+      state.doctorOptions = activeDoctors.map(d => d.id);
 
-      return `🏥 **Vardan Hospital Bahraich - Appointment Booking (Aaj Ke Liye: ${todayStr})**\n\nKripya bataiye kis Doctor se appointment lena chahte hain?\n\n1. **Dr. Amit Sharma** (General Physician & General Medicine)\n2. **Dr. Neha Verma** (Visiting Senior Neurologist - Special Camp)\n3. **Dr. Raj Kumar** (General Physician & Emergency Care)\n\n(Kripya **1, 2, ya 3** reply karein)`;
+      const docListFormatted = activeDoctors.map((d, i) => `${i + 1}. **${d.name}** (${d.specialization}) - ₹${d.consultation_fee}`).join('\n');
+      return `🏥 **Vardan Hospital Bahraich - Appointment Booking (Aaj Ke Liye: ${todayStr})**\n\nKripya bataiye kis Doctor se appointment lena chahte hain?\n\n${docListFormatted}\n\n(Kripya doctor ka number **1, 2, 3...** ya doctor ka **naam** reply karein)`;
     }
 
-    // STEP B: Doctor Selection -> Fetch ONLY AVAILABLE Slots up to 10:00 PM for TODAY!
+    // STEP B: Doctor Selection -> Dynamic Index & Fuzzy Name Matching -> Fetch Open Slots
     if (state.step === 'SELECT_DOCTOR') {
+      const activeDoctors = await DoctorService.listDoctors(hospitalId, { status: 'active' });
       let doc = null;
-      if (input === '1' || input.includes('amit') || input.includes('general physician')) {
-        doc = mockDb.doctors.find(d => d.id === 'doc_amit_sharma');
-      } else if (input === '2' || input.includes('neha') || input.includes('neuro')) {
-        doc = mockDb.doctors.find(d => d.id === 'doc_neha_verma');
-      } else if (input === '3' || input.includes('raj') || input.includes('emergency')) {
-        doc = mockDb.doctors.find(d => d.id === 'doc_raj_kumar');
+
+      // 1. Numeric index match (1, 2, 3...)
+      if (/^\d+$/.test(input)) {
+        const idx = parseInt(input, 10) - 1;
+        if (idx >= 0 && idx < activeDoctors.length) {
+          doc = activeDoctors[idx];
+        }
+      }
+
+      // 2. Doctor Name normalization and matching
+      if (!doc) {
+        const cleanInput = input
+          .replace(/^dr\.?\s+/i, '')
+          .replace(/^doctor\s+/i, '')
+          .replace(/[.,\/#!$%\^&\*;:{}=\-_`~()]/g, '')
+          .trim();
+
+        doc = activeDoctors.find(d => {
+          const cleanDocName = d.name.toLowerCase()
+            .replace(/^dr\.?\s+/i, '')
+            .replace(/^doctor\s+/i, '')
+            .replace(/[.,\/#!$%\^&\*;:{}=\-_`~()]/g, '')
+            .trim();
+          const cleanSpec = (d.specialization || '').toLowerCase();
+          return cleanDocName.includes(cleanInput) ||
+                 cleanInput.includes(cleanDocName) ||
+                 cleanSpec.includes(cleanInput) ||
+                 d.name.toLowerCase().includes(input);
+        });
       }
 
       if (!doc) {
-        return `Kripya sahi doctor chunne ke liye **1, 2, ya 3** reply karein:\n\n1. Dr. Amit Sharma (General Medicine)\n2. Dr. Neha Verma (Neurologist Camp)\n3. Dr. Raj Kumar (Emergency Physician)`;
+        const docListFormatted = activeDoctors.map((d, i) => `${i + 1}. **${d.name}** (${d.specialization})`).join('\n');
+        return `Kripya sahi doctor chunne ke liye doctor ka number (**1, 2, 3...**) ya doctor ka naam reply karein:\n\n${docListFormatted}\n\n(Reset karne ke liye **reset** likhein)`;
       }
 
       state.doctorId = doc.id;
@@ -273,10 +319,10 @@ class ConversationManager {
 
       // Fetch Available Slots for TODAY up to 10 PM!
       const allSlots = await AppointmentService.getAvailableSlots(hospitalId, doc.id, todayStr);
-      const openSlots = allSlots.filter(s => s.available).slice(0, 6);
+      const openSlots = allSlots.filter(s => s.available).slice(0, 8);
 
       if (openSlots.length === 0) {
-        return `⚠️ Dr. ${doc.name} ke aaj (raat 10 baje tak) saare slots booked hain. Kripya kisi doosre doctor ko select karein.`;
+        return `⚠️ Dr. ${doc.name} ke aaj (raat 10 baje tak) saare slots booked hain. Kripya doosre doctor ko chunne ke liye **1** ya **reset** reply karein.`;
       }
 
       state.availableSlots = openSlots;
@@ -307,13 +353,9 @@ class ConversationManager {
         );
       }
 
-      // Fallback to first available slot if ambiguous
-      if (!chosenSlotObj && state.availableSlots && state.availableSlots.length > 0) {
-        chosenSlotObj = state.availableSlots[0];
-      }
-
       if (!chosenSlotObj) {
-        return `Kripya khali time slots me se select karne ke liye slot ka number (**1, 2, 3**) reply karein.`;
+        const slotListFormatted = (state.availableSlots || []).map((s, idx) => `${idx + 1}. **${s.formattedTime}**`).join('\n');
+        return `Kripya khali time slots me se select karne ke liye slot ka number (**1, 2, 3...**) reply karein:\n\n${slotListFormatted}\n\n(Reset karne ke liye **reset** likhein)`;
       }
 
       state.appointmentTime = chosenSlotObj.time;

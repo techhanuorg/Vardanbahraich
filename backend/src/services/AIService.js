@@ -43,6 +43,61 @@ class AIService {
     return key;
   }
 
+  async callGemini(userMessage, systemPrompt) {
+    const key = this.getGeminiApiKey();
+    if (!key) return null;
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${key}`;
+      const payload = {
+        contents: [
+          { role: 'user', parts: [{ text: `${systemPrompt}\n\nPatient message: ${userMessage}` }] }
+        ],
+        generationConfig: {
+          temperature: 0.2,
+          maxOutputTokens: 350
+        }
+      };
+      const res = await axios.post(url, payload, { timeout: 8000 });
+      const candidate = res.data?.candidates?.[0]?.content?.parts?.[0]?.text;
+      return candidate ? candidate.trim() : null;
+    } catch (e) {
+      console.warn('[AIService Gemini Warning]', e.response?.data?.error?.message || e.message);
+      return null;
+    }
+  }
+
+  async callOpenRouter(userMessage, systemPrompt) {
+    const key = this.getOpenRouterApiKey();
+    if (!key) return null;
+    try {
+      const res = await axios.post(
+        'https://openrouter.ai/api/v1/chat/completions',
+        {
+          model: 'meta-llama/llama-3.3-70b-instruct:free',
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: userMessage }
+          ],
+          max_tokens: 350,
+          temperature: 0.2
+        },
+        {
+          headers: {
+            'Authorization': `Bearer ${key}`,
+            'HTTP-Referer': 'https://vardanhospital.com',
+            'X-Title': 'Vardan Hospital Bahraich'
+          },
+          timeout: 10000
+        }
+      );
+      const text = res.data?.choices?.[0]?.message?.content;
+      return text ? text.trim() : null;
+    } catch (e) {
+      console.warn('[AIService OpenRouter Warning]', e.response?.data?.error?.message || e.message);
+      return null;
+    }
+  }
+
   /**
    * Main Process Dialogue for WhatsApp Inbound Messages
    * Enforces 3-Tier Priority System & Strict NO-HALLUCINATION Policy

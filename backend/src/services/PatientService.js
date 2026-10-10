@@ -98,6 +98,10 @@ class PatientService {
     }
 
     mockDb.patients.unshift(newPatient);
+    const { sqlite } = require('../db');
+    if (sqlite && sqlite.syncPatient) {
+      await sqlite.syncPatient(newPatient);
+    }
     return { created: true, isDuplicate: false, patient: newPatient };
   }
 

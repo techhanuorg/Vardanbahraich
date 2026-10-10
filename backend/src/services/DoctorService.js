@@ -1,4 +1,4 @@
-const { query, mockDb } = require('../db');
+const { query, mockDb, sqlite } = require('../db');
 
 class DoctorService {
   async listDoctors(hospitalId, { departmentId = '', status = 'active' } = {}) {
@@ -33,6 +33,9 @@ class DoctorService {
     };
 
     mockDb.doctors.unshift(newDoc);
+    if (sqlite && sqlite.syncDoctor) {
+      await sqlite.syncDoctor(newDoc);
+    }
     return newDoc;
   }
 
@@ -46,6 +49,10 @@ class DoctorService {
       updated_at: new Date()
     };
 
+    if (sqlite && sqlite.syncDoctorUpdate) {
+      await sqlite.syncDoctorUpdate(doctorId, updateData);
+    }
+
     return mockDb.doctors[docIndex];
   }
 
@@ -56,6 +63,9 @@ class DoctorService {
   async deleteDoctor(hospitalId, doctorId) {
     const initialLen = mockDb.doctors.length;
     mockDb.doctors = mockDb.doctors.filter(d => !(d.hospital_id === hospitalId && d.id === doctorId));
+    if (sqlite && sqlite.syncDoctorDelete) {
+      await sqlite.syncDoctorDelete(doctorId);
+    }
     return mockDb.doctors.length < initialLen;
   }
 }

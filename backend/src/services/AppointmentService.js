@@ -166,6 +166,11 @@ class AppointmentService {
 
       mockDb.appointments.unshift(newAppointment);
 
+      const { sqlite } = require('../db');
+      if (sqlite && sqlite.syncAppointment) {
+        await sqlite.syncAppointment(newAppointment);
+      }
+
       // 5. Trigger WhatsApp Confirmation Message ONLY for non-WhatsApp bookings
       if (patientPhone && bookingSource !== 'whatsapp') {
         const confirmText = `✅ *Appointment Confirmed*\n\nToken No: ${tokenNumberStr}\nDoctor: ${doctor.name}\nDate: ${targetDate}\nTime: ${appointmentTime}\n\nVardan Hospital aane ke liye dhanyawad.`;
@@ -219,6 +224,11 @@ class AppointmentService {
     apt.status = status;
     apt.updated_at = new Date();
     if (cancelReason) apt.cancel_reason = cancelReason;
+
+    const { sqlite } = require('../db');
+    if (sqlite && sqlite.syncAppointmentStatus) {
+      await sqlite.syncAppointmentStatus(appointmentId, status, cancelReason);
+    }
 
     // Trigger WhatsApp Prescription & Follow-up auto-request on Visit Completion
     if (status === 'completed') {

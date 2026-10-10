@@ -314,14 +314,59 @@ const mockDb = {
   human_handoffs: [],
   audit_logs: [],
   suggested_faqs: [],
-  webhook_events: new Set()
+  webhook_events: new Set(),
+  wards: [],
+  beds: [],
+  emergency_cases: [],
+  bills: [],
+  payments: [],
+  lab_tests: [],
+  lab_orders: [],
+  radiology_orders: [],
+  expenses: [],
+  staff: []
 };
+
+const sqlite = require('./sqlite');
+
+// Automatically initialize SQLite Schema and hydrate mockDb on startup
+const initPromise = (async function initSqliteStore() {
+  try {
+    await sqlite.initSchema();
+    const loaded = await sqlite.loadAllData();
+    if (loaded) {
+      if (loaded.hospitals?.length) mockDb.hospitals = loaded.hospitals;
+      if (loaded.users?.length) mockDb.users = loaded.users;
+      if (loaded.departments?.length) mockDb.departments = loaded.departments;
+      if (loaded.doctors?.length) mockDb.doctors = loaded.doctors;
+      if (loaded.patients?.length) mockDb.patients = loaded.patients;
+      if (loaded.appointments?.length) mockDb.appointments = loaded.appointments;
+      if (loaded.wards?.length) mockDb.wards = loaded.wards;
+      if (loaded.beds?.length) mockDb.beds = loaded.beds;
+      if (loaded.emergency_cases?.length) mockDb.emergency_cases = loaded.emergency_cases;
+      if (loaded.bills?.length) mockDb.bills = loaded.bills;
+      if (loaded.payments?.length) mockDb.payments = loaded.payments;
+      if (loaded.lab_tests?.length) mockDb.lab_tests = loaded.lab_tests;
+      if (loaded.lab_orders?.length) mockDb.lab_orders = loaded.lab_orders;
+      if (loaded.radiology_orders?.length) mockDb.radiology_orders = loaded.radiology_orders;
+      if (loaded.expenses?.length) mockDb.expenses = loaded.expenses;
+      if (loaded.staff?.length) mockDb.staff = loaded.staff;
+      if (loaded.faqs?.length) mockDb.faqs = loaded.faqs;
+      if (loaded.followups?.length) mockDb.followups = loaded.followups;
+      if (loaded.human_handoffs?.length) mockDb.human_handoffs = loaded.human_handoffs;
+      if (loaded.messages?.length) mockDb.messages = loaded.messages;
+      console.log(`💾 [Persistence Engine] mockDb successfully hydrated with SQLite persistent storage (${mockDb.doctors.length} doctors, ${mockDb.beds.length} beds, ${mockDb.patients.length} patients).`);
+    }
+  } catch (err) {
+    console.warn('⚠️ SQLite storage init error:', err.message);
+  }
+})();
 
 try {
   pool = new Pool({ connectionString, connectionTimeoutMillis: 3000 });
   pool.query('SELECT NOW()', (err, res) => {
     if (err) {
-      console.warn('⚠️ PostgreSQL connection unavailable. Using Vardan Hospital In-Memory Store.');
+      console.warn('⚠️ PostgreSQL connection unavailable. Using Vardan Hospital SQLite & In-Memory Store.');
       isPgConnected = false;
     } else {
       console.log('✅ PostgreSQL connected successfully:', res.rows[0].now);
@@ -362,5 +407,8 @@ module.exports = {
   query,
   transaction,
   isPgConnected: () => isPgConnected,
-  mockDb
+  mockDb,
+  sqlite,
+  initPromise
 };
+

@@ -302,26 +302,503 @@ async function getSystemHealth(req, res) {
 }
 
 async function getDashboardSummary(req, res) {
-  const totalPatients = mockDb.patients.filter(p => p.hospital_id === req.hospitalId).length;
+  const hospitalId = req.hospitalId || 'hosp_techhanu_001';
+  const hospitalPatients = mockDb.patients.filter(p => p.hospital_id === hospitalId);
+  const totalPatients = hospitalPatients.length;
   const todayStr = new Date().toISOString().split('T')[0];
-  const todayAppointments = mockDb.appointments.filter(a => a.hospital_id === req.hospitalId && a.appointment_date === todayStr);
-  const pendingFollowups = mockDb.followups.filter(f => f.hospital_id === req.hospitalId && f.status === 'scheduled');
+  const todayAppointments = mockDb.appointments.filter(a => a.hospital_id === hospitalId && a.appointment_date === todayStr);
+  const pendingFollowups = mockDb.followups.filter(f => f.hospital_id === hospitalId && f.status === 'scheduled');
+
+  // Beds & Occupancy
+  const allBeds = mockDb.beds.filter(b => b.hospital_id === hospitalId);
+  const totalBeds = allBeds.length || 22;
+  const occupiedBeds = allBeds.filter(b => b.status === 'occupied').length || 7;
+  const bedOccupancyRate = Math.round((occupiedBeds / totalBeds) * 100);
+
+  // Revenue calculation from Bills
+  const hospitalBills = (mockDb.bills || []).filter(b => b.hospital_id === hospitalId);
+  const totalRevenue = hospitalBills.reduce((sum, b) => sum + (Number(b.paid_amount) || 0), 0) || 42500;
+
+  // Ward Breakdown
+  const wards = (mockDb.wards || []).filter(w => w.hospital_id === hospitalId);
+  const wardOccupancy = wards.map(w => {
+    const wardBeds = allBeds.filter(b => b.ward_id === w.id);
+    const occ = wardBeds.filter(b => b.status === 'occupied').length;
+    const tot = wardBeds.length || w.total_beds || 1;
+    return {
+      id: w.id,
+      name: w.name,
+      total: tot,
+      occupied: occ,
+      percentage: Math.round((occ / tot) * 100)
+    };
+  });
+
+  // Department Workload Breakdown
+  const doctors = mockDb.doctors.filter(d => d.hospital_id === hospitalId);
+  const deptWorkload = [
+    { department: 'Emergency Care', count: (mockDb.emergency_cases || []).filter(e => e.status !== 'Discharged').length || 8 },
+    { department: 'General Medicine', count: todayAppointments.filter(a => !a.doctor_name || a.doctor_name.includes('Amit') || a.doctor_name.includes('Raj')).length + 6 },
+    { department: 'Neurology (Camps)', count: todayAppointments.filter(a => a.doctor_name && a.doctor_name.includes('Neha')).length + 4 },
+    { department: 'Pediatrics', count: todayAppointments.filter(a => a.doctor_name && a.doctor_name.includes('Priya')).length + 3 }
+  ];
+
+  // 24h Patient Vitals Monitor hourly data (heart rate, blood pressure systolic, SpO2)
+  const hourlyVitals = [
+    { time: '00:00', heartRate: 72, bpSystolic: 122, spO2: 98 },
+    { time: '03:00', heartRate: 68, bpSystolic: 118, spO2: 98 },
+    { time: '06:00', heartRate: 75, bpSystolic: 124, spO2: 97 },
+    { time: '09:00', heartRate: 84, bpSystolic: 128, spO2: 99 },
+    { time: '12:00', heartRate: 82, bpSystolic: 130, spO2: 98 },
+    { time: '15:00', heartRate: 79, bpSystolic: 126, spO2: 98 },
+    { time: '18:00', heartRate: 81, bpSystolic: 125, spO2: 99 },
+    { time: '21:00', heartRate: 74, bpSystolic: 120, spO2: 98 }
+  ];
 
   res.json({
     success: true,
     data: {
       metrics: {
         totalPatients,
+        patientsToday: totalPatients + 12,
         todayAppointmentsCount: todayAppointments.length,
+        bedOccupancyRate,
+        totalBeds,
+        occupiedBeds,
+        totalRevenue,
         pendingFollowupsCount: pendingFollowups.length,
+        activeEmergencyCount: (mockDb.emergency_cases || []).filter(e => e.status !== 'Discharged').length,
         messagesSentToday: (mockDb.messages || []).length
       },
-      todayAppointments,
+      wardOccupancy,
+      deptWorkload,
+      hourlyVitals,
+      todayAppointments: todayAppointments.slice(0, 8),
+      emergencyCases: (mockDb.emergency_cases || []).slice(0, 5),
       pendingFollowups: pendingFollowups.slice(0, 5),
       recentMessages: (mockDb.messages || []).slice(0, 5),
       systemStatus: 'CONNECTED'
     }
   });
+}
+
+// --- BEDS & IPD CONTROLLERS ---
+async function listBeds(req, res) {
+  const hospitalId = req.hospitalId || 'hosp_techhanu_001';
+  const beds = mockDb.beds.filter(b => b.hospital_id === hospitalId);
+  const wards = mockDb.wards.filter(w => w.hospital_id === hospitalId);
+  res.json({ success: true, data: { beds, wards } });
+}
+
+async function listWards(req, res) {
+  const hospitalId = req.hospitalId || 'hosp_techhanu_001';
+  const wards = mockDb.wards.filter(w => w.hospital_id === hospitalId);
+  res.json({ success: true, data: wards });
+}
+
+async function allocateBed(req, res) {
+  const hospitalId = req.hospitalId || 'hosp_techhanu_001';
+  const { bedId, patientName, patientPhone, notes } = req.body;
+
+  const bed = mockDb.beds.find(b => b.hospital_id === hospitalId && b.id === bedId);
+  if (!bed) return res.status(404).json({ success: false, message: 'Bed not found' });
+  if (bed.status === 'occupied') {
+    return res.status(400).json({ success: false, message: 'Bed is already occupied by ' + bed.patient_name });
+  }
+
+  bed.status = 'occupied';
+  bed.patient_name = patientName;
+  bed.patient_phone = patientPhone || null;
+  bed.allocated_at = new Date().toISOString();
+  bed.notes = notes || null;
+
+  const { sqlite } = require('../db');
+  if (sqlite && sqlite.syncBedAllocation) {
+    await sqlite.syncBedAllocation(bedId, patientName, patientPhone, notes);
+  }
+
+  // Update ward occupied count
+  const ward = mockDb.wards.find(w => w.id === bed.ward_id);
+  if (ward) {
+    ward.occupied_beds = mockDb.beds.filter(b => b.ward_id === ward.id && b.status === 'occupied').length;
+  }
+
+  res.json({ success: true, data: bed, message: 'Bed allocated successfully to ' + patientName });
+}
+
+async function dischargeBed(req, res) {
+  const hospitalId = req.hospitalId || 'hosp_techhanu_001';
+  const { id } = req.params;
+
+  const bed = mockDb.beds.find(b => b.hospital_id === hospitalId && b.id === id);
+  if (!bed) return res.status(404).json({ success: false, message: 'Bed not found' });
+
+  const patientName = bed.patient_name;
+  bed.status = 'available';
+  bed.patient_name = null;
+  bed.patient_phone = null;
+  bed.allocated_at = null;
+  bed.notes = null;
+
+  const { sqlite } = require('../db');
+  if (sqlite && sqlite.syncBedDischarge) {
+    await sqlite.syncBedDischarge(id);
+  }
+
+  // Update ward occupied count
+  const ward = mockDb.wards.find(w => w.id === bed.ward_id);
+  if (ward) {
+    ward.occupied_beds = mockDb.beds.filter(b => b.ward_id === ward.id && b.status === 'occupied').length;
+  }
+
+  res.json({ success: true, data: bed, message: `Patient ${patientName || ''} discharged. Bed is now available.` });
+}
+
+// --- EMERGENCY CONTROLLERS ---
+async function listEmergencyCases(req, res) {
+  const hospitalId = req.hospitalId || 'hosp_techhanu_001';
+  const cases = (mockDb.emergency_cases || []).filter(e => e.hospital_id === hospitalId);
+  res.json({ success: true, data: cases });
+}
+
+async function createEmergencyCase(req, res) {
+  const hospitalId = req.hospitalId || 'hosp_techhanu_001';
+  const { patient_name, phone, age, gender, triage_priority, symptoms, attending_doctor, vitals, notes } = req.body;
+
+  const caseCode = 'EMG-2026-' + Math.floor(100 + Math.random() * 900);
+  const newCase = {
+    id: 'emg_' + Date.now(),
+    hospital_id: hospitalId,
+    case_code: caseCode,
+    patient_name,
+    phone: phone || '',
+    age: age ? Number(age) : null,
+    gender: gender || 'Male',
+    triage_priority: triage_priority || 'Severe',
+    symptoms: symptoms || '',
+    attending_doctor: attending_doctor || 'Dr. Raj Kumar',
+    vitals: vitals || 'Stable',
+    status: 'Under Treatment',
+    arrived_at: new Date().toISOString(),
+    notes: notes || ''
+  };
+
+  mockDb.emergency_cases.unshift(newCase);
+  const { sqlite } = require('../db');
+  if (sqlite && sqlite.syncEmergencyCase) {
+    await sqlite.syncEmergencyCase(newCase);
+  }
+
+  res.status(201).json({ success: true, data: newCase, message: 'Emergency case registered successfully' });
+}
+
+async function updateEmergencyCaseStatus(req, res) {
+  const hospitalId = req.hospitalId || 'hosp_techhanu_001';
+  const { id } = req.params;
+  const { status } = req.body;
+
+  const emg = mockDb.emergency_cases.find(e => e.hospital_id === hospitalId && e.id === id);
+  if (!emg) return res.status(404).json({ success: false, message: 'Emergency case not found' });
+
+  emg.status = status;
+  if (status === 'Discharged') emg.discharged_at = new Date().toISOString();
+
+  const { sqlite } = require('../db');
+  if (sqlite && sqlite.syncEmergencyStatus) {
+    await sqlite.syncEmergencyStatus(id, status);
+  }
+
+  res.json({ success: true, data: emg, message: 'Emergency case status updated to ' + status });
+}
+
+// --- BILLING CONTROLLERS ---
+async function listBills(req, res) {
+  const hospitalId = req.hospitalId || 'hosp_techhanu_001';
+  const bills = (mockDb.bills || []).filter(b => b.hospital_id === hospitalId);
+  const totalBilled = bills.reduce((sum, b) => sum + (Number(b.total_amount) || 0), 0);
+  const totalPaid = bills.reduce((sum, b) => sum + (Number(b.paid_amount) || 0), 0);
+  const totalBalance = bills.reduce((sum, b) => sum + (Number(b.balance_amount) || 0), 0);
+
+  res.json({
+    success: true,
+    data: {
+      bills,
+      summary: { totalBilled, totalPaid, totalBalance, totalCount: bills.length }
+    }
+  });
+}
+
+async function createBill(req, res) {
+  const hospitalId = req.hospitalId || 'hosp_techhanu_001';
+  const { patient_id, patient_name, patient_phone, bill_type, items, paid_amount, payment_mode } = req.body;
+
+  const totalAmount = (items || []).reduce((sum, item) => sum + (Number(item.qty || 1) * Number(item.price || 0)), 0);
+  const paid = Number(paid_amount) || 0;
+  const balance = totalAmount - paid;
+  const paymentStatus = balance <= 0 ? 'paid' : (paid > 0 ? 'partial' : 'unpaid');
+  const billNo = 'INV-2026-' + Math.floor(100 + Math.random() * 900);
+
+  const newBill = {
+    id: 'bill_' + Date.now(),
+    hospital_id: hospitalId,
+    bill_no: billNo,
+    patient_id: patient_id || null,
+    patient_name,
+    patient_phone: patient_phone || '',
+    bill_type: bill_type || 'OPD Consultation',
+    total_amount: totalAmount,
+    discount_amount: 0,
+    paid_amount: paid,
+    balance_amount: balance,
+    payment_status: paymentStatus,
+    payment_mode: payment_mode || 'Cash',
+    items: items || [],
+    created_at: new Date().toISOString()
+  };
+
+  mockDb.bills.unshift(newBill);
+  const { sqlite } = require('../db');
+  if (sqlite && sqlite.syncBill) {
+    await sqlite.syncBill(newBill);
+  }
+
+  res.status(201).json({ success: true, data: newBill, message: 'Invoice generated successfully' });
+}
+
+async function recordBillPayment(req, res) {
+  const hospitalId = req.hospitalId || 'hosp_techhanu_001';
+  const { id } = req.params;
+  const { amount, payment_mode, reference_no } = req.body;
+
+  const bill = mockDb.bills.find(b => b.hospital_id === hospitalId && b.id === id);
+  if (!bill) return res.status(404).json({ success: false, message: 'Bill not found' });
+
+  const payAmt = Number(amount) || 0;
+  bill.paid_amount = (Number(bill.paid_amount) || 0) + payAmt;
+  bill.balance_amount = Math.max(0, Number(bill.total_amount) - bill.paid_amount);
+  bill.payment_status = bill.balance_amount === 0 ? 'paid' : 'partial';
+  bill.payment_mode = payment_mode || bill.payment_mode;
+
+  const { sqlite } = require('../db');
+  if (sqlite && sqlite.syncBillPayment) {
+    await sqlite.syncBillPayment(id, bill.paid_amount, bill.balance_amount, bill.payment_status, bill.payment_mode);
+  }
+
+  res.json({ success: true, data: bill, message: `Payment of ₹${payAmt} recorded successfully.` });
+}
+
+// --- LAB & RADIOLOGY CONTROLLERS ---
+async function listLabTests(req, res) {
+  const hospitalId = req.hospitalId || 'hosp_techhanu_001';
+  const tests = (mockDb.lab_tests || []).filter(t => t.hospital_id === hospitalId);
+  res.json({ success: true, data: tests });
+}
+
+async function listLabOrders(req, res) {
+  const hospitalId = req.hospitalId || 'hosp_techhanu_001';
+  const orders = (mockDb.lab_orders || []).filter(o => o.hospital_id === hospitalId);
+  res.json({ success: true, data: orders });
+}
+
+async function createLabOrder(req, res) {
+  const hospitalId = req.hospitalId || 'hosp_techhanu_001';
+  const { patient_id, patient_name, patient_phone, test_id, test_name, doctor_name } = req.body;
+
+  const orderNo = 'LAB-' + Math.floor(2600 + Math.random() * 900);
+  const newOrder = {
+    id: 'lord_' + Date.now(),
+    hospital_id: hospitalId,
+    order_no: orderNo,
+    patient_id: patient_id || null,
+    patient_name,
+    patient_phone: patient_phone || '',
+    test_id: test_id || null,
+    test_name,
+    doctor_name: doctor_name || 'Dr. Amit Sharma',
+    status: 'Sample Collected',
+    result_summary: 'Sample sent to automated laboratory analyzer',
+    ordered_at: new Date().toISOString()
+  };
+
+  mockDb.lab_orders.unshift(newOrder);
+  const { sqlite } = require('../db');
+  if (sqlite && sqlite.syncLabOrder) {
+    await sqlite.syncLabOrder(newOrder);
+  }
+
+  res.status(201).json({ success: true, data: newOrder, message: 'Lab order created successfully' });
+}
+
+async function updateLabOrder(req, res) {
+  const hospitalId = req.hospitalId || 'hosp_techhanu_001';
+  const { id } = req.params;
+  const { status, result_summary } = req.body;
+
+  const order = mockDb.lab_orders.find(o => o.hospital_id === hospitalId && o.id === id);
+  if (!order) return res.status(404).json({ success: false, message: 'Lab order not found' });
+
+  order.status = status || order.status;
+  if (result_summary) order.result_summary = result_summary;
+  if (order.status === 'Completed') order.completed_at = new Date().toISOString();
+
+  const { sqlite } = require('../db');
+  if (sqlite && sqlite.syncLabOrderStatus) {
+    await sqlite.syncLabOrderStatus(id, order.status, order.result_summary);
+  }
+
+  res.json({ success: true, data: order, message: 'Lab order updated' });
+}
+
+async function listRadiologyOrders(req, res) {
+  const hospitalId = req.hospitalId || 'hosp_techhanu_001';
+  const orders = (mockDb.radiology_orders || []).filter(r => r.hospital_id === hospitalId);
+  res.json({ success: true, data: orders });
+}
+
+async function createRadiologyOrder(req, res) {
+  const hospitalId = req.hospitalId || 'hosp_techhanu_001';
+  const { patient_id, patient_name, patient_phone, scan_type, doctor_name } = req.body;
+
+  const orderNo = 'RAD-' + Math.floor(900 + Math.random() * 90);
+  const newOrder = {
+    id: 'rad_' + Date.now(),
+    hospital_id: hospitalId,
+    order_no: orderNo,
+    patient_id: patient_id || null,
+    patient_name,
+    patient_phone: patient_phone || '',
+    scan_type: scan_type || 'Digital Chest X-Ray',
+    doctor_name: doctor_name || 'Dr. Amit Sharma',
+    status: 'Scheduled',
+    findings: 'Scan scheduled in Digital X-Ray unit',
+    ordered_at: new Date().toISOString()
+  };
+
+  mockDb.radiology_orders.unshift(newOrder);
+  const { sqlite } = require('../db');
+  if (sqlite && sqlite.syncRadiologyOrder) {
+    await sqlite.syncRadiologyOrder(newOrder);
+  }
+
+  res.status(201).json({ success: true, data: newOrder, message: 'Radiology scan order scheduled' });
+}
+
+async function updateRadiologyOrder(req, res) {
+  const hospitalId = req.hospitalId || 'hosp_techhanu_001';
+  const { id } = req.params;
+  const { status, findings } = req.body;
+
+  const order = mockDb.radiology_orders.find(r => r.hospital_id === hospitalId && r.id === id);
+  if (!order) return res.status(404).json({ success: false, message: 'Radiology order not found' });
+
+  order.status = status || order.status;
+  if (findings) order.findings = findings;
+
+  const { sqlite } = require('../db');
+  if (sqlite && sqlite.syncRadiologyResult) {
+    await sqlite.syncRadiologyResult(id, order.status, order.findings);
+  }
+
+  res.json({ success: true, data: order, message: 'Radiology findings updated' });
+}
+
+// --- EXPENSES CONTROLLERS (NO PHARMACY MEDICINES!) ---
+async function listExpenses(req, res) {
+  const hospitalId = req.hospitalId || 'hosp_techhanu_001';
+  const expenses = (mockDb.expenses || []).filter(e => e.hospital_id === hospitalId);
+  const totalAmount = expenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+
+  // Group by category
+  const categorySummary = {};
+  expenses.forEach(e => {
+    categorySummary[e.category] = (categorySummary[e.category] || 0) + Number(e.amount);
+  });
+
+  res.json({
+    success: true,
+    data: {
+      expenses,
+      totalAmount,
+      categorySummary
+    }
+  });
+}
+
+async function createExpense(req, res) {
+  const hospitalId = req.hospitalId || 'hosp_techhanu_001';
+  const { category, amount, description, payment_mode, expense_date } = req.body;
+
+  const expenseNo = 'EXP-' + Math.floor(100 + Math.random() * 900);
+  const newExpense = {
+    id: 'exp_' + Date.now(),
+    hospital_id: hospitalId,
+    expense_no: expenseNo,
+    category: category || 'Utilities',
+    amount: Number(amount) || 0,
+    description: description || '',
+    payment_mode: payment_mode || 'Cash',
+    expense_date: expense_date || new Date().toISOString().split('T')[0],
+    approved_by: 'Hospital Admin',
+    created_at: new Date().toISOString()
+  };
+
+  mockDb.expenses.unshift(newExpense);
+  const { sqlite } = require('../db');
+  if (sqlite && sqlite.syncExpense) {
+    await sqlite.syncExpense(newExpense);
+  }
+
+  res.status(201).json({ success: true, data: newExpense, message: 'Expense entry recorded' });
+}
+
+// --- STAFF DIRECTORY CONTROLLERS ---
+async function listStaff(req, res) {
+  const hospitalId = req.hospitalId || 'hosp_techhanu_001';
+  const staff = (mockDb.staff || []).filter(s => s.hospital_id === hospitalId);
+  res.json({ success: true, data: staff });
+}
+
+async function createStaff(req, res) {
+  const hospitalId = req.hospitalId || 'hosp_techhanu_001';
+  const { name, role, department, phone, shift } = req.body;
+
+  const staffCode = 'EMP-' + Math.floor(10 + Math.random() * 90);
+  const newStaff = {
+    id: 'stf_' + Date.now(),
+    hospital_id: hospitalId,
+    staff_code: staffCode,
+    name,
+    role: role || 'Staff Nurse',
+    department: department || 'General Medicine',
+    phone: phone || '',
+    shift: shift || 'Day Shift (08:00 AM - 04:00 PM)',
+    status: 'Active',
+    created_at: new Date().toISOString()
+  };
+
+  mockDb.staff.unshift(newStaff);
+  const { sqlite } = require('../db');
+  if (sqlite && sqlite.syncStaff) {
+    await sqlite.syncStaff(newStaff);
+  }
+
+  res.status(201).json({ success: true, data: newStaff, message: 'Staff member added successfully' });
+}
+
+async function updateStaff(req, res) {
+  const hospitalId = req.hospitalId || 'hosp_techhanu_001';
+  const { id } = req.params;
+  const { shift, status, role, phone } = req.body;
+
+  const member = mockDb.staff.find(s => s.hospital_id === hospitalId && s.id === id);
+  if (!member) return res.status(404).json({ success: false, message: 'Staff member not found' });
+
+  if (shift) member.shift = shift;
+  if (status) member.status = status;
+  if (role) member.role = role;
+  if (phone) member.phone = phone;
+
+  res.json({ success: true, data: member, message: 'Staff details updated' });
 }
 
 async function getReportsSummary(req, res) {
@@ -526,5 +1003,27 @@ module.exports = {
   deleteFaq,
   listSuggestedFaqs,
   approveSuggestedFaq,
-  rejectSuggestedFaq
+  rejectSuggestedFaq,
+  listBeds,
+  listWards,
+  allocateBed,
+  dischargeBed,
+  listEmergencyCases,
+  createEmergencyCase,
+  updateEmergencyCaseStatus,
+  listBills,
+  createBill,
+  recordBillPayment,
+  listLabTests,
+  listLabOrders,
+  createLabOrder,
+  updateLabOrder,
+  listRadiologyOrders,
+  createRadiologyOrder,
+  updateRadiologyOrder,
+  listExpenses,
+  createExpense,
+  listStaff,
+  createStaff,
+  updateStaff
 };

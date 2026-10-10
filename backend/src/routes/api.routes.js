@@ -77,6 +77,42 @@ router.post('/faqs', controller.createFaq);
 router.put('/faqs/:id', controller.updateFaq);
 router.delete('/faqs/:id', controller.deleteFaq);
 
+// Beds & IPD Management
+router.get('/beds', controller.listBeds);
+router.get('/wards', controller.listWards);
+router.post('/beds/allocate', controller.allocateBed);
+router.post('/beds/:id/discharge', controller.dischargeBed);
+
+// 24x7 Emergency Room Management
+router.get('/emergency', controller.listEmergencyCases);
+router.post('/emergency', controller.createEmergencyCase);
+router.put('/emergency/:id/status', controller.updateEmergencyCaseStatus);
+
+// Invoicing & Billing (OPD, IPD, Procedures)
+router.get('/billing', controller.listBills);
+router.post('/billing', controller.createBill);
+router.post('/billing/:id/pay', controller.recordBillPayment);
+
+// Pathology Laboratory
+router.get('/lab/tests', controller.listLabTests);
+router.get('/lab/orders', controller.listLabOrders);
+router.post('/lab/orders', controller.createLabOrder);
+router.put('/lab/orders/:id', controller.updateLabOrder);
+
+// Radiology & Digital Imaging
+router.get('/radiology/orders', controller.listRadiologyOrders);
+router.post('/radiology/orders', controller.createRadiologyOrder);
+router.put('/radiology/orders/:id', controller.updateRadiologyOrder);
+
+// Hospital Operations Expenses (Strictly Zero Pharmacy)
+router.get('/expenses', controller.listExpenses);
+router.post('/expenses', controller.createExpense);
+
+// Staff Directory
+router.get('/staff', controller.listStaff);
+router.post('/staff', controller.createStaff);
+router.put('/staff/:id', controller.updateStaff);
+
 // Super Admin & Logs
 router.get('/admin/hospitals', requireRole('SUPER_ADMIN'), controller.listHospitals);
 router.get('/admin/audit-logs', controller.getAuditLogs);
