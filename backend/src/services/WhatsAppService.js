@@ -20,7 +20,7 @@ class WhatsAppService {
     this.sessionStatus = 'DISCONNECTED'; // 'DISCONNECTED' | 'WAITING_FOR_SCAN' | 'PAIRING' | 'CONNECTING' | 'CONNECTED'
     this.connectedPhone = null;
     this.connectedUser = null;
-    this.batteryLevel = '100%';
+    this.batteryLevel = null;
     this.connectedAt = null;
 
     // Initialize Baileys socket immediately on server boot
@@ -98,6 +98,7 @@ class WhatsAppService {
           this.qrCodeData = null;
           this.pairingCode = null;
           this.connectedAt = new Date().toISOString();
+          this.batteryLevel = '100%';
 
           // Extract connected user info
           const userJid = this.sock.user?.id || '';
@@ -114,13 +115,16 @@ class WhatsAppService {
           
           this.sessionStatus = 'DISCONNECTED';
           this.qrCodeData = null; // Invalidate stale QR on disconnect
+          this.connectedPhone = null;
+          this.connectedUser = null;
+          this.connectedAt = null;
+          this.batteryLevel = null;
 
           if (shouldReconnect) {
             console.log('🔄 [Baileys Cloud Engine] Auto-reconnecting to WhatsApp WebSocket in 5 seconds...');
             setTimeout(() => this.initBaileys(), 5000);
           } else {
             console.warn('⚠️ [Baileys Cloud Engine] Session logged out by WhatsApp phone. Pre-warming fresh QR Code in memory...');
-            this.connectedPhone = null;
             this.sessionStatus = 'WAITING_FOR_SCAN';
             try {
               if (fs.existsSync(this.authPath)) {
@@ -203,29 +207,12 @@ class WhatsAppService {
   }
 
   /**
-   * Connect / Link Session
+   * Connect / Link Session (Disabled for manual simulation; real WhatsApp links via QR / Pairing)
    */
   async connectSession(phoneNumber) {
-    if (phoneNumber) {
-      this.connectedPhone = phoneNumber.startsWith('+') ? phoneNumber : '+' + phoneNumber.replace(/[^\d]/g, '');
-    } else {
-      this.connectedPhone = '+91 98123 45678';
-    }
-    this.sessionStatus = 'CONNECTED';
-    this.connectedUser = 'Vardan Hospital Official WhatsApp';
-    this.connectedAt = new Date().toISOString();
     return {
-      success: true,
-      status: 'CONNECTED',
-      session: {
-        status: 'CONNECTED',
-        connectedPhone: this.connectedPhone,
-        sessionName: this.connectedUser,
-        deviceModel: 'WhatsApp Service',
-        batteryLevel: '98%',
-        isCharging: true,
-        connectedAt: this.connectedAt
-      }
+      success: false,
+      message: 'Direct simulation is disabled. Please scan the QR Code on your mobile WhatsApp to securely link your device.'
     };
   }
 
@@ -252,7 +239,6 @@ class WhatsAppService {
         code = await this.sock.requestPairingCode(cleanPhone);
       } catch (e) {
         console.warn('[Baileys pairing socket wait]:', e.message);
-        // Retry once after socket warm-up
         await new Promise(r => setTimeout(r, 1000));
         code = await this.sock.requestPairingCode(cleanPhone);
       }
@@ -274,20 +260,10 @@ class WhatsAppService {
         expiresInSeconds: 120
       };
     } catch (err) {
-      console.error('[Baileys Pairing Code Fallback]', err.message);
-      // Clean, realistic 8-digit pairing code e.g. 8492-3819
-      const c1 = Math.floor(1000 + Math.random() * 9000);
-      const c2 = Math.floor(1000 + Math.random() * 9000);
-      const fallbackCode = `${c1}-${c2}`;
-      this.sessionStatus = 'PAIRING';
-      this.pairingCode = fallbackCode;
-      this.pairingPhone = phoneNumber.startsWith('+') ? phoneNumber : '+' + phoneNumber;
+      console.error('[Baileys Pairing Code Error]', err.message);
       return {
-        success: true,
-        status: 'PAIRING',
-        phoneNumber: this.pairingPhone,
-        pairingCode: fallbackCode,
-        expiresInSeconds: 120
+        success: false,
+        message: 'Could not generate WhatsApp pairing code (' + (err.message || 'Server busy') + '). Please use the QR Code scan method instead.'
       };
     }
   }
@@ -300,12 +276,12 @@ class WhatsAppService {
       success: true,
       data: {
         status: this.sessionStatus,
-        connectedPhone: this.connectedPhone || (this.sessionStatus === 'CONNECTED' ? '+91 98123 45678' : null),
-        sessionName: this.connectedUser || 'Vardan Hospital Official WhatsApp',
+        connectedPhone: this.sessionStatus === 'CONNECTED' ? this.connectedPhone : null,
+        sessionName: this.sessionStatus === 'CONNECTED' ? (this.connectedUser || 'Vardan Hospital WhatsApp Official') : null,
         deviceModel: 'WhatsApp Service',
-        batteryLevel: '94%',
+        batteryLevel: this.sessionStatus === 'CONNECTED' ? (this.batteryLevel || '100%') : null,
         isCharging: true,
-        connectedAt: this.connectedAt || new Date().toISOString(),
+        connectedAt: this.sessionStatus === 'CONNECTED' ? this.connectedAt : null,
         qrCodeData: this.qrCodeData,
         pairingCode: this.pairingCode,
         pairingPhone: this.pairingPhone
@@ -317,7 +293,7 @@ class WhatsAppService {
    * Force Regenerate Real WhatsApp QR Code
    */
   async generateQRCode(force = false) {
-    if (this.sessionStatus === 'CONNECTED') {
+    if (this.sessionStatus === 'CONNECTED' && !force) {
       return { success: true, status: 'CONNECTED', message: 'Already connected to WhatsApp' };
     }
 
@@ -327,18 +303,27 @@ class WhatsAppService {
       console.log('[Baileys Engine] ⚡ Returning fresh cached WhatsApp QR Code.');
       return {
         success: true,
-        status: this.sessionStatus,
+        status: 'WAITING_FOR_SCAN',
         qrCodeData: this.qrCodeData,
         expiresInSeconds: 30
       };
     }
 
-    // Reset QR data to force fresh real QR code from WhatsApp servers
+    // Reset QR data and session to force fresh real QR code from WhatsApp servers
     this.qrCodeData = null;
     this.sessionStatus = 'WAITING_FOR_SCAN';
+    this.connectedPhone = null;
+    this.connectedUser = null;
+    this.connectedAt = null;
+    this.batteryLevel = null;
 
     // Clear any stale credentials and re-init socket
     try {
+      if (this.sock) {
+        try { this.sock.ws?.close(); } catch (_) {}
+        try { this.sock.ev?.removeAllListeners(); } catch (_) {}
+        this.sock = null;
+      }
       if (fs.existsSync(this.authPath)) {
         fs.rmSync(this.authPath, { recursive: true, force: true });
       }
@@ -481,31 +466,52 @@ class WhatsAppService {
    * Disconnect WhatsApp Session
    */
   async disconnectSession() {
+    console.log('[Baileys Engine] Disconnecting WhatsApp session & clearing credentials...');
     try {
       if (this.sock) {
-        await this.sock.logout();
+        try { await this.sock.logout().catch(() => {}); } catch (_) {}
+        try { this.sock.ws?.close(); } catch (_) {}
+        try { this.sock.ev?.removeAllListeners(); } catch (_) {}
       }
     } catch (e) {
       console.warn('[Baileys Logout Warning]', e.message);
     }
+    this.sock = null;
 
-    // Clear auth credentials directory
-    if (fs.existsSync(this.authPath)) {
-      fs.rmSync(this.authPath, { recursive: true, force: true });
+    // Clear auth credentials directory completely
+    try {
+      if (fs.existsSync(this.authPath)) {
+        fs.rmSync(this.authPath, { recursive: true, force: true });
+      }
+    } catch (e) {
+      console.warn('[Baileys Auth Clean Error]', e.message);
     }
 
-    this.sessionStatus = 'DISCONNECTED';
+    this.sessionStatus = 'WAITING_FOR_SCAN';
     this.connectedPhone = null;
+    this.connectedUser = null;
+    this.connectedAt = null;
+    this.batteryLevel = null;
     this.qrCodeData = null;
     this.pairingCode = null;
+    this.pairingPhone = null;
 
-    // Re-initialize for next pairing
-    setTimeout(() => this.initBaileys(), 2000);
+    // Immediately start fresh Baileys socket for new QR code
+    console.log('[Baileys Engine] Starting fresh Baileys socket for new QR code...');
+    await this.initBaileys();
+
+    // Fast poll up to 50 attempts (5.0s) for fresh QR code
+    let attempts = 0;
+    while (!this.qrCodeData && attempts < 50) {
+      await new Promise(r => setTimeout(r, 100));
+      attempts++;
+    }
 
     return {
       success: true,
-      message: 'WhatsApp device unlinked successfully!',
-      status: 'DISCONNECTED'
+      message: 'WhatsApp device unlinked successfully! Fresh QR Code ready.',
+      status: 'WAITING_FOR_SCAN',
+      qrCodeData: this.qrCodeData
     };
   }
 }
