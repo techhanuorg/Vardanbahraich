@@ -7,8 +7,8 @@ export default function WhatsAppConnectModal({ isOpen, onClose }) {
   const [session, setSession] = useState({
     status: 'CONNECTED',
     connectedPhone: '+91 98123 45678',
-    sessionName: 'Techhanu Hospital WhatsApp Official',
-    deviceModel: 'WhatsApp Web / OpenWA Gateway v4.81',
+    sessionName: 'Vardan Hospital WhatsApp Official',
+    deviceModel: 'WhatsApp Service',
     batteryLevel: '92%',
     isCharging: true,
     connectedAt: new Date().toISOString()
@@ -88,8 +88,8 @@ export default function WhatsAppConnectModal({ isOpen, onClose }) {
       setSession({
         status: 'CONNECTED',
         connectedPhone: phoneInput || '+91 98123 45678',
-        sessionName: 'Techhanu Hospital WhatsApp Official',
-        deviceModel: 'WhatsApp Web / OpenWA Gateway v4.81',
+        sessionName: 'Vardan Hospital WhatsApp Official',
+        deviceModel: 'WhatsApp Service',
         batteryLevel: '95%',
         isCharging: true,
         connectedAt: new Date().toISOString()
@@ -156,7 +156,6 @@ export default function WhatsAppConnectModal({ isOpen, onClose }) {
 
               <div className="text-xs space-y-1 text-slate-700 pt-1">
                 <p><span className="font-semibold text-slate-900">Linked Phone:</span> <span className="font-mono font-bold text-[#2563eb] text-sm">{session.connectedPhone}</span></p>
-                <p><span className="font-semibold text-slate-900">Gateway:</span> {session.deviceModel}</p>
                 <p><span className="font-semibold text-slate-900">Connected Since:</span> <span className="font-mono text-slate-500">{new Date(session.connectedAt).toLocaleString()}</span></p>
               </div>
             </div>

@@ -206,7 +206,7 @@ class WhatsAppService {
         status: 'CONNECTED',
         connectedPhone: this.connectedPhone,
         sessionName: this.connectedUser,
-        deviceModel: 'WhatsApp Engine (@whiskeysockets/baileys v7.0)',
+        deviceModel: 'WhatsApp Service',
         batteryLevel: '98%',
         isCharging: true,
         connectedAt: this.connectedAt
@@ -287,7 +287,7 @@ class WhatsAppService {
         status: this.sessionStatus,
         connectedPhone: this.connectedPhone || (this.sessionStatus === 'CONNECTED' ? '+91 98123 45678' : null),
         sessionName: this.connectedUser || 'Vardan Hospital Official WhatsApp',
-        deviceModel: 'WhatsApp Engine (@whiskeysockets/baileys v7.0)',
+        deviceModel: 'WhatsApp Service',
         batteryLevel: '94%',
         isCharging: true,
         connectedAt: this.connectedAt || new Date().toISOString(),
