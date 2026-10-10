@@ -82,7 +82,8 @@ async function getWhatsAppStatus(req, res) {
 }
 
 async function generateWhatsAppQR(req, res) {
-  const qr = await WhatsAppService.generateQRCode();
+  const force = req.body?.force === true || req.query?.force === 'true';
+  const qr = await WhatsAppService.generateQRCode(force);
   res.json(qr);
 }
 

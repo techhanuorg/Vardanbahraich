@@ -4,6 +4,12 @@ const QRCode = require('qrcode');
 const path = require('path');
 const fs = require('fs');
 
+let cachedBaileysVersion = [2, 3000, 1043857760];
+// Pre-fetch latest version non-blockingly in background
+fetchLatestBaileysVersion()
+  .then(res => { if (res && res.version) cachedBaileysVersion = res.version; })
+  .catch(() => {});
+
 class WhatsAppService {
   constructor() {
     this.sock = null;
@@ -17,7 +23,7 @@ class WhatsAppService {
     this.batteryLevel = '100%';
     this.connectedAt = null;
 
-    // Initialize Baileys socket
+    // Initialize Baileys socket immediately on server boot
     this.initBaileys();
   }
 
@@ -39,7 +45,7 @@ class WhatsAppService {
       }
 
       const { state, saveCreds } = await useMultiFileAuthState(this.authPath);
-      const { version } = await fetchLatestBaileysVersion();
+      const version = cachedBaileysVersion;
 
       console.log(`[Baileys Engine] Initializing WhatsApp Socket (v${version.join('.')})...`);
 
@@ -111,8 +117,15 @@ class WhatsAppService {
             console.log('🔄 [Baileys Cloud Engine] Auto-reconnecting to WhatsApp WebSocket in 5 seconds...');
             setTimeout(() => this.initBaileys(), 5000);
           } else {
-            console.warn('⚠️ [Baileys Cloud Engine] Session logged out by WhatsApp phone. Requires new QR/Pairing Code.');
+            console.warn('⚠️ [Baileys Cloud Engine] Session logged out by WhatsApp phone. Pre-warming fresh QR Code in memory...');
             this.connectedPhone = null;
+            this.sessionStatus = 'WAITING_FOR_SCAN';
+            try {
+              if (fs.existsSync(this.authPath)) {
+                fs.rmSync(this.authPath, { recursive: true, force: true });
+              }
+            } catch (e) {}
+            setTimeout(() => this.initBaileys(), 500);
           }
         }
       });
@@ -301,9 +314,20 @@ class WhatsAppService {
   /**
    * Force Regenerate Real WhatsApp QR Code
    */
-  async generateQRCode() {
+  async generateQRCode(force = false) {
     if (this.sessionStatus === 'CONNECTED') {
       return { success: true, status: 'CONNECTED', message: 'Already connected to WhatsApp' };
+    }
+
+    // ⚡ INSTANT CACHE RETURN: If fresh QR is already in memory, return in < 1ms!
+    if (this.qrCodeData && !force) {
+      console.log('[Baileys Engine] ⚡ Returning instant cached WhatsApp QR Code.');
+      return {
+        success: true,
+        status: this.sessionStatus,
+        qrCodeData: this.qrCodeData,
+        expiresInSeconds: 60
+      };
     }
 
     // Reset QR data to force fresh real QR code from WhatsApp servers
@@ -321,10 +345,10 @@ class WhatsAppService {
 
     await this.initBaileys();
 
-    // Wait up to 4000ms for WhatsApp WebSocket to emit real QR event
+    // Fast poll (every 100ms) for WhatsApp WebSocket to emit QR event
     let attempts = 0;
-    while (!this.qrCodeData && attempts < 20) {
-      await new Promise(r => setTimeout(r, 200));
+    while (!this.qrCodeData && attempts < 30) {
+      await new Promise(r => setTimeout(r, 100));
       attempts++;
     }
 

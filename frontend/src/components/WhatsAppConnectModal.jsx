@@ -21,27 +21,36 @@ export default function WhatsAppConnectModal({ isOpen, onClose }) {
   const [qrCodeData, setQrCodeData] = useState(null);
 
   useEffect(() => {
+    let interval = null;
     if (isOpen) {
       fetchStatus();
+      interval = setInterval(fetchStatus, 2000);
     }
+    return () => {
+      if (interval) clearInterval(interval);
+    };
   }, [isOpen]);
 
   const fetchStatus = async () => {
     try {
       const res = await api.get('/whatsapp/status');
-      if (res.data?.success) {
+      if (res.data?.success && res.data.data) {
         setSession(res.data.data);
+        if (res.data.data.qrCodeData) {
+          setQrCodeData(res.data.data.qrCodeData);
+        } else if (res.data.data.status !== 'CONNECTED' && !loading && !qrCodeData) {
+          handleGenerateQR(false);
+        }
       }
     } catch (e) {
       console.warn('Using local session state');
     }
   };
 
-  const handleGenerateQR = async () => {
+  const handleGenerateQR = async (force = false) => {
     setLoading(true);
-    setQrCodeData(null);
     try {
-      const res = await api.post('/whatsapp/qr/generate');
+      const res = await api.post('/whatsapp/qr/generate', { force });
       if (res.data?.success && res.data.qrCodeData) {
         setQrCodeData(res.data.qrCodeData);
         setSession(prev => ({ ...prev, status: 'WAITING_FOR_SCAN' }));
@@ -216,7 +225,7 @@ export default function WhatsAppConnectModal({ isOpen, onClose }) {
                 </div>
 
                 <div className="flex items-center justify-center gap-2 pt-2 border-t border-slate-200">
-                  <button onClick={handleGenerateQR} disabled={loading} className="wp-button-secondary text-xs">
+                  <button onClick={() => handleGenerateQR(true)} disabled={loading} className="wp-button-secondary text-xs">
                     <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh QR
                   </button>
                   <button onClick={handleConfirmConnect} disabled={loading} className="wp-button-primary text-xs">
