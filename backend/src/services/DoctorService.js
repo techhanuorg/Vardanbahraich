@@ -1,7 +1,7 @@
 const { query, mockDb, sqlite } = require('../db');
 
 class DoctorService {
-  async listDoctors(hospitalId, { departmentId = '', status = 'active' } = {}) {
+  async listDoctors(hospitalId, { departmentId = '', status = '' } = {}) {
     let docs = mockDb.doctors.filter(d => d.hospital_id === hospitalId);
     if (status) docs = docs.filter(d => d.status === status);
     if (departmentId) docs = docs.filter(d => d.department_id === departmentId);

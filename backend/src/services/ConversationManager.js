@@ -262,8 +262,26 @@ class ConversationManager {
     // STEP A: Start Booking Intent or option '1' -> Present Dynamic Doctor Choice First
     if (state.step === 'IDLE' && (input === '1' || input.includes('appointment') || input.includes('book') || input.includes('dikhaana') || input.includes('milna'))) {
       const activeDoctors = await DoctorService.listDoctors(hospitalId, { status: 'active' });
+      const allDoctors = mockDb.doctors.filter(d => d.hospital_id === hospitalId);
+
+      // Check if user specifically requested a doctor who is on leave
+      const onLeaveDoc = allDoctors.find(d => {
+        if (d.status !== 'on_leave' && d.status !== 'leave') return false;
+        const cleanDocName = d.name.toLowerCase().replace(/^dr\.?\s+/i, '').replace(/^doctor\s+/i, '').trim();
+        const cleanInput = input.toLowerCase().replace(/^dr\.?\s+/i, '').replace(/^doctor\s+/i, '').trim();
+        return cleanInput.includes(cleanDocName) || cleanDocName.includes(cleanInput);
+      });
+
+      if (onLeaveDoc) {
+        if (activeDoctors.length === 0) {
+          return `⚠️ **${onLeaveDoc.name}** filhal **Leave (Chhutti)** par hain, isliye unki appointment book nahi ho sakti.\n\nFilhal koi anya doctor active nahi hain. Kripya hospital reception par call karein: +91 98123 45678`;
+        }
+        const activeList = activeDoctors.map((d, i) => `${i + 1}. **${d.name}** (${d.specialization})`).join('\n');
+        return `⚠️ **${onLeaveDoc.name}** filhal **Leave (Chhutti)** par hain, isliye unki appointment book nahi ho sakti.\n\nKripya hamare baaki available doctors me se appointment lein:\n\n${activeList}\n\n(Doctor ka number ya naam reply karein)`;
+      }
+
       if (activeDoctors.length === 0) {
-        return `⚠️ Vardan Hospital mein filhal appointment ke liye koi active doctor uplabdh nahi hain. Kripya reception helpline par call karein: +91 98123 45678`;
+        return `⚠️ **Vardan Hospital Bahraich**\n\nFilhal appointment ke liye koi active doctor uplabdh nahi hain. Kripya hospital reception helpline par call karein:\n📞 **+91 98123 45678**`;
       }
 
       state.step = 'SELECT_DOCTOR';
@@ -277,6 +295,7 @@ class ConversationManager {
     // STEP B: Doctor Selection -> Dynamic Index & Fuzzy Name Matching -> Fetch Open Slots
     if (state.step === 'SELECT_DOCTOR') {
       const activeDoctors = await DoctorService.listDoctors(hospitalId, { status: 'active' });
+      const allDoctors = mockDb.doctors.filter(d => d.hospital_id === hospitalId);
       let doc = null;
 
       // 1. Numeric index match (1, 2, 3...)
@@ -294,6 +313,22 @@ class ConversationManager {
           .replace(/^doctor\s+/i, '')
           .replace(/[.,\/#!$%\^&\*;:{}=\-_`~()]/g, '')
           .trim();
+
+        // Check if user chose a doctor who is on leave
+        const onLeaveDoc = allDoctors.find(d => {
+          if (d.status !== 'on_leave' && d.status !== 'leave') return false;
+          const cleanDocName = d.name.toLowerCase()
+            .replace(/^dr\.?\s+/i, '')
+            .replace(/^doctor\s+/i, '')
+            .replace(/[.,\/#!$%\^&\*;:{}=\-_`~()]/g, '')
+            .trim();
+          return cleanDocName.includes(cleanInput) || cleanInput.includes(cleanDocName);
+        });
+
+        if (onLeaveDoc) {
+          const docListFormatted = activeDoctors.map((d, i) => `${i + 1}. **${d.name}** (${d.specialization})`).join('\n');
+          return `⚠️ **${onLeaveDoc.name}** filhal **Leave (Chhutti)** par hain, isliye unki appointment book nahi ho sakti.\n\nKripya hamare baaki available doctors me se select karein:\n\n${docListFormatted}\n\n(Reset karne ke liye **reset** likhein)`;
+        }
 
         doc = activeDoctors.find(d => {
           const cleanDocName = d.name.toLowerCase()

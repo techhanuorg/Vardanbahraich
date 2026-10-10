@@ -44,6 +44,9 @@ class AppointmentService {
   async getAvailableSlots(hospitalId, doctorId, dateStr) {
     const doctor = await DoctorService.getDoctorById(hospitalId, doctorId);
     if (!doctor) return [];
+    if (doctor.status === 'on_leave' || doctor.status === 'leave' || doctor.status === 'inactive') {
+      return [];
+    }
 
     const hours = doctor.available_hours || { start: '09:00', end: '22:00', slot_duration_mins: 30 };
     const duration = hours.slot_duration_mins || 30;
@@ -95,10 +98,16 @@ class AppointmentService {
     // Determine target appointmentDate in Asia/Kolkata timezone if not provided
     const targetDate = appointmentDate || HospitalInfoService.getKolkataCurrentDateInfo().dateStr;
 
-    // 1. Verify doctor exists
+    // 1. Verify doctor exists and is active (Strict Guardrail: Doctors on leave cannot be booked)
     const doctor = await DoctorService.getDoctorById(hospitalId, doctorId);
     if (!doctor) {
       throw { statusCode: 404, code: 'DOCTOR_NOT_FOUND', message: 'Selected doctor was not found' };
+    }
+    if (doctor.status === 'on_leave' || doctor.status === 'leave') {
+      throw { statusCode: 400, code: 'DOCTOR_ON_LEAVE', message: `Dr. ${doctor.name} abhi leave (chhutti) par hain. Unki appointment book nahi ho sakti.` };
+    }
+    if (doctor.status === 'inactive') {
+      throw { statusCode: 400, code: 'DOCTOR_INACTIVE', message: `Dr. ${doctor.name} filhal available nahi hain.` };
     }
 
     // 2. Perform Double Booking Pre-check

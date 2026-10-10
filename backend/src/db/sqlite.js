@@ -417,35 +417,7 @@ async function seedInitialData() {
       'dept_pedia', 'hosp_techhanu_001', 'Pediatrics', 'Child Health, Newborn Care & Immunization', 'Dr. Priya Gupta'
     ]);
 
-    // Doctors
-    await run(`INSERT INTO doctors (id, hospital_id, department_id, name, specialization, qualification, experience_years, consultation_fee, bio, available_days, available_hours) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [
-      'doc_amit_sharma', 'hosp_techhanu_001', 'dept_genmed', 'Dr. Amit Sharma',
-      'General Physician & General Medicine Specialist', 'MBBS, MD (General Medicine)', 12, 400,
-      'Senior General Physician catering to primary healthcare, fever, diabetes, hypertension, and routine infections.',
-      JSON.stringify(['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']),
-      JSON.stringify({ start: '09:00', end: '20:00', slot_duration_mins: 20 })
-    ]);
-    await run(`INSERT INTO doctors (id, hospital_id, department_id, name, specialization, qualification, experience_years, consultation_fee, bio, available_days, available_hours) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [
-      'doc_neha_verma', 'hosp_techhanu_001', 'dept_neuro', 'Dr. Neha Verma',
-      'Visiting Senior Neurologist (Special Camp)', 'MBBS, MD, DM (Neurology)', 15, 1000,
-      'Senior visiting neurologist leading dedicated weekend brain and neurology consultation camps at Vardan Hospital Bahraich.',
-      JSON.stringify(['Saturday', 'Sunday']),
-      JSON.stringify({ start: '10:00', end: '16:00', slot_duration_mins: 30 })
-    ]);
-    await run(`INSERT INTO doctors (id, hospital_id, department_id, name, specialization, qualification, experience_years, consultation_fee, bio, available_days, available_hours) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [
-      'doc_raj_kumar', 'hosp_techhanu_001', 'dept_emergency', 'Dr. Raj Kumar',
-      'General Physician & Emergency Medical Officer', 'MBBS', 10, 300,
-      '24x7 Emergency and Trauma Medical Officer stationed at Vardan Hospital Bahraich.',
-      JSON.stringify(['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']),
-      JSON.stringify({ start: '00:00', end: '23:59', slot_duration_mins: 15 })
-    ]);
-    await run(`INSERT INTO doctors (id, hospital_id, department_id, name, specialization, qualification, experience_years, consultation_fee, bio, available_days, available_hours) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [
-      'doc_priya_gupta', 'hosp_techhanu_001', 'dept_pedia', 'Dr. Priya Gupta',
-      'Pediatrician & Child Health Specialist', 'MBBS, DCH', 8, 400,
-      'Pediatric specialist providing child healthcare, newborn wellness, and childhood immunizations.',
-      JSON.stringify(['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']),
-      JSON.stringify({ start: '10:00', end: '17:00', slot_duration_mins: 20 })
-    ]);
+    // Doctors: Empty by default. Only doctors added by hospital admin on the dashboard will appear.
 
     // Wards
     const wardsData = [

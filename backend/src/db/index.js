@@ -49,56 +49,7 @@ const mockDb = {
     { id: 'dept_neuro', hospital_id: 'hosp_techhanu_001', name: 'Neurology (Visiting Super-Specialists)', description: 'Brain & Nerve Care Camps', head_doctor_name: 'Dr. Neha Verma' },
     { id: 'dept_pedia', hospital_id: 'hosp_techhanu_001', name: 'Pediatrics', description: 'Child Care & Vaccinations', head_doctor_name: 'Dr. Priya Gupta' }
   ],
-  doctors: [
-    {
-      id: 'doc_amit_sharma',
-      hospital_id: 'hosp_techhanu_001',
-      department_id: 'dept_genmed',
-      name: 'Dr. Amit Sharma',
-      photo_url: '',
-      specialization: 'General Physician & General Medicine Specialist',
-      qualification: 'MBBS, MD (General Medicine)',
-      experience_years: 12,
-      languages: ['Hindi', 'English'],
-      consultation_fee: 400,
-      bio: 'Expert general physician catering to primary healthcare, fever, diabetes, hypertension, and emergency care.',
-      available_days: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
-      available_hours: { start: '09:00', end: '20:00', slot_duration_mins: 20 },
-      status: 'active'
-    },
-    {
-      id: 'doc_neha_verma',
-      hospital_id: 'hosp_techhanu_001',
-      department_id: 'dept_neuro',
-      name: 'Dr. Neha Verma',
-      photo_url: '',
-      specialization: 'Visiting Senior Neurologist',
-      qualification: 'MBBS, MD, DM (Neurology)',
-      experience_years: 15,
-      languages: ['Hindi', 'English'],
-      consultation_fee: 1000,
-      bio: 'Senior visiting neurologist leading dedicated neurology consultation camps at Vardan Hospital.',
-      available_days: ['Saturday', 'Sunday'],
-      available_hours: { start: '10:00', end: '16:00', slot_duration_mins: 30 },
-      status: 'active'
-    },
-    {
-      id: 'doc_raj_kumar',
-      hospital_id: 'hosp_techhanu_001',
-      department_id: 'dept_genmed',
-      name: 'Dr. Raj Kumar',
-      photo_url: '',
-      specialization: 'General Physician & Emergency Medical Officer',
-      qualification: 'MBBS',
-      experience_years: 10,
-      languages: ['Hindi', 'English'],
-      consultation_fee: 300,
-      bio: '24x7 Emergency and General Physician at Vardan Hospital Bahraich.',
-      available_days: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'],
-      available_hours: { start: '00:00', end: '23:59', slot_duration_mins: 15 },
-      status: 'active'
-    }
-  ],
+  doctors: [],
   faqs: [
     {
       id: 'faq_101',
