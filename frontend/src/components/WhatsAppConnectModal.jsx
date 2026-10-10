@@ -5,13 +5,13 @@ import { QrCode, Phone, RefreshCw, CheckCircle2, AlertCircle, Copy, LogOut, Smar
 export default function WhatsAppConnectModal({ isOpen, onClose }) {
   const [connectMethod, setConnectMethod] = useState('qr'); // 'qr' | 'pairing'
   const [session, setSession] = useState({
-    status: 'CONNECTED',
-    connectedPhone: '+91 98123 45678',
+    status: 'DISCONNECTED',
+    connectedPhone: null,
     sessionName: 'Vardan Hospital WhatsApp Official',
     deviceModel: 'WhatsApp Service',
-    batteryLevel: '92%',
+    batteryLevel: '100%',
     isCharging: true,
-    connectedAt: new Date().toISOString()
+    connectedAt: null
   });
 
   const [loading, setLoading] = useState(false);
@@ -24,6 +24,7 @@ export default function WhatsAppConnectModal({ isOpen, onClose }) {
     let interval = null;
     if (isOpen) {
       fetchStatus();
+      handleGenerateQR(false);
       interval = setInterval(fetchStatus, 2000);
     }
     return () => {
@@ -204,12 +205,21 @@ export default function WhatsAppConnectModal({ isOpen, onClose }) {
             {/* TAB 1: QR CODE METHOD */}
             {connectMethod === 'qr' && (
               <div className="space-y-4 text-center">
-                <div className="p-4 bg-slate-50 border border-slate-200 rounded-md inline-block mx-auto shadow-inner">
+                <div className="p-3 bg-white border border-slate-200 rounded-md inline-block mx-auto shadow-sm">
                   {qrCodeData ? (
-                    <img src={qrCodeData} alt="WhatsApp QR Code" className="w-44 h-44 mx-auto" />
+                    <div className="relative">
+                      <img src={qrCodeData} alt="WhatsApp QR Code" className="w-52 h-52 mx-auto rounded" />
+                      {loading && (
+                        <div className="absolute inset-0 bg-white/70 backdrop-blur-xs flex items-center justify-center">
+                          <RefreshCw className="w-6 h-6 text-blue-600 animate-spin" />
+                        </div>
+                      )}
+                    </div>
                   ) : (
-                    <div className="w-44 h-44 border-2 border-dashed border-slate-300 flex items-center justify-center text-slate-400 text-xs font-medium">
-                      Loading QR Code...
+                    <div className="w-52 h-52 border border-slate-200 bg-slate-50 rounded flex flex-col items-center justify-center text-slate-500 text-xs font-medium gap-2 p-4">
+                      <div className="w-8 h-8 border-3 border-blue-500 border-t-transparent rounded-full animate-spin"></div>
+                      <p className="font-semibold text-slate-700">Connecting to WhatsApp...</p>
+                      <p className="text-[10px] text-slate-400 text-center">Fetching official WhatsApp Web QR Code</p>
                     </div>
                   )}
                 </div>

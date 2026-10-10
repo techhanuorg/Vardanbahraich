@@ -80,6 +80,7 @@ class WhatsAppService {
           console.log('[Baileys Engine] New Real WhatsApp Web QR Code received from WhatsApp Servers.');
           try {
             this.qrCodeData = await QRCode.toDataURL(qr, { margin: 2, scale: 8, color: { dark: '#000000', light: '#ffffff' } });
+            this.qrCodeTimestamp = Date.now();
             this.sessionStatus = 'WAITING_FOR_SCAN';
           } catch (e) {
             console.error('[Baileys QR Error]', e);
@@ -112,6 +113,7 @@ class WhatsAppService {
           console.log(`[Baileys Cloud Engine] Connection closed (Status: ${statusCode}, Reason: ${lastDisconnect?.error?.message}). Reconnect: ${shouldReconnect}`);
           
           this.sessionStatus = 'DISCONNECTED';
+          this.qrCodeData = null; // Invalidate stale QR on disconnect
 
           if (shouldReconnect) {
             console.log('🔄 [Baileys Cloud Engine] Auto-reconnecting to WhatsApp WebSocket in 5 seconds...');
@@ -319,14 +321,15 @@ class WhatsAppService {
       return { success: true, status: 'CONNECTED', message: 'Already connected to WhatsApp' };
     }
 
-    // ⚡ INSTANT CACHE RETURN: If fresh QR is already in memory, return in < 1ms!
-    if (this.qrCodeData && !force) {
-      console.log('[Baileys Engine] ⚡ Returning instant cached WhatsApp QR Code.');
+    // ⚡ INSTANT CACHE RETURN: If fresh QR is already in memory (< 25s old), return immediately!
+    const isFresh = this.qrCodeData && (Date.now() - (this.qrCodeTimestamp || 0) < 25000);
+    if (isFresh && !force) {
+      console.log('[Baileys Engine] ⚡ Returning fresh cached WhatsApp QR Code.');
       return {
         success: true,
         status: this.sessionStatus,
         qrCodeData: this.qrCodeData,
-        expiresInSeconds: 60
+        expiresInSeconds: 30
       };
     }
 
@@ -345,9 +348,9 @@ class WhatsAppService {
 
     await this.initBaileys();
 
-    // Fast poll (every 100ms) for WhatsApp WebSocket to emit QR event
+    // Fast poll (every 100ms, up to 70 attempts = 7.0s) for WhatsApp WebSocket to emit QR event
     let attempts = 0;
-    while (!this.qrCodeData && attempts < 30) {
+    while (!this.qrCodeData && attempts < 70) {
       await new Promise(r => setTimeout(r, 100));
       attempts++;
     }
