@@ -131,16 +131,6 @@ const mockDb = {
       created_at: new Date()
     },
     {
-      id: 'faq_104',
-      hospital_id: 'hosp_techhanu_001',
-      question: 'Dawa dukan / Pharmacy suvidha hai kya?',
-      answer: '💊 Haan, Vardan Hospital ke andar 24x7 In-House Chemist Shop (Dawa Dukan) uplabdh hai jahan sabhi certified dawaiyaan milti hain.',
-      category: 'Services',
-      keywords: 'dawa, medicine, chemist, pharmacy, medical store, tablet, syrup',
-      status: 'active',
-      created_at: new Date()
-    },
-    {
       id: 'faq_105',
       hospital_id: 'hosp_techhanu_001',
       question: '24x7 Emergency helpline aur suvidha kya hai?',

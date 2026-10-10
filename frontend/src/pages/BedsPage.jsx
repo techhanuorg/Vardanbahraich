@@ -302,7 +302,7 @@ export default function BedsPage() {
                 <input 
                   type="text" 
                   required
-                  placeholder="e.g. Rameshwar Lal" 
+                  placeholder="Enter Patient Full Name" 
                   value={patientName}
                   onChange={(e) => setPatientName(e.target.value)}
                   className="admin-input w-full py-2 text-xs"

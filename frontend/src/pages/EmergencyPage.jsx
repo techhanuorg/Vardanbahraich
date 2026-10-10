@@ -274,7 +274,7 @@ export default function EmergencyPage() {
                   <input
                     type="text"
                     required
-                    placeholder="e.g. Radhe Shyam"
+                    placeholder="Enter Patient Full Name"
                     value={formData.patient_name}
                     onChange={(e) => setFormData({ ...formData, patient_name: e.target.value })}
                     className="admin-input w-full py-2 text-xs"

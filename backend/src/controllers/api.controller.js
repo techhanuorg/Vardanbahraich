@@ -312,12 +312,12 @@ async function getDashboardSummary(req, res) {
   // Beds & Occupancy
   const allBeds = mockDb.beds.filter(b => b.hospital_id === hospitalId);
   const totalBeds = allBeds.length || 22;
-  const occupiedBeds = allBeds.filter(b => b.status === 'occupied').length || 7;
-  const bedOccupancyRate = Math.round((occupiedBeds / totalBeds) * 100);
+  const occupiedBeds = allBeds.filter(b => b.status === 'occupied').length;
+  const bedOccupancyRate = totalBeds > 0 ? Math.round((occupiedBeds / totalBeds) * 100) : 0;
 
   // Revenue calculation from Bills
   const hospitalBills = (mockDb.bills || []).filter(b => b.hospital_id === hospitalId);
-  const totalRevenue = hospitalBills.reduce((sum, b) => sum + (Number(b.paid_amount) || 0), 0) || 42500;
+  const totalRevenue = hospitalBills.reduce((sum, b) => sum + (Number(b.paid_amount) || 0), 0);
 
   // Ward Breakdown
   const wards = (mockDb.wards || []).filter(w => w.hospital_id === hospitalId);
@@ -330,20 +330,24 @@ async function getDashboardSummary(req, res) {
       name: w.name,
       total: tot,
       occupied: occ,
-      percentage: Math.round((occ / tot) * 100)
+      percentage: tot > 0 ? Math.round((occ / tot) * 100) : 0
     };
   });
 
-  // Department Workload Breakdown
-  const doctors = mockDb.doctors.filter(d => d.hospital_id === hospitalId);
+  // Department Workload Breakdown (Live counts from active emergency & today's appointments)
+  const emergencyCount = (mockDb.emergency_cases || []).filter(e => e.status !== 'Discharged').length;
+  const genMedCount = todayAppointments.filter(a => !a.doctor_name || a.doctor_name.includes('Amit') || a.doctor_name.includes('Raj')).length;
+  const neuroCount = todayAppointments.filter(a => a.doctor_name && a.doctor_name.includes('Neha')).length;
+  const pediaCount = todayAppointments.filter(a => a.doctor_name && a.doctor_name.includes('Priya')).length;
+
   const deptWorkload = [
-    { department: 'Emergency Care', count: (mockDb.emergency_cases || []).filter(e => e.status !== 'Discharged').length || 8 },
-    { department: 'General Medicine', count: todayAppointments.filter(a => !a.doctor_name || a.doctor_name.includes('Amit') || a.doctor_name.includes('Raj')).length + 6 },
-    { department: 'Neurology (Camps)', count: todayAppointments.filter(a => a.doctor_name && a.doctor_name.includes('Neha')).length + 4 },
-    { department: 'Pediatrics', count: todayAppointments.filter(a => a.doctor_name && a.doctor_name.includes('Priya')).length + 3 }
+    { department: 'Emergency Care', count: emergencyCount },
+    { department: 'General Medicine', count: genMedCount },
+    { department: 'Neurology (Camps)', count: neuroCount },
+    { department: 'Pediatrics', count: pediaCount }
   ];
 
-  // 24h Patient Vitals Monitor hourly data (heart rate, blood pressure systolic, SpO2)
+  // 24h Patient Vitals Monitor hourly reference trend
   const hourlyVitals = [
     { time: '00:00', heartRate: 72, bpSystolic: 122, spO2: 98 },
     { time: '03:00', heartRate: 68, bpSystolic: 118, spO2: 98 },
@@ -355,20 +359,22 @@ async function getDashboardSummary(req, res) {
     { time: '21:00', heartRate: 74, bpSystolic: 120, spO2: 98 }
   ];
 
+  const patientsToday = hospitalPatients.filter(p => p.created_at && p.created_at.startsWith(todayStr)).length;
+
   res.json({
     success: true,
     data: {
       metrics: {
         totalPatients,
-        patientsToday: totalPatients + 12,
+        patientsToday,
         todayAppointmentsCount: todayAppointments.length,
         bedOccupancyRate,
         totalBeds,
         occupiedBeds,
         totalRevenue,
         pendingFollowupsCount: pendingFollowups.length,
-        activeEmergencyCount: (mockDb.emergency_cases || []).filter(e => e.status !== 'Discharged').length,
-        messagesSentToday: (mockDb.messages || []).length
+        activeEmergencyCount: emergencyCount,
+        messagesSentToday: (mockDb.messages || []).filter(m => m.created_at && m.created_at.startsWith(todayStr)).length
       },
       wardOccupancy,
       deptWorkload,

@@ -36,28 +36,21 @@ export default function DashboardHome() {
   }, []);
 
   const metrics = summary?.metrics || {
-    patientsToday: 48,
-    todayAppointmentsCount: 24,
-    bedOccupancyRate: 78,
-    totalRevenue: 42500,
-    occupiedBeds: 17,
+    patientsToday: 0,
+    todayAppointmentsCount: 0,
+    bedOccupancyRate: 0,
+    totalRevenue: 0,
+    occupiedBeds: 0,
     totalBeds: 22
   };
 
-  const wardOccupancy = summary?.wardOccupancy || [
-    { name: 'ICU (Intensive Care)', total: 4, occupied: 3, percentage: 75 },
-    { name: 'General Ward (Male)', total: 6, occupied: 5, percentage: 83 },
-    { name: 'General Ward (Female)', total: 6, occupied: 4, percentage: 67 },
-    { name: 'Semi-Private Ward', total: 4, occupied: 3, percentage: 75 },
-    { name: 'Private Deluxe Rooms', total: 2, occupied: 2, percentage: 100 }
-  ];
+  const wardOccupancy = summary?.wardOccupancy || [];
 
   const deptWorkload = summary?.deptWorkload || [
-    { department: 'Emergency Care', count: 18 },
-    { department: 'General Medicine', count: 14 },
-    { department: 'Neurology (Camps)', count: 9 },
-    { department: 'Pediatrics', count: 6 },
-    { department: 'Orthopedics', count: 5 }
+    { department: 'Emergency Care', count: 0 },
+    { department: 'General Medicine', count: 0 },
+    { department: 'Neurology (Camps)', count: 0 },
+    { department: 'Pediatrics', count: 0 }
   ];
 
   const hourlyVitals = summary?.hourlyVitals || [
@@ -71,12 +64,7 @@ export default function DashboardHome() {
     { time: '21:00', heartRate: 74, bpSystolic: 120, spO2: 98 }
   ];
 
-  const todayAppointments = summary?.todayAppointments?.length > 0 ? summary.todayAppointments : [
-    { id: 'apt_1', patient_name: 'Sarah Johnson', appointment_time: '09:00', doctor_name: 'Dr. Amit Sharma', department: 'General Medicine', status: 'confirmed' },
-    { id: 'apt_2', patient_name: 'Michael Chen', appointment_time: '09:30', doctor_name: 'Dr. Neha Verma', department: 'Neurology', status: 'confirmed' },
-    { id: 'apt_3', patient_name: 'Emily Davis', appointment_time: '10:00', doctor_name: 'Dr. Priya Gupta', department: 'Pediatrics', status: 'confirmed' },
-    { id: 'apt_4', patient_name: 'James Wilson', appointment_time: '10:30', doctor_name: 'Dr. Raj Kumar', department: 'Emergency', status: 'confirmed' }
-  ];
+  const todayAppointments = summary?.todayAppointments || [];
 
   return (
     <div className="space-y-5">
@@ -352,36 +340,46 @@ export default function DashboardHome() {
 
             {/* Appointments List */}
             <div className="space-y-2.5 mt-3">
-              {todayAppointments.slice(0, 4).map((apt, idx) => {
-                const initials = (apt.patient_name || 'Patient')
-                  .split(' ')
-                  .map(n => n[0])
-                  .join('')
-                  .toUpperCase()
-                  .slice(0, 2);
+              {todayAppointments.length > 0 ? (
+                todayAppointments.slice(0, 4).map((apt, idx) => {
+                  const initials = (apt.patient_name || 'Patient')
+                    .split(' ')
+                    .map(n => n[0])
+                    .join('')
+                    .toUpperCase()
+                    .slice(0, 2);
 
-                const bgColors = ['bg-rose-500', 'bg-blue-600', 'bg-emerald-600', 'bg-purple-600'];
-                const avatarBg = bgColors[idx % bgColors.length];
+                  const bgColors = ['bg-rose-500', 'bg-blue-600', 'bg-emerald-600', 'bg-purple-600'];
+                  const avatarBg = bgColors[idx % bgColors.length];
 
-                return (
-                  <div key={apt.id || idx} className="flex items-center justify-between p-2 rounded-lg hover:bg-gray-50 border border-gray-100 transition-colors">
-                    <div className="flex items-center space-x-2.5 min-w-0">
-                      <div className={`w-8 h-8 rounded-full ${avatarBg} text-white font-bold flex items-center justify-center text-xs shrink-0 shadow-2xs`}>
-                        {initials}
+                  return (
+                    <div key={apt.id || idx} className="flex items-center justify-between p-2 rounded-lg hover:bg-gray-50 border border-gray-100 transition-colors">
+                      <div className="flex items-center space-x-2.5 min-w-0">
+                        <div className={`w-8 h-8 rounded-full ${avatarBg} text-white font-bold flex items-center justify-center text-xs shrink-0 shadow-2xs`}>
+                          {initials}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-gray-900 truncate leading-none">{apt.patient_name}</p>
+                          <p className="text-[10px] text-gray-500 truncate mt-1">
+                            {apt.appointment_time?.substring(0, 5)} • {apt.doctor_name || apt.department || 'General Medicine'}
+                          </p>
+                        </div>
                       </div>
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold text-gray-900 truncate leading-none">{apt.patient_name}</p>
-                        <p className="text-[10px] text-gray-500 truncate mt-1">
-                          {apt.appointment_time?.substring(0, 5)} • {apt.doctor_name || apt.department || 'General Medicine'}
-                        </p>
-                      </div>
+                      <span className="text-[10px] bg-emerald-50 text-emerald-700 font-semibold px-2 py-0.5 rounded border border-emerald-200 shrink-0">
+                        Confirmed
+                      </span>
                     </div>
-                    <span className="text-[10px] bg-emerald-50 text-emerald-700 font-semibold px-2 py-0.5 rounded border border-emerald-200 shrink-0">
-                      Confirmed
-                    </span>
+                  );
+                })
+              ) : (
+                <div className="py-7 text-center text-gray-500 space-y-1.5">
+                  <div className="w-8 h-8 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center mx-auto">
+                    <Calendar className="w-4 h-4" />
                   </div>
-                );
-              })}
+                  <p className="text-xs font-semibold text-gray-700">No appointments today</p>
+                  <p className="text-[11px] text-gray-400">Live bookings via WhatsApp and reception will appear here</p>
+                </div>
+              )}
             </div>
           </div>
 

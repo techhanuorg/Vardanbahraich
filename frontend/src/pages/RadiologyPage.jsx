@@ -230,7 +230,7 @@ export default function RadiologyPage() {
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Rameshwar Lal"
+                  placeholder="Enter Patient Full Name"
                   value={orderForm.patient_name}
                   onChange={(e) => setOrderForm({ ...orderForm, patient_name: e.target.value })}
                   className="admin-input w-full py-2 text-xs"

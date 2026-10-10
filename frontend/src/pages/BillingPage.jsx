@@ -352,7 +352,7 @@ export default function BillingPage() {
                   <input
                     type="text"
                     required
-                    placeholder="e.g. Rameshwar Lal"
+                    placeholder="Enter Patient Full Name"
                     value={createForm.patient_name}
                     onChange={(e) => setCreateForm({ ...createForm, patient_name: e.target.value })}
                     className="admin-input w-full py-2 text-xs"
@@ -362,7 +362,7 @@ export default function BillingPage() {
                   <label className="block font-semibold text-gray-700 mb-1">Phone Number</label>
                   <input
                     type="tel"
-                    placeholder="e.g. 9876501001"
+                    placeholder="Enter 10-digit Mobile Number"
                     value={createForm.patient_phone}
                     onChange={(e) => setCreateForm({ ...createForm, patient_phone: e.target.value })}
                     className="admin-input w-full py-2 text-xs"
