@@ -381,6 +381,22 @@ async function initSchema() {
   )`);
 
   console.log('✅ SQLite Schema Initialized successfully.');
+  
+  const docCheck = await get(`SELECT count(*) as count FROM doctors`);
+  if (!docCheck || docCheck.count === 0) {
+    const defaultDocs = [
+      { id: 'doc_amit_sharma', name: 'Dr. Amit Sharma', dept: 'dept_genmed', spec: 'General Physician & General Medicine Specialist', qual: 'MBBS, MD', fee: 400 },
+      { id: 'doc_neha_verma', name: 'Dr. Neha Verma', dept: 'dept_neuro', spec: 'Visiting Senior Neurologist (Special Camp)', qual: 'MBBS, MD, DM', fee: 1000 },
+      { id: 'doc_raj_kumar', name: 'Dr. Raj Kumar', dept: 'dept_emergency', spec: 'General Physician & Emergency Medical Officer', qual: 'MBBS', fee: 300 },
+      { id: 'doc_priya_gupta', name: 'Dr. Priya Gupta', dept: 'dept_pedia', spec: 'Pediatrician & Child Health Specialist', qual: 'MBBS, DCH, MD', fee: 400 }
+    ];
+    for (const d of defaultDocs) {
+      await run(`INSERT OR IGNORE INTO doctors (id, hospital_id, department_id, name, specialization, qualification, consultation_fee, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, [
+        d.id, 'hosp_techhanu_001', d.dept, d.name, d.spec, d.qual, d.fee, 'active'
+      ]);
+    }
+  }
+
   await seedInitialData();
 }
 
@@ -425,7 +441,18 @@ async function seedInitialData() {
       'dept_pedia', 'hosp_techhanu_001', 'Pediatrics', 'Child Health, Newborn Care & Immunization', 'Dr. Priya Gupta'
     ]);
 
-    // Doctors: Empty by default. Only doctors added by hospital admin on the dashboard will appear.
+    // Doctors
+    const defaultDocs = [
+      { id: 'doc_amit_sharma', name: 'Dr. Amit Sharma', dept: 'dept_genmed', spec: 'General Physician & General Medicine Specialist', qual: 'MBBS, MD', fee: 400 },
+      { id: 'doc_neha_verma', name: 'Dr. Neha Verma', dept: 'dept_neuro', spec: 'Visiting Senior Neurologist (Special Camp)', qual: 'MBBS, MD, DM', fee: 1000 },
+      { id: 'doc_raj_kumar', name: 'Dr. Raj Kumar', dept: 'dept_emergency', spec: 'General Physician & Emergency Medical Officer', qual: 'MBBS', fee: 300 },
+      { id: 'doc_priya_gupta', name: 'Dr. Priya Gupta', dept: 'dept_pedia', spec: 'Pediatrician & Child Health Specialist', qual: 'MBBS, DCH, MD', fee: 400 }
+    ];
+    for (const d of defaultDocs) {
+      await run(`INSERT OR IGNORE INTO doctors (id, hospital_id, department_id, name, specialization, qualification, consultation_fee, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, [
+        d.id, 'hosp_techhanu_001', d.dept, d.name, d.spec, d.qual, d.fee, 'active'
+      ]);
+    }
 
     // Wards
     const wardsData = [
