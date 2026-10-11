@@ -758,6 +758,146 @@ async function dischargeBed(req, res) {
   }
 }
 
+async function createWard(req, res) {
+  try {
+    const { name, type = 'General', floor_number = 1, daily_rate = 1000, charge_per_day, initial_beds = 0 } = req.body;
+    if (!name || !name.trim()) {
+      return res.status(400).json({ success: false, message: 'Ward name is required' });
+    }
+
+    const wardId = 'ward_' + Date.now() + Math.random().toString(36).substr(2, 3);
+    const rate = parseFloat(daily_rate || charge_per_day || 1000);
+    const floor = parseInt(floor_number || 1, 10);
+    const bedCount = parseInt(initial_beds || 0, 10);
+
+    await run(
+      `INSERT INTO wards (id, hospital_id, name, type, floor_number, total_beds, occupied_beds, charge_per_day, daily_rate, status)
+       VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, 'active')`,
+      [wardId, req.hospitalId || 'hosp_techhanu_001', name.trim(), type, floor, bedCount, rate, rate]
+    );
+
+    // Auto-create initial beds if specified
+    if (bedCount > 0) {
+      const cleanPrefix = name.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() || 'BED';
+      for (let i = 1; i <= bedCount; i++) {
+        const bedId = `bed_${wardId}_${i}`;
+        const bedNumber = `${cleanPrefix}-${String(i).padStart(2, '0')}`;
+        await run(
+          `INSERT INTO beds (id, hospital_id, ward_id, ward_name, bed_number, bed_type, status, is_occupied)
+           VALUES (?, ?, ?, ?, ?, ?, 'available', 0)`,
+          [bedId, req.hospitalId || 'hosp_techhanu_001', wardId, name.trim(), bedNumber, type]
+        );
+      }
+    }
+
+    syncMemoryCache();
+    res.status(201).json({ success: true, message: `Ward "${name}" created successfully`, data: { id: wardId } });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+async function updateWard(req, res) {
+  try {
+    const { id } = req.params;
+    const { name, type, daily_rate, charge_per_day, floor_number } = req.body;
+
+    const existing = await get('SELECT * FROM wards WHERE id = ? AND hospital_id = ?', [id, req.hospitalId || 'hosp_techhanu_001']);
+    if (!existing) return res.status(404).json({ success: false, message: 'Ward not found' });
+
+    const updatedName = name !== undefined ? name.trim() : existing.name;
+    const updatedType = type !== undefined ? type : existing.type;
+    const rateVal = daily_rate !== undefined ? daily_rate : (charge_per_day !== undefined ? charge_per_day : existing.charge_per_day);
+    const updatedRate = parseFloat(rateVal || 1000);
+    const updatedFloor = floor_number !== undefined ? parseInt(floor_number, 10) : existing.floor_number;
+
+    await run(
+      `UPDATE wards SET name = ?, type = ?, charge_per_day = ?, daily_rate = ?, floor_number = ? WHERE id = ?`,
+      [updatedName, updatedType, updatedRate, updatedRate, updatedFloor, id]
+    );
+
+    // Update ward_name and bed_type for beds in this ward
+    await run(`UPDATE beds SET ward_name = ?, bed_type = ? WHERE ward_id = ?`, [updatedName, updatedType, id]);
+
+    syncMemoryCache();
+    res.json({ success: true, message: `Ward updated successfully` });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+async function deleteWard(req, res) {
+  try {
+    const { id } = req.params;
+    const occupiedCheck = await get("SELECT count(*) as cnt FROM beds WHERE ward_id = ? AND status = 'occupied'", [id]);
+    if (occupiedCheck && occupiedCheck.cnt > 0) {
+      return res.status(400).json({ 
+        success: false, 
+        message: `Cannot delete ward: ${occupiedCheck.cnt} bed(s) are currently occupied. Please discharge patients first.` 
+      });
+    }
+
+    // Delete all beds in this ward
+    await run('DELETE FROM beds WHERE ward_id = ?', [id]);
+    // Delete the ward
+    await run('DELETE FROM wards WHERE id = ?', [id]);
+
+    syncMemoryCache();
+    res.json({ success: true, message: 'Ward and its vacant beds deleted successfully' });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+async function createBed(req, res) {
+  try {
+    const { ward_id, bed_number, bed_type } = req.body;
+    if (!ward_id || !bed_number) {
+      return res.status(400).json({ success: false, message: 'Ward and Bed Number are required' });
+    }
+
+    const ward = await get('SELECT * FROM wards WHERE id = ? AND hospital_id = ?', [ward_id, req.hospitalId || 'hosp_techhanu_001']);
+    if (!ward) return res.status(404).json({ success: false, message: 'Ward not found' });
+
+    const finalType = bed_type || ward.type || 'General';
+    const bedId = 'bed_' + Date.now() + Math.random().toString(36).substr(2, 3);
+
+    await run(
+      `INSERT INTO beds (id, hospital_id, ward_id, ward_name, bed_number, bed_type, status, is_occupied)
+       VALUES (?, ?, ?, ?, ?, ?, 'available', 0)`,
+      [bedId, req.hospitalId || 'hosp_techhanu_001', ward_id, ward.name, bed_number.trim(), finalType]
+    );
+
+    // Update ward total_beds
+    await run(`UPDATE wards SET total_beds = (SELECT count(*) FROM beds WHERE ward_id = ?) WHERE id = ?`, [ward_id, ward_id]);
+
+    syncMemoryCache();
+    res.status(201).json({ success: true, message: `Bed ${bed_number} created successfully`, data: { id: bedId } });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+async function deleteBed(req, res) {
+  try {
+    const { id } = req.params;
+    const bed = await get('SELECT * FROM beds WHERE id = ? AND hospital_id = ?', [id, req.hospitalId || 'hosp_techhanu_001']);
+    if (!bed) return res.status(404).json({ success: false, message: 'Bed not found' });
+
+    if (bed.status === 'occupied') {
+      return res.status(400).json({ success: false, message: `Cannot delete Bed ${bed.bed_number}: It is currently occupied by a patient.` });
+    }
+
+    await run('DELETE FROM beds WHERE id = ?', [id]);
+    await run(`UPDATE wards SET total_beds = (SELECT count(*) FROM beds WHERE ward_id = ?) WHERE id = ?`, [bed.ward_id, bed.ward_id]);
+
+    syncMemoryCache();
+    res.json({ success: true, message: `Bed ${bed.bed_number} deleted successfully` });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+}
+
 // --- EMERGENCY CONTROLLERS ---
 async function listEmergencyCases(req, res) {
   try {
@@ -1179,7 +1319,12 @@ module.exports = {
   approveSuggestedFaq,
   rejectSuggestedFaq,
   listWards,
+  createWard,
+  updateWard,
+  deleteWard,
   listBeds,
+  createBed,
+  deleteBed,
   allocateBed,
   dischargeBed,
   listEmergencyCases,

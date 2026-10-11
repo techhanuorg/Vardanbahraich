@@ -80,7 +80,12 @@ router.delete('/faqs/:id', controller.deleteFaq);
 
 // Bed & Ward Management
 router.get('/wards', controller.listWards);
+router.post('/wards', controller.createWard);
+router.put('/wards/:id', controller.updateWard);
+router.delete('/wards/:id', controller.deleteWard);
 router.get('/beds', controller.listBeds);
+router.post('/beds', controller.createBed);
+router.delete('/beds/:id', controller.deleteBed);
 router.post('/beds/allocate', controller.allocateBed);
 router.post('/beds/:id/discharge', controller.dischargeBed);
 

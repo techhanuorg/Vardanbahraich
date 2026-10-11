@@ -247,6 +247,31 @@ async function bootstrapDatabase() {
       await run(sql);
     }
 
+    // Ensure all columns exist for wards and beds
+    try {
+      const { ensureColumn } = require('./migrate_ipd_20_beds');
+      await ensureColumn('wards', 'type', "TEXT DEFAULT 'General'");
+      await ensureColumn('wards', 'floor_number', 'INTEGER DEFAULT 1');
+      await ensureColumn('wards', 'total_beds', 'INTEGER DEFAULT 0');
+      await ensureColumn('wards', 'occupied_beds', 'INTEGER DEFAULT 0');
+      await ensureColumn('wards', 'charge_per_day', 'REAL DEFAULT 1000');
+      await ensureColumn('wards', 'daily_rate', 'REAL DEFAULT 1000');
+      await ensureColumn('wards', 'status', "TEXT DEFAULT 'active'");
+
+      await ensureColumn('beds', 'ward_name', 'TEXT');
+      await ensureColumn('beds', 'bed_type', "TEXT DEFAULT 'General'");
+      await ensureColumn('beds', 'status', "TEXT DEFAULT 'available'");
+      await ensureColumn('beds', 'is_occupied', 'INTEGER DEFAULT 0');
+      await ensureColumn('beds', 'patient_id', 'TEXT');
+      await ensureColumn('beds', 'patient_name', 'TEXT');
+      await ensureColumn('beds', 'patient_phone', 'TEXT');
+      await ensureColumn('beds', 'allocated_at', 'TEXT');
+      await ensureColumn('beds', 'expected_discharge', 'TEXT');
+      await ensureColumn('beds', 'notes', 'TEXT');
+    } catch (colErr) {
+      console.warn('Column self-healing note:', colErr.message);
+    }
+
     // 1. Ensure hospital record exists
     const hospital = await get('SELECT id FROM hospitals WHERE id = ?', ['hosp_techhanu_001']);
     if (!hospital) {
@@ -441,13 +466,13 @@ async function bootstrapDatabase() {
     const bedCount = bedCountRow ? bedCountRow.cnt : 0;
 
     if (bedCount === 0) {
-      console.log('🌱 [Database Bootstrap] Seeding 5 wards and 22 hospital beds...');
+      console.log('🌱 [Database Bootstrap] Seeding 5 wards and 20 hospital beds...');
       const wards = [
-        ['ward_emergency', 'hosp_techhanu_001', 'Emergency Ward', 'Emergency', 1, 4, 1500.00],
         ['ward_male_gen', 'hosp_techhanu_001', 'Male General Ward', 'General', 1, 6, 800.00],
         ['ward_female_gen', 'hosp_techhanu_001', 'Female General Ward', 'General', 1, 6, 800.00],
-        ['ward_icu', 'hosp_techhanu_001', 'Intensive Care Unit (ICU)', 'ICU', 2, 3, 3500.00],
-        ['ward_pvt', 'hosp_techhanu_001', 'Private Deluxe Rooms', 'Private', 2, 3, 2000.00]
+        ['ward_pvt', 'hosp_techhanu_001', 'Private Deluxe Rooms', 'Private', 2, 4, 2000.00],
+        ['ward_icu', 'hosp_techhanu_001', 'Intensive Care Unit (ICU)', 'ICU', 2, 2, 3500.00],
+        ['ward_emergency', 'hosp_techhanu_001', 'Emergency Ward', 'Emergency', 1, 2, 1500.00]
       ];
 
       for (const w of wards) {
@@ -459,11 +484,11 @@ async function bootstrapDatabase() {
       }
 
       const bedConfigs = [
-        { wardId: 'ward_emergency', prefix: 'EMG', count: 4, type: 'emergency' },
-        { wardId: 'ward_male_gen', prefix: 'MG', count: 6, type: 'general' },
-        { wardId: 'ward_female_gen', prefix: 'FG', count: 6, type: 'general' },
-        { wardId: 'ward_icu', prefix: 'ICU', count: 3, type: 'icu' },
-        { wardId: 'ward_pvt', prefix: 'PVT', count: 3, type: 'private' }
+        { wardId: 'ward_male_gen', prefix: 'MG', count: 6, type: 'General' },
+        { wardId: 'ward_female_gen', prefix: 'FG', count: 6, type: 'General' },
+        { wardId: 'ward_pvt', prefix: 'PVT', count: 4, type: 'Private' },
+        { wardId: 'ward_icu', prefix: 'ICU', count: 2, type: 'ICU' },
+        { wardId: 'ward_emergency', prefix: 'EMG', count: 2, type: 'Emergency' }
       ];
 
       for (const cfg of bedConfigs) {

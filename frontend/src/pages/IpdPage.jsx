@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { 
   BedDouble, Plus, RefreshCw, UserCheck, AlertCircle, CheckCircle2, 
   Activity, ArrowRightLeft, LogOut, HeartPulse, UserPlus, Users, 
-  Search, ShieldCheck, Phone, IndianRupee
+  Search, ShieldCheck, Phone, IndianRupee, Trash2, Sliders, Settings, Edit3
 } from 'lucide-react';
 import api from '../services/api';
 
@@ -16,6 +16,7 @@ export default function IpdPage() {
   // Filters
   const [selectedWardFilter, setSelectedWardFilter] = useState('all');
   const [selectedStatusFilter, setSelectedStatusFilter] = useState('all');
+  const [selectedTypeFilter, setSelectedTypeFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
 
   // MODAL 1: IPD Admission State
@@ -49,6 +50,28 @@ export default function IpdPage() {
   const [dischargeCondition, setDischargeCondition] = useState('Recovered');
   const [dischargeSummary, setDischargeSummary] = useState('Patient recovered successfully and is fit for discharge.');
   const [dischargeSubmitting, setDischargeSubmitting] = useState(false);
+
+  // MODAL 4: Ward & Bed Capacity Management State
+  const [showWardModal, setShowWardModal] = useState(false);
+  const [wardTab, setWardTab] = useState('list'); // 'list' | 'add_ward' | 'add_bed'
+  const [newWardName, setNewWardName] = useState('');
+  const [newWardType, setNewWardType] = useState('General');
+  const [newWardFloor, setNewWardFloor] = useState(1);
+  const [newWardRate, setNewWardRate] = useState(800);
+  const [newWardInitialBeds, setNewWardInitialBeds] = useState(2);
+  const [wardActionSubmitting, setWardActionSubmitting] = useState(false);
+
+  // Add Bed to Ward State
+  const [targetWardId, setTargetWardId] = useState('');
+  const [newBedNumber, setNewBedNumber] = useState('');
+  const [newBedType, setNewBedType] = useState('General');
+  const [bedActionSubmitting, setBedActionSubmitting] = useState(false);
+
+  // Inline Ward Edit State
+  const [editingWardId, setEditingWardId] = useState(null);
+  const [editWardName, setEditWardName] = useState('');
+  const [editWardType, setEditWardType] = useState('General');
+  const [editWardRate, setEditWardRate] = useState(800);
 
   const fetchData = async (showLoading = false) => {
     if (showLoading) setLoading(true);
@@ -88,7 +111,7 @@ export default function IpdPage() {
     return () => clearInterval(interval);
   }, []);
 
-  const totalBedsCount = beds.length || 22;
+  const totalBedsCount = beds.length || 20;
   const occupiedBeds = beds.filter(b => b.status === 'occupied');
   const occupiedBedsCount = occupiedBeds.length;
   const availableBedsCount = totalBedsCount - occupiedBedsCount;
@@ -286,15 +309,163 @@ export default function IpdPage() {
     }
   };
 
+  // Ward & Bed Capacity Handlers
+  const handleCreateWard = async (e) => {
+    e.preventDefault();
+    if (!newWardName.trim()) {
+      alert('Kripya Ward ka Naam likhein.');
+      return;
+    }
+    setWardActionSubmitting(true);
+    try {
+      await api.post('/wards', {
+        name: newWardName.trim(),
+        type: newWardType,
+        floor_number: Number(newWardFloor) || 1,
+        daily_rate: Number(newWardRate) || 1000,
+        initial_beds: Number(newWardInitialBeds) || 0
+      });
+      setNewWardName('');
+      setNewWardInitialBeds(0);
+      setWardTab('list');
+      await fetchData(false);
+    } catch (err) {
+      alert('Ward create error: ' + (err.response?.data?.message || err.message));
+    } finally {
+      setWardActionSubmitting(false);
+    }
+  };
+
+  const handleStartEditWard = (ward) => {
+    setEditingWardId(ward.id);
+    setEditWardName(ward.name);
+    setEditWardType(ward.type || 'General');
+    setEditWardRate(ward.charge_per_day || ward.daily_rate || 1000);
+  };
+
+  const handleSaveEditWard = async (wardId) => {
+    setWardActionSubmitting(true);
+    try {
+      await api.put(`/wards/${wardId}`, {
+        name: editWardName.trim(),
+        type: editWardType,
+        daily_rate: Number(editWardRate) || 1000,
+        charge_per_day: Number(editWardRate) || 1000
+      });
+      setEditingWardId(null);
+      await fetchData(false);
+    } catch (err) {
+      alert('Ward update error: ' + (err.response?.data?.message || err.message));
+    } finally {
+      setWardActionSubmitting(false);
+    }
+  };
+
+  const handleDeleteWard = async (ward) => {
+    const occupiedInWard = beds.filter(b => b.ward_id === ward.id && b.status === 'occupied').length;
+    if (occupiedInWard > 0) {
+      alert(`Ward "${ward.name}" delete nahi ho sakta: Isme ${occupiedInWard} patient(s) admitted hain. Pehle discharge karein.`);
+      return;
+    }
+    if (!window.confirm(`Kya aap Ward "${ward.name}" aur iske sabhi vacant beds ko delete karna chahte hain?`)) return;
+
+    setWardActionSubmitting(true);
+    try {
+      await api.delete(`/wards/${ward.id}`);
+      await fetchData(false);
+    } catch (err) {
+      alert('Ward delete error: ' + (err.response?.data?.message || err.message));
+    } finally {
+      setWardActionSubmitting(false);
+    }
+  };
+
+  const handleCreateBed = async (e) => {
+    e.preventDefault();
+    if (!targetWardId || !newBedNumber.trim()) {
+      alert('Kripya Ward aur Bed Number bharein.');
+      return;
+    }
+    setBedActionSubmitting(true);
+    try {
+      await api.post('/beds', {
+        ward_id: targetWardId,
+        bed_number: newBedNumber.trim().toUpperCase(),
+        bed_type: newBedType
+      });
+      setNewBedNumber('');
+      setWardTab('list');
+      await fetchData(false);
+    } catch (err) {
+      alert('Bed add error: ' + (err.response?.data?.message || err.message));
+    } finally {
+      setBedActionSubmitting(false);
+    }
+  };
+
+  const handleDeleteBed = async (bed) => {
+    if (bed.status === 'occupied') {
+      alert(`Bed ${bed.bed_number} occupied hai! Admitted patient ko discharge kiye bina delete nahi kiya ja sakta.`);
+      return;
+    }
+    if (!window.confirm(`Kya aap Bed ${bed.bed_number} ko delete karna chahte hain?`)) return;
+
+    try {
+      await api.delete(`/beds/${bed.id}`);
+      await fetchData(false);
+    } catch (err) {
+      alert('Bed delete error: ' + (err.response?.data?.message || err.message));
+    }
+  };
+
+  const getBedTypeBadge = (bedType, wardType) => {
+    const raw = (bedType || wardType || 'General').toLowerCase();
+    if (raw.includes('private') || raw.includes('deluxe') || raw.includes('semi')) {
+      return {
+        label: 'Private',
+        bg: 'bg-purple-100 text-purple-800 border-purple-200',
+        dot: 'bg-purple-500'
+      };
+    }
+    if (raw.includes('icu') || raw.includes('critical')) {
+      return {
+        label: 'ICU',
+        bg: 'bg-rose-100 text-rose-800 border-rose-200',
+        dot: 'bg-rose-500'
+      };
+    }
+    if (raw.includes('emergency')) {
+      return {
+        label: 'Emergency',
+        bg: 'bg-amber-100 text-amber-800 border-amber-200',
+        dot: 'bg-amber-500'
+      };
+    }
+    return {
+      label: 'General',
+      bg: 'bg-blue-100 text-blue-800 border-blue-200',
+      dot: 'bg-blue-500'
+    };
+  };
+
   // Filtered beds
   const filteredBeds = beds.filter(b => {
     if (selectedWardFilter !== 'all' && b.ward_id !== selectedWardFilter) return false;
     if (selectedStatusFilter !== 'all' && b.status !== selectedStatusFilter) return false;
+    if (selectedTypeFilter !== 'all') {
+      const bType = (b.bed_type || '').toLowerCase();
+      const ward = wards.find(w => w.id === b.ward_id);
+      const wType = (ward?.type || '').toLowerCase();
+      if (!bType.includes(selectedTypeFilter.toLowerCase()) && !wType.includes(selectedTypeFilter.toLowerCase())) {
+        return false;
+      }
+    }
     if (searchQuery) {
       const q = searchQuery.toLowerCase();
       const num = (b.bed_number || '').toLowerCase();
       const pName = (b.patient_name || '').toLowerCase();
-      if (!num.includes(q) && !pName.includes(q)) return false;
+      const bType = (b.bed_type || '').toLowerCase();
+      if (!num.includes(q) && !pName.includes(q) && !bType.includes(q)) return false;
     }
     return true;
   });
@@ -311,7 +482,7 @@ export default function IpdPage() {
             </h2>
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
               <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-pulse"></span>
-              22-Bed Ward Capacity
+              {totalBedsCount}-Bed Ward Capacity
             </span>
           </div>
           <p className="text-xs text-gray-500 mt-0.5">
@@ -322,8 +493,20 @@ export default function IpdPage() {
         <div className="flex items-center space-x-2 mt-2 sm:mt-0">
           <button 
             type="button"
+            onClick={() => {
+              setWardTab('list');
+              if (wards.length > 0 && !targetWardId) setTargetWardId(wards[0].id);
+              setShowWardModal(true);
+            }} 
+            className="btn-secondary text-xs flex items-center space-x-1.5 py-1.5 px-3 bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 shadow-2xs font-semibold"
+          >
+            <Sliders className="w-3.5 h-3.5 text-indigo-600" />
+            <span>Manage Wards & Beds</span>
+          </button>
+          <button 
+            type="button"
             onClick={() => handleOpenAdmitModal()} 
-            className="wp-button-primary text-xs flex items-center space-x-1.5 py-1.5 px-3 shadow-xs bg-indigo-600 hover:bg-indigo-700"
+            className="wp-button-primary text-xs flex items-center space-x-1.5 py-1.5 px-3 shadow-xs bg-indigo-600 hover:bg-indigo-700 font-semibold"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Admit Inpatient (IPD)</span>
@@ -366,8 +549,8 @@ export default function IpdPage() {
 
         <div className="admin-card p-3 border-l-4 border-l-blue-600">
           <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Wards Active</p>
-          <p className="text-2xl font-bold text-gray-900 mt-0.5">{wards.length || 4}</p>
-          <p className="text-[10px] text-blue-700 mt-0.5">General, Female, ICU & Private</p>
+          <p className="text-2xl font-bold text-gray-900 mt-0.5">{wards.length || 5}</p>
+          <p className="text-[10px] text-blue-700 mt-0.5">General, Private, ICU & Emergency</p>
         </div>
       </div>
 
@@ -381,10 +564,25 @@ export default function IpdPage() {
               onChange={(e) => setSelectedWardFilter(e.target.value)}
               className="border border-gray-300 rounded px-2 py-1 bg-white font-medium text-xs"
             >
-              <option value="all">All Wards (22 Beds)</option>
+              <option value="all">All Wards ({totalBedsCount} Beds)</option>
               {wards.map(w => (
-                <option key={w.id} value={w.id}>{w.name} ({w.total_beds} beds)</option>
+                <option key={w.id} value={w.id}>{w.name} ({beds.filter(b => b.ward_id === w.id).length} beds)</option>
               ))}
+            </select>
+          </div>
+
+          <div className="flex items-center space-x-1.5 pl-2 border-l border-gray-200">
+            <label className="font-semibold text-gray-700">Type:</label>
+            <select
+              value={selectedTypeFilter}
+              onChange={(e) => setSelectedTypeFilter(e.target.value)}
+              className="border border-gray-300 rounded px-2 py-1 bg-white font-medium text-xs"
+            >
+              <option value="all">All Types</option>
+              <option value="General">🔵 General</option>
+              <option value="Private">🟣 Private / Deluxe</option>
+              <option value="ICU">🔴 ICU</option>
+              <option value="Emergency">🟠 Emergency</option>
             </select>
           </div>
 
@@ -408,7 +606,7 @@ export default function IpdPage() {
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search bed no or patient..."
+            placeholder="Search bed no, patient or type..."
             className="pl-8 pr-3 py-1 text-xs border border-gray-300 rounded-md w-48 sm:w-60 bg-white"
           />
         </div>
@@ -435,6 +633,7 @@ export default function IpdPage() {
           {filteredBeds.map(bed => {
             const isOccupied = bed.status === 'occupied';
             const ward = wards.find(w => w.id === bed.ward_id);
+            const typeBadge = getBedTypeBadge(bed.bed_type, ward?.type);
 
             return (
               <div
@@ -446,7 +645,12 @@ export default function IpdPage() {
                 }`}
               >
                 <div className="flex items-center justify-between">
-                  <span className="font-mono text-xs font-bold text-gray-900">{bed.bed_number}</span>
+                  <div className="flex items-center gap-1">
+                    <span className="font-mono text-xs font-bold text-gray-900">{bed.bed_number}</span>
+                    <span className={`text-[9px] font-bold px-1.5 py-0.2 rounded border ${typeBadge.bg}`}>
+                      {typeBadge.label}
+                    </span>
+                  </div>
                   <span className={`text-[9px] font-extrabold px-1.5 py-0.2 rounded uppercase ${
                     isOccupied ? 'bg-amber-200 text-amber-900' : 'bg-emerald-200 text-emerald-900'
                   }`}>
@@ -484,13 +688,21 @@ export default function IpdPage() {
                     </div>
                   </div>
                 ) : (
-                  <div className="mt-3 pt-2 border-t border-emerald-200/60">
+                  <div className="mt-3 pt-2 border-t border-emerald-200/60 flex items-center gap-1.5">
                     <button
                       type="button"
                       onClick={() => handleOpenAdmitModal(bed)}
-                      className="w-full text-center text-[10px] bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-1 rounded shadow-2xs flex items-center justify-center gap-1"
+                      className="flex-1 text-center text-[10px] bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-1 rounded shadow-2xs flex items-center justify-center gap-1"
                     >
                       <Plus className="w-2.5 h-2.5" /> Admit Here
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteBed(bed)}
+                      title={`Delete Bed ${bed.bed_number}`}
+                      className="p-1 rounded bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 transition-colors"
+                    >
+                      <Trash2 className="w-3 h-3" />
                     </button>
                   </div>
                 )}
@@ -517,7 +729,7 @@ export default function IpdPage() {
             <div className="p-8 text-center text-xs text-gray-400 space-y-1">
               <BedDouble className="w-8 h-8 text-gray-300 mx-auto" />
               <p className="font-semibold text-gray-700 text-sm">No Patients Currently Admitted in IPD</p>
-              <p className="text-gray-500 text-[11px]">All 22 hospital beds are currently vacant and available.</p>
+              <p className="text-gray-500 text-[11px]">All {totalBedsCount} hospital beds are currently vacant and available.</p>
             </div>
           ) : (
             <table className="w-full text-left text-xs">
@@ -952,6 +1164,377 @@ export default function IpdPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 4: Manage Wards & Beds Capacity */}
+      {showWardModal && (
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-xl max-w-2xl w-full p-5 space-y-4 shadow-2xl border border-gray-200 max-h-[90vh] overflow-y-auto">
+            {/* Modal Header */}
+            <div className="flex items-center justify-between border-b pb-2">
+              <div className="flex items-center gap-2">
+                <Sliders className="w-4 h-4 text-indigo-600" />
+                <h3 className="font-bold text-gray-900 text-sm">
+                  Hospital Ward & Bed Management (Capacity: {totalBedsCount} Beds)
+                </h3>
+              </div>
+              <button 
+                type="button"
+                onClick={() => {
+                  setShowWardModal(false);
+                  setEditingWardId(null);
+                }}
+                className="text-gray-400 hover:text-gray-600 text-lg font-bold"
+              >
+                &times;
+              </button>
+            </div>
+
+            {/* Navigation Tabs */}
+            <div className="flex border-b border-gray-200 space-x-1 text-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  setWardTab('list');
+                  setEditingWardId(null);
+                }}
+                className={`py-1.5 px-3 font-semibold border-b-2 transition-colors flex items-center gap-1.5 ${
+                  wardTab === 'list' 
+                    ? 'border-indigo-600 text-indigo-600' 
+                    : 'border-transparent text-gray-500 hover:text-gray-700'
+                }`}
+              >
+                <span>Wards Overview ({wards.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setWardTab('add_ward')}
+                className={`py-1.5 px-3 font-semibold border-b-2 transition-colors flex items-center gap-1.5 ${
+                  wardTab === 'add_ward' 
+                    ? 'border-indigo-600 text-indigo-600' 
+                    : 'border-transparent text-gray-500 hover:text-gray-700'
+                }`}
+              >
+                <Plus className="w-3 h-3" />
+                <span>Add New Ward</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setWardTab('add_bed');
+                  if (wards.length > 0 && !targetWardId) setTargetWardId(wards[0].id);
+                }}
+                className={`py-1.5 px-3 font-semibold border-b-2 transition-colors flex items-center gap-1.5 ${
+                  wardTab === 'add_bed' 
+                    ? 'border-indigo-600 text-indigo-600' 
+                    : 'border-transparent text-gray-500 hover:text-gray-700'
+                }`}
+              >
+                <Plus className="w-3 h-3" />
+                <span>Add Bed to Ward</span>
+              </button>
+            </div>
+
+            {/* TAB 1: WARDS OVERVIEW & INLINE EDIT */}
+            {wardTab === 'list' && (
+              <div className="space-y-3">
+                <div className="p-2 bg-indigo-50/70 border border-indigo-200 rounded text-xs text-indigo-800 flex items-center justify-between">
+                  <span>Aap yahan kisi bhi ward ko <strong>Private</strong> ya <strong>General</strong> set kar sakte hain, aur naya ward ya bed add/delete kar sakte hain.</span>
+                  <span className="font-bold font-mono">Total: {totalBedsCount} Beds</span>
+                </div>
+
+                <div className="space-y-2">
+                  {wards.map(ward => {
+                    const wardBeds = beds.filter(b => b.ward_id === ward.id);
+                    const occupiedInWard = wardBeds.filter(b => b.status === 'occupied').length;
+                    const isEditing = editingWardId === ward.id;
+                    const typeBadge = getBedTypeBadge(ward.type);
+
+                    return (
+                      <div key={ward.id} className="p-3 border rounded-lg bg-gray-50/60 hover:bg-white transition-all">
+                        {isEditing ? (
+                          <div className="space-y-2 text-xs">
+                            <p className="font-bold text-gray-900 flex items-center gap-1">
+                              <Edit3 className="w-3.5 h-3.5 text-indigo-600" /> Edit Ward Configuration
+                            </p>
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                              <div>
+                                <label className="font-semibold text-gray-600 block mb-0.5">Ward Name</label>
+                                <input
+                                  type="text"
+                                  value={editWardName}
+                                  onChange={(e) => setEditWardName(e.target.value)}
+                                  className="w-full border rounded px-2 py-1 bg-white text-xs"
+                                />
+                              </div>
+                              <div>
+                                <label className="font-semibold text-gray-600 block mb-0.5">Ward Type (Category)</label>
+                                <select
+                                  value={editWardType}
+                                  onChange={(e) => setEditWardType(e.target.value)}
+                                  className="w-full border rounded px-2 py-1 bg-white text-xs font-semibold"
+                                >
+                                  <option value="General">🔵 General Ward</option>
+                                  <option value="Private">🟣 Private / Deluxe Ward</option>
+                                  <option value="ICU">🔴 ICU (Critical Care)</option>
+                                  <option value="Emergency">🟠 Emergency Ward</option>
+                                </select>
+                              </div>
+                              <div>
+                                <label className="font-semibold text-gray-600 block mb-0.5">Charge Per Day (₹)</label>
+                                <input
+                                  type="number"
+                                  value={editWardRate}
+                                  onChange={(e) => setEditWardRate(e.target.value)}
+                                  className="w-full border rounded px-2 py-1 bg-white text-xs"
+                                />
+                              </div>
+                            </div>
+                            <div className="flex justify-end gap-1.5 pt-1">
+                              <button
+                                type="button"
+                                onClick={() => setEditingWardId(null)}
+                                className="btn-secondary text-[11px] py-1 px-2.5"
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleSaveEditWard(ward.id)}
+                                disabled={wardActionSubmitting}
+                                className="wp-button-primary text-[11px] py-1 px-3 bg-indigo-600 hover:bg-indigo-700"
+                              >
+                                {wardActionSubmitting ? 'Saving...' : 'Save Changes'}
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                            <div className="space-y-0.5">
+                              <div className="flex items-center gap-2">
+                                <span className="font-bold text-gray-900 text-sm">{ward.name}</span>
+                                <span className={`text-[10px] font-bold px-2 py-0.5 rounded border ${typeBadge.bg}`}>
+                                  {typeBadge.label}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-3 text-gray-500 text-[11px]">
+                                <span>Floor {ward.floor_number || 1}</span>
+                                <span>•</span>
+                                <span className="font-semibold text-gray-700">₹{ward.charge_per_day || ward.daily_rate || 0}/day</span>
+                                <span>•</span>
+                                <span className="font-medium text-indigo-700">{wardBeds.length} Beds ({occupiedInWard} Occupied)</span>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-1.5 self-end sm:self-center">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setTargetWardId(ward.id);
+                                  setNewBedType(ward.type || 'General');
+                                  setWardTab('add_bed');
+                                }}
+                                className="text-[11px] bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold px-2 py-1 rounded border border-indigo-200 flex items-center gap-1"
+                              >
+                                <Plus className="w-3 h-3" /> Add Bed
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleStartEditWard(ward)}
+                                className="text-[11px] bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold px-2 py-1 rounded border border-gray-300 flex items-center gap-1"
+                              >
+                                <Edit3 className="w-3 h-3" /> Edit
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteWard(ward)}
+                                disabled={occupiedInWard > 0 || wardActionSubmitting}
+                                title={occupiedInWard > 0 ? 'Pehle admitted patients discharge karein' : 'Delete Ward'}
+                                className={`text-[11px] px-2 py-1 rounded border flex items-center gap-1 transition-colors ${
+                                  occupiedInWard > 0 
+                                    ? 'bg-gray-100 text-gray-400 border-gray-200 cursor-not-allowed'
+                                    : 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200'
+                                }`}
+                              >
+                                <Trash2 className="w-3 h-3" /> Delete
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* TAB 2: ADD NEW WARD */}
+            {wardTab === 'add_ward' && (
+              <form onSubmit={handleCreateWard} className="space-y-3 text-xs">
+                <div className="p-2.5 bg-blue-50 border border-blue-200 rounded text-blue-900">
+                  <p className="font-semibold">Naya Ward banayein aur usme Private/General category set karein.</p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="font-semibold text-gray-700 block mb-1">Ward Name *</label>
+                    <input
+                      type="text"
+                      value={newWardName}
+                      onChange={(e) => setNewWardName(e.target.value)}
+                      placeholder="e.g. Private Deluxe Room 202"
+                      className="border border-gray-300 rounded px-2.5 py-1.5 text-xs bg-white w-full"
+                      required
+                    />
+                  </div>
+
+                  <div>
+                    <label className="font-semibold text-gray-700 block mb-1">Ward Type (Category) *</label>
+                    <select
+                      value={newWardType}
+                      onChange={(e) => setNewWardType(e.target.value)}
+                      className="border border-gray-300 rounded px-2.5 py-1.5 text-xs bg-white w-full font-semibold"
+                    >
+                      <option value="General">🔵 General Ward</option>
+                      <option value="Private">🟣 Private / Deluxe Ward</option>
+                      <option value="ICU">🔴 ICU (Critical Care Unit)</option>
+                      <option value="Emergency">🟠 Emergency Care Ward</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="font-semibold text-gray-700 block mb-1">Floor Number</label>
+                    <input
+                      type="number"
+                      min="1"
+                      max="10"
+                      value={newWardFloor}
+                      onChange={(e) => setNewWardFloor(e.target.value)}
+                      className="border border-gray-300 rounded px-2.5 py-1.5 text-xs bg-white w-full"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="font-semibold text-gray-700 block mb-1">Daily Bed Charge (₹)</label>
+                    <input
+                      type="number"
+                      value={newWardRate}
+                      onChange={(e) => setNewWardRate(e.target.value)}
+                      className="border border-gray-300 rounded px-2.5 py-1.5 text-xs bg-white w-full"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label className="font-semibold text-gray-700 block mb-1">Auto-create Initial Beds (Count)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="20"
+                      value={newWardInitialBeds}
+                      onChange={(e) => setNewWardInitialBeds(e.target.value)}
+                      placeholder="e.g. 2 beds"
+                      className="border border-gray-300 rounded px-2.5 py-1.5 text-xs bg-white w-full"
+                    />
+                    <p className="text-[10px] text-gray-500 mt-0.5">
+                      Enter karein kitne beds turant generate karne hain (e.g. 2 beds). Baad me bhi ek ek bed add kar sakte hain.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex justify-end gap-2 pt-3 border-t">
+                  <button
+                    type="button"
+                    onClick={() => setWardTab('list')}
+                    className="btn-secondary text-xs"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={wardActionSubmitting}
+                    className="wp-button-primary text-xs bg-indigo-600 hover:bg-indigo-700"
+                  >
+                    {wardActionSubmitting ? 'Creating...' : 'Create Ward'}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* TAB 3: ADD BED TO WARD */}
+            {wardTab === 'add_bed' && (
+              <form onSubmit={handleCreateBed} className="space-y-3 text-xs">
+                <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded text-emerald-900">
+                  <p className="font-semibold">Selected Ward me naya bed add karein.</p>
+                </div>
+
+                <div className="space-y-3">
+                  <div>
+                    <label className="font-semibold text-gray-700 block mb-1">Select Target Ward *</label>
+                    <select
+                      value={targetWardId}
+                      onChange={(e) => {
+                        setTargetWardId(e.target.value);
+                        const selW = wards.find(w => w.id === e.target.value);
+                        if (selW) setNewBedType(selW.type || 'General');
+                      }}
+                      className="border border-gray-300 rounded px-2.5 py-1.5 text-xs bg-white w-full font-semibold"
+                      required
+                    >
+                      {wards.map(w => (
+                        <option key={w.id} value={w.id}>{w.name} ({w.type} Ward)</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="font-semibold text-gray-700 block mb-1">Bed Number (Code) *</label>
+                      <input
+                        type="text"
+                        value={newBedNumber}
+                        onChange={(e) => setNewBedNumber(e.target.value)}
+                        placeholder="e.g. PVT-05 ya GWM-07"
+                        className="border border-gray-300 rounded px-2.5 py-1.5 text-xs bg-white w-full font-mono uppercase"
+                        required
+                      />
+                    </div>
+
+                    <div>
+                      <label className="font-semibold text-gray-700 block mb-1">Bed Type *</label>
+                      <select
+                        value={newBedType}
+                        onChange={(e) => setNewBedType(e.target.value)}
+                        className="border border-gray-300 rounded px-2.5 py-1.5 text-xs bg-white w-full font-semibold"
+                      >
+                        <option value="General">🔵 General Bed</option>
+                        <option value="Private">🟣 Private / Deluxe Bed</option>
+                        <option value="ICU">🔴 ICU Bed</option>
+                        <option value="Emergency">🟠 Emergency Bed</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex justify-end gap-2 pt-3 border-t">
+                  <button
+                    type="button"
+                    onClick={() => setWardTab('list')}
+                    className="btn-secondary text-xs"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={bedActionSubmitting}
+                    className="wp-button-primary text-xs bg-emerald-600 hover:bg-emerald-700"
+                  >
+                    {bedActionSubmitting ? 'Adding...' : 'Add Bed to Ward'}
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
         </div>
       )}
