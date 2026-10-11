@@ -325,14 +325,32 @@ async function getDashboardSummary(req, res) {
   const kolkataInfo = HospitalInfoService.getKolkataCurrentDateInfo();
   const todayStr = kolkataInfo.dateStr;
 
+  const targetDate = req.query.date || todayStr;
+  const startDate = req.query.start_date || targetDate;
+  const endDate = req.query.end_date || targetDate;
+
   try {
     const totalPatientsRow = await get('SELECT count(*) as c FROM patients WHERE hospital_id = ?', [hospitalId]);
     const totalPatients = totalPatientsRow ? totalPatientsRow.c : 0;
 
-    const todayAppointments = await all(
-      'SELECT * FROM appointments WHERE hospital_id = ? AND appointment_date = ? ORDER BY appointment_time ASC',
-      [hospitalId, todayStr]
+    const newPatientsRow = await get(
+      'SELECT count(*) as c FROM patients WHERE hospital_id = ? AND date(created_at) >= date(?) AND date(created_at) <= date(?)',
+      [hospitalId, startDate, endDate]
     );
+    const newPatientsCount = newPatientsRow ? newPatientsRow.c : 0;
+
+    // Appointments for selected date / range
+    let appointmentsSql = 'SELECT * FROM appointments WHERE hospital_id = ?';
+    const appointmentsParams = [hospitalId];
+    if (startDate === endDate) {
+      appointmentsSql += ' AND appointment_date = ?';
+      appointmentsParams.push(startDate);
+    } else {
+      appointmentsSql += ' AND appointment_date >= ? AND appointment_date <= ?';
+      appointmentsParams.push(startDate, endDate);
+    }
+    appointmentsSql += ' ORDER BY appointment_time ASC';
+    const selectedAppointments = await all(appointmentsSql, appointmentsParams);
 
     const bedsTotalRow = await get('SELECT count(*) as c FROM beds WHERE hospital_id = ?', [hospitalId]);
     const bedsOccupiedRow = await get("SELECT count(*) as c FROM beds WHERE hospital_id = ? AND status = 'occupied'", [hospitalId]);
@@ -340,8 +358,30 @@ async function getDashboardSummary(req, res) {
     const occupiedBeds = bedsOccupiedRow ? bedsOccupiedRow.c : 0;
     const bedOccupancyRate = totalBeds > 0 ? Math.round((occupiedBeds / totalBeds) * 100) : 0;
 
-    const revenueRow = await get('SELECT sum(paid_amount) as s FROM bills WHERE hospital_id = ?', [hospitalId]);
+    // Revenue for selected date / range from bills (never deleted)
+    const revenueRow = await get(
+      'SELECT sum(paid_amount) as s, count(*) as c FROM bills WHERE hospital_id = ? AND date(created_at) >= date(?) AND date(created_at) <= date(?)',
+      [hospitalId, startDate, endDate]
+    );
     const revenue = revenueRow && revenueRow.s ? Math.round(revenueRow.s) : 0;
+
+    // Total Invoiced and Outstanding for selected date / range
+    const billStatsRow = await get(
+      'SELECT sum(total_amount) as t, sum(balance_amount) as b FROM bills WHERE hospital_id = ? AND date(created_at) >= date(?) AND date(created_at) <= date(?)',
+      [hospitalId, startDate, endDate]
+    );
+    const totalBilled = billStatsRow && billStatsRow.t ? Math.round(billStatsRow.t) : 0;
+    const totalOutstanding = billStatsRow && billStatsRow.b ? Math.round(billStatsRow.b) : 0;
+
+    // Expenses for selected date / range (never deleted)
+    const expenseRow = await get(
+      'SELECT sum(amount) as s, count(*) as c FROM expenses WHERE hospital_id = ? AND date(expense_date) >= date(?) AND date(expense_date) <= date(?)',
+      [hospitalId, startDate, endDate]
+    );
+    const expense = expenseRow && expenseRow.s ? Math.round(expenseRow.s) : 0;
+
+    // Net Profit = Revenue - Expense
+    const netProfit = revenue - expense;
 
     const pendingFollowups = await all(
       "SELECT * FROM followups WHERE hospital_id = ? AND status = 'scheduled' LIMIT 5",
@@ -378,37 +418,49 @@ async function getDashboardSummary(req, res) {
       { name: 'Neurology (Visiting)', id: 'dept_neuro', color: 'bg-purple-500' }
     ];
 
-    const totalActiveCases = todayAppointments.length + emergencyCases.length;
+    const totalActiveCases = selectedAppointments.length + emergencyCases.length;
     const deptWorkload = depts.map(d => {
       let count = 0;
       if (d.name.includes('Emergency')) {
         count = emergencyCases.length;
       } else {
-        count = todayAppointments.filter(a => a.department_id === d.id).length;
+        count = selectedAppointments.filter(a => a.department_id === d.id).length;
       }
       const percentage = totalActiveCases > 0 ? Math.round((count / totalActiveCases) * 100) : 0;
       return { name: d.name, count, percentage, color: d.color };
     });
 
     const revenueFormatted = revenue > 0 ? `₹${revenue.toLocaleString('en-IN')}` : '₹0';
+    const expenseFormatted = expense > 0 ? `₹${expense.toLocaleString('en-IN')}` : '₹0';
+    const netProfitFormatted = netProfit >= 0 ? `₹${netProfit.toLocaleString('en-IN')}` : `-₹${Math.abs(netProfit).toLocaleString('en-IN')}`;
 
     res.json({
       success: true,
       data: {
         metrics: {
           totalPatients,
-          todayAppointmentsCount: todayAppointments.length,
+          newPatientsCount,
+          todayAppointmentsCount: selectedAppointments.length,
           bedOccupancyRate,
           totalBeds,
           occupiedBeds,
           revenue,
           revenueFormatted,
+          expense,
+          expenseFormatted,
+          netProfit,
+          netProfitFormatted,
+          totalBilled,
+          totalOutstanding,
+          selectedDate: targetDate,
+          startDate,
+          endDate,
           pendingFollowupsCount: pendingFollowups.length,
           emergencyCasesCount: emergencyCases.length,
           messagesSentToday: (mockDb.messages || []).length
         },
-        todayAppointments,
-        upcomingAppointments: todayAppointments.slice(0, 6),
+        todayAppointments: selectedAppointments,
+        upcomingAppointments: selectedAppointments.slice(0, 6),
         pendingFollowups,
         wards,
         emergencyCases,
@@ -424,12 +476,22 @@ async function getDashboardSummary(req, res) {
       data: {
         metrics: {
           totalPatients: 0,
+          newPatientsCount: 0,
           todayAppointmentsCount: 0,
           bedOccupancyRate: 0,
           totalBeds: 22,
           occupiedBeds: 0,
           revenue: 0,
           revenueFormatted: '₹0',
+          expense: 0,
+          expenseFormatted: '₹0',
+          netProfit: 0,
+          netProfitFormatted: '₹0',
+          totalBilled: 0,
+          totalOutstanding: 0,
+          selectedDate: targetDate,
+          startDate,
+          endDate,
           pendingFollowupsCount: 0,
           emergencyCasesCount: 0,
           messagesSentToday: 0
@@ -743,10 +805,21 @@ async function updateEmergencyCase(req, res) {
   }
 }
 
-// --- BILLING & PAYMENT CONTROLLERS ---
 async function listBills(req, res) {
   try {
-    const bills = await all('SELECT * FROM bills WHERE hospital_id = ? ORDER BY created_at DESC', [req.hospitalId]);
+    let sql = 'SELECT * FROM bills WHERE hospital_id = ?';
+    const params = [req.hospitalId];
+
+    if (req.query.date) {
+      sql += ' AND date(created_at) = date(?)';
+      params.push(req.query.date);
+    } else if (req.query.start_date && req.query.end_date) {
+      sql += ' AND date(created_at) >= date(?) AND date(created_at) <= date(?)';
+      params.push(req.query.start_date, req.query.end_date);
+    }
+
+    sql += ' ORDER BY created_at DESC';
+    const bills = await all(sql, params);
     const hydrated = bills.map(b => ({ ...b, items: safeJsonParse(b.items_json, []) }));
     res.json({ success: true, data: hydrated });
   } catch (err) {
@@ -924,7 +997,19 @@ async function updateRadiologyOrder(req, res) {
 // --- EXPENSES CONTROLLERS ---
 async function listExpenses(req, res) {
   try {
-    const expenses = await all('SELECT * FROM expenses WHERE hospital_id = ? ORDER BY expense_date DESC', [req.hospitalId]);
+    let sql = 'SELECT * FROM expenses WHERE hospital_id = ?';
+    const params = [req.hospitalId];
+
+    if (req.query.date) {
+      sql += ' AND date(expense_date) = date(?)';
+      params.push(req.query.date);
+    } else if (req.query.start_date && req.query.end_date) {
+      sql += ' AND date(expense_date) >= date(?) AND date(expense_date) <= date(?)';
+      params.push(req.query.start_date, req.query.end_date);
+    }
+
+    sql += ' ORDER BY expense_date DESC';
+    const expenses = await all(sql, params);
     res.json({ success: true, data: expenses });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });

@@ -58,6 +58,13 @@ class AppointmentService {
       endM = 0;
     }
 
+    // Check if target date is today in Asia/Kolkata
+    const kolkataNow = HospitalInfoService.getKolkataCurrentDateInfo();
+    const isToday = (dateStr === kolkataNow.dateStr);
+    const kolkataTime = HospitalInfoService.getKolkataCurrentTimeInfo();
+    // 5-minute buffer: slot must be in the future
+    const minAllowedMinutes = isToday ? (kolkataTime.totalMinutes + 5) : 0;
+
     let curr = new Date(2026, 0, 1, startH, startM);
     const end = new Date(2026, 0, 1, endH, endM);
 
@@ -80,6 +87,14 @@ class AppointmentService {
     while (curr <= end) {
       const timeString = curr.toTimeString().substring(0, 5);
       const hourNum = curr.getHours();
+      const [slotH, slotM] = timeString.split(':').map(Number);
+      const slotTotalMinutes = slotH * 60 + slotM;
+
+      // Filter: If booking for today, NEVER offer slots that have already passed!
+      if (isToday && slotTotalMinutes < minAllowedMinutes) {
+        curr.setMinutes(curr.getMinutes() + duration);
+        continue;
+      }
 
       // Strict rule: up to 10:00 PM (22:00) max
       if (hourNum <= 22) {

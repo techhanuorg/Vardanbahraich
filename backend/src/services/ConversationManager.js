@@ -85,18 +85,29 @@ class ConversationManager {
    * Helper to fetch available slots and format the prompt
    */
   async fetchAndPresentSlots(hospitalId, doc, targetDate, state) {
+    const kolkataInfo = HospitalInfoService.getKolkataCurrentDateInfo();
+    const todayStr = kolkataInfo.dateStr;
+    const tomorrowDate = new Date(kolkataInfo.timestamp.getTime() + 86400000);
+    const tomorrowStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(tomorrowDate);
+
     const allSlots = await AppointmentService.getAvailableSlots(hospitalId, doc.id, targetDate);
     const openSlots = allSlots.filter((s) => s.available).slice(0, 8);
 
     if (openSlots.length === 0) {
+      if (targetDate === todayStr) {
+        state.step = 'SELECT_DATE_FALLBACK';
+        state.doctorId = doc.id;
+        state.doctorName = doc.name;
+        return `⚠️ Dr. *${doc.name}* ke aaj (${todayStr}) ke sabhi OPD samay nikal chuke hain ya booked hain.\n\n📅 Kya aap *Kal (${tomorrowStr})* ke liye appointment lena chahte hain?\n\n(Kal ke time slots dekhne ke liye *kal* ya *1* reply karein)`;
+      }
       return `⚠️ Dr. ${doc.name} ke ${targetDate} ke saare slots booked hain. Kripya kisi doosre doctor ya date ke liye naya message bhejein.`;
     }
 
     state.availableSlots = openSlots;
     state.step = 'SELECT_TIME_SLOT';
 
-    const slotListFormatted = openSlots.map((s, idx) => `${idx + 1}. **${s.formattedTime}**`).join('\n');
-    return `👨‍⚕️ Doctor Selected: **${doc.name}** (${doc.specialization})\n📅 Date: **${targetDate}**\n\n⏰ **Available Time Slots**:\n${slotListFormatted}\n\nKripya apna pasandida **Slot Number (1, 2, 3...)** reply karein.`;
+    const slotListFormatted = openSlots.map((s, idx) => `[${idx + 1}] *${s.formattedTime}*`).join('\n');
+    return `👨‍⚕️ Doctor Selected: *${doc.name}* (${doc.specialization})\n📅 Date: *${targetDate}*\n\n⏰ *Available Time Slots*:\n${slotListFormatted}\n\nKripya apna pasandida *Slot Number (1, 2, 3...)* reply karein.`;
   }
 
   /**
@@ -287,8 +298,18 @@ class ConversationManager {
         return await this.fetchAndPresentSlots(hospitalId, prematched, targetDate, state);
       }
 
-      const docMenu = liveDoctors.map((d, i) => `${i + 1}. **${d.name}** (${d.specialization})`).join('\n');
-      return `🏥 **Vardan Hospital Bahraich - Appointment Booking (${targetDate})**\n\nKripya bataiye kis Doctor se appointment lena chahte hain?\n\n${docMenu}\n\n(Kripya **1, 2, 3...** ya Doctor ka **Naam** reply karein)`;
+      const docMenu = liveDoctors.map((d, i) => `[${i + 1}] *${d.name}* (${d.specialization})`).join('\n');
+      return `🏥 *Vardan Hospital Bahraich - Appointment Booking (${targetDate})*\n\nKripya bataiye kis Doctor se appointment lena chahte hain?\n\n${docMenu}\n\n(Kripya *1, 2, 3...* ya Doctor ka *Naam* reply karein)`;
+    }
+
+    // STEP A2: Fallback when today's slots are full and user wants tomorrow
+    if (state.step === 'SELECT_DATE_FALLBACK') {
+      if (input === '1' || input.includes('kal') || input.includes('yes') || input.includes('tomorrow') || input.includes('haan')) {
+        state.appointmentDate = tomorrowStr;
+        const liveDoctors = await DoctorService.listDoctors(hospitalId, {});
+        const doc = liveDoctors.find((d) => d.id === state.doctorId) || { id: state.doctorId, name: state.doctorName, specialization: 'General Specialist' };
+        return await this.fetchAndPresentSlots(hospitalId, doc, tomorrowStr, state);
+      }
     }
 
     // STEP B: Doctor Selection
@@ -322,8 +343,8 @@ class ConversationManager {
       }
 
       if (!selectedDoc) {
-        const docMenu = liveDoctors.map((d, i) => `${i + 1}. ${d.name} (${d.specialization})`).join('\n');
-        return `Kripya sahi doctor chunne ke liye **1, 2, 3...** ya doctor ka naam reply karein:\n\n${docMenu}`;
+        const docMenu = liveDoctors.map((d, i) => `[${i + 1}] *${d.name}* (${d.specialization})`).join('\n');
+        return `Kripya sahi doctor chunne ke liye *1, 2, 3...* ya doctor ka naam reply karein:\n\n${docMenu}`;
       }
 
       state.doctorId = selectedDoc.id;
@@ -364,7 +385,7 @@ class ConversationManager {
       state.appointmentTime = chosenSlot.time;
       state.step = 'COLLECT_PATIENT_DETAILS';
 
-      return `⏰ Time Slot Selected: **${chosenSlot.formattedTime}**\n\nKripya patient ki jankari bhejein:\n\n1. **Patient Ka Naam (Full Name)**\n2. **Mobile Number**\n3. **Umar (Age)**\n4. **Gender (Male / Female)**\n\n*(Aap ek saath bhi reply kar sakte hain, e.g. "Nitin Singh, 9876543210, 25 saal, Male")*`;
+      return `⏰ Time Slot Selected: *${chosenSlot.formattedTime}*\n\nKripya patient ki jankari bhejein:\n\n1. *Patient Ka Naam (Full Name)*\n2. *Mobile Number*\n3. *Umar (Age)*\n4. *Gender (Male / Female)*\n\n(Aap ek saath bhi reply kar sakte hain, e.g. "Nitin Singh, 9876543210, 25 saal, Male")`;
     }
 
     // STEP D: Patient Details Collection & Finalization
@@ -453,7 +474,7 @@ class ConversationManager {
 
         this.resetSession(cleanPhone);
 
-        return `✅ *APPOINTMENT CONFIRMED*\n\n🎫 **TOKEN NO**: *${confirmedDetails.tokenNumber}*\n\n👤 Patient: **${confirmedDetails.patientName}**\n📱 Phone: **${confirmedDetails.patientPhone}**\n🎂 Age/Gender: **${confirmedDetails.age} yrs (${confirmedDetails.gender})**\n👨‍⚕️ Doctor: **${confirmedDetails.doctorName}**\n📅 Date: **${confirmedDetails.date}**\n⏰ Time: **${confirmedDetails.time.substring(0, 5)}**\n\n📍 **Vardan Hospital**, RTO Office Road, Next to Adnan Complex, Nazir Pura, Bahraich (Pin: 271801)\n📞 Helpline: +91 98123 45678`;
+        return `✅ *APPOINTMENT CONFIRMED*\n\n🎫 *TOKEN NO*: *${confirmedDetails.tokenNumber}*\n\n👤 Patient: *${confirmedDetails.patientName}*\n📱 Phone: *${confirmedDetails.patientPhone}*\n🎂 Age/Gender: *${confirmedDetails.age} yrs (${confirmedDetails.gender})*\n👨‍⚕️ Doctor: *${confirmedDetails.doctorName}*\n📅 Date: *${confirmedDetails.date}*\n⏰ Time: *${confirmedDetails.time.substring(0, 5)}*\n\n📍 *Vardan Hospital*, RTO Office Road, Next to Adnan Complex, Nazir Pura, Bahraich (Pin: 271801)\n📞 Helpline: +91 98123 45678`;
       } catch (err) {
         console.error('[ConversationManager Booking Error]', err);
         this.resetSession(cleanPhone);

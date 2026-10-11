@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { CreditCard, Plus, RefreshCw, Printer, CheckCircle2, Clock, AlertCircle, FileText } from 'lucide-react';
+import { CreditCard, Plus, RefreshCw, Printer, CheckCircle2, Clock, AlertCircle, FileText, Calendar } from 'lucide-react';
 import api from '../services/api';
 
 export default function BillingPage() {
@@ -12,6 +12,8 @@ export default function BillingPage() {
 
   // Filter state
   const [statusFilter, setStatusFilter] = useState('all');
+  const [dateFilter, setDateFilter] = useState('all'); // 'all' | 'today' | 'yesterday' | 'custom'
+  const [customDate, setCustomDate] = useState(() => new Date().toISOString().split('T')[0]);
 
   // Create Bill Form
   const [patientName, setPatientName] = useState('');
@@ -30,10 +32,24 @@ export default function BillingPage() {
   const [payMode, setPayMode] = useState('UPI');
   const [payRef, setPayRef] = useState('');
 
-  const fetchBills = async () => {
+  const fetchBills = async (filterMode = dateFilter, cDate = customDate) => {
     setLoading(true);
+    let url = '/bills';
+    const params = [];
+    if (filterMode === 'today') {
+      params.push(`date=${new Date().toISOString().split('T')[0]}`);
+    } else if (filterMode === 'yesterday') {
+      const yDate = new Date(Date.now() - 86400000).toISOString().split('T')[0];
+      params.push(`date=${yDate}`);
+    } else if (filterMode === 'custom' && cDate) {
+      params.push(`date=${cDate}`);
+    }
+    if (params.length > 0) {
+      url += `?${params.join('&')}`;
+    }
+
     try {
-      const res = await api.get('/bills');
+      const res = await api.get(url);
       if (res.data?.data) {
         setBills(res.data.data);
       }
@@ -42,6 +58,17 @@ export default function BillingPage() {
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleDateFilterChange = (mode) => {
+    setDateFilter(mode);
+    fetchBills(mode, customDate);
+  };
+
+  const handleCustomDateChange = (val) => {
+    setCustomDate(val);
+    setDateFilter('custom');
+    fetchBills('custom', val);
   };
 
   useEffect(() => {
@@ -199,22 +226,69 @@ export default function BillingPage() {
 
       {/* Filter and Table */}
       <div className="admin-card overflow-hidden p-0">
-        <div className="p-3 border-b border-gray-200 bg-gray-50 flex items-center justify-between">
-          <div className="flex items-center space-x-2 text-xs">
-            <label className="font-semibold text-gray-700">Filter Status:</label>
-            <select 
-              value={statusFilter} 
-              onChange={e => setStatusFilter(e.target.value)}
-              className="border border-gray-300 rounded px-2 py-1 text-xs bg-white"
-            >
-              <option value="all">All Invoices</option>
-              <option value="paid">Paid</option>
-              <option value="partial">Partial Balance</option>
-              <option value="unpaid">Unpaid</option>
-            </select>
+        <div className="p-3 border-b border-gray-200 bg-gray-50 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            <div className="flex items-center space-x-1.5">
+              <label className="font-semibold text-gray-700">Status:</label>
+              <select 
+                value={statusFilter} 
+                onChange={e => setStatusFilter(e.target.value)}
+                className="border border-gray-300 rounded px-2 py-1 text-xs bg-white font-medium"
+              >
+                <option value="all">All Invoices</option>
+                <option value="paid">Paid</option>
+                <option value="partial">Partial Balance</option>
+                <option value="unpaid">Unpaid</option>
+              </select>
+            </div>
+
+            <div className="flex items-center space-x-1.5 pl-2 border-l border-gray-200">
+              <label className="font-semibold text-gray-700 flex items-center gap-1">
+                <Calendar className="w-3.5 h-3.5 text-blue-600" /> Date:
+              </label>
+              <button
+                type="button"
+                onClick={() => handleDateFilterChange('all')}
+                className={`px-2.5 py-1 rounded text-xs font-semibold border ${
+                  dateFilter === 'all'
+                    ? 'bg-blue-600 text-white border-blue-600'
+                    : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-100'
+                }`}
+              >
+                All Time
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDateFilterChange('today')}
+                className={`px-2.5 py-1 rounded text-xs font-semibold border ${
+                  dateFilter === 'today'
+                    ? 'bg-blue-600 text-white border-blue-600'
+                    : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-100'
+                }`}
+              >
+                Today
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDateFilterChange('yesterday')}
+                className={`px-2.5 py-1 rounded text-xs font-semibold border ${
+                  dateFilter === 'yesterday'
+                    ? 'bg-blue-600 text-white border-blue-600'
+                    : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-100'
+                }`}
+              >
+                Yesterday
+              </button>
+              <input
+                type="date"
+                value={customDate}
+                onChange={e => handleCustomDateChange(e.target.value)}
+                className="border border-gray-300 rounded px-2 py-1 text-xs bg-white font-medium"
+              />
+            </div>
           </div>
           <span className="text-xs text-gray-500 font-medium">
-            Showing {filteredBills.length} Invoices
+            Showing {filteredBills.length} Invoices (Permanent Database)
           </span>
         </div>
 

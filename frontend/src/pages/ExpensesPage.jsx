@@ -15,10 +15,27 @@ export default function ExpensesPage() {
   const [approvedBy, setApprovedBy] = useState('Dr. Amit Sharma');
   const [submitting, setSubmitting] = useState(false);
 
-  const fetchExpenses = async () => {
+  const [dateFilter, setDateFilter] = useState('all'); // 'all' | 'today' | 'yesterday' | 'custom'
+  const [customDate, setCustomDate] = useState(() => new Date().toISOString().split('T')[0]);
+
+  const fetchExpenses = async (filterMode = dateFilter, cDate = customDate) => {
     setLoading(true);
+    let url = '/expenses';
+    const params = [];
+    if (filterMode === 'today') {
+      params.push(`date=${new Date().toISOString().split('T')[0]}`);
+    } else if (filterMode === 'yesterday') {
+      const yDate = new Date(Date.now() - 86400000).toISOString().split('T')[0];
+      params.push(`date=${yDate}`);
+    } else if (filterMode === 'custom' && cDate) {
+      params.push(`date=${cDate}`);
+    }
+    if (params.length > 0) {
+      url += `?${params.join('&')}`;
+    }
+
     try {
-      const res = await api.get('/expenses');
+      const res = await api.get(url);
       if (res.data?.data) {
         setExpenses(res.data.data);
       }
@@ -27,6 +44,17 @@ export default function ExpensesPage() {
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleDateFilterChange = (mode) => {
+    setDateFilter(mode);
+    fetchExpenses(mode, customDate);
+  };
+
+  const handleCustomDateChange = (val) => {
+    setCustomDate(val);
+    setDateFilter('custom');
+    fetchExpenses('custom', val);
   };
 
   useEffect(() => {
@@ -132,6 +160,55 @@ export default function ExpensesPage() {
 
       {/* Expenses Table */}
       <div className="admin-card overflow-hidden p-0">
+        <div className="p-3 border-b border-gray-200 bg-gray-50 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <label className="font-semibold text-gray-700 flex items-center gap-1">
+              <Calendar className="w-3.5 h-3.5 text-amber-600" /> Filter Date:
+            </label>
+            <button
+              type="button"
+              onClick={() => handleDateFilterChange('all')}
+              className={`px-2.5 py-1 rounded text-xs font-semibold border ${
+                dateFilter === 'all'
+                  ? 'bg-amber-600 text-white border-amber-600'
+                  : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-100'
+              }`}
+            >
+              All Time
+            </button>
+            <button
+              type="button"
+              onClick={() => handleDateFilterChange('today')}
+              className={`px-2.5 py-1 rounded text-xs font-semibold border ${
+                dateFilter === 'today'
+                  ? 'bg-amber-600 text-white border-amber-600'
+                  : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-100'
+              }`}
+            >
+              Today
+            </button>
+            <button
+              type="button"
+              onClick={() => handleDateFilterChange('yesterday')}
+              className={`px-2.5 py-1 rounded text-xs font-semibold border ${
+                dateFilter === 'yesterday'
+                  ? 'bg-amber-600 text-white border-amber-600'
+                  : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-100'
+              }`}
+            >
+              Yesterday
+            </button>
+            <input
+              type="date"
+              value={customDate}
+              onChange={e => handleCustomDateChange(e.target.value)}
+              className="border border-gray-300 rounded px-2 py-1 text-xs bg-white font-medium"
+            />
+          </div>
+          <span className="text-xs text-gray-500 font-medium">
+            Showing {expenses.length} Vouchers (Permanent Ledger)
+          </span>
+        </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-gray-100 text-gray-700 font-bold uppercase text-[11px] border-b border-gray-200">

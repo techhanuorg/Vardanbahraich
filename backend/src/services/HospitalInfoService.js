@@ -75,6 +75,26 @@ class HospitalInfoService {
   }
 
   /**
+   * Get Current Kolkata Time Info (Hour, Minute, and Total Minutes from midnight)
+   */
+  getKolkataCurrentTimeInfo() {
+    const now = new Date();
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Kolkata',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23'
+    }).formatToParts(now);
+    const hour = parseInt(parts.find(p => p.type === 'hour')?.value || '0', 10);
+    const minute = parseInt(parts.find(p => p.type === 'minute')?.value || '0', 10);
+    return {
+      hour,
+      minute,
+      totalMinutes: hour * 60 + minute
+    };
+  }
+
+  /**
    * Get Day Name for specific date string YYYY-MM-DD in Asia/Kolkata
    */
   getDayNameForDate(dateStr) {
