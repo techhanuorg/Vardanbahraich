@@ -10,6 +10,16 @@ const dbPath = process.env.SQLITE_DB_PATH
       : path.resolve(__dirname, '../../../', process.env.SQLITE_DB_PATH))
   : path.resolve(__dirname, '../../../database/vardan_hospital.db');
 
+const dbDir = path.dirname(dbPath);
+if (!fs.existsSync(dbDir)) {
+  try {
+    fs.mkdirSync(dbDir, { recursive: true });
+    console.log(`[Database] Created missing database directory at: ${dbDir}`);
+  } catch (e) {
+    console.error(`[Database] Failed to create database directory: ${e.message}`);
+  }
+}
+
 console.log(`[Database] Connecting to SQLite at: ${dbPath}`);
 
 const sqliteDb = new sqlite3.Database(dbPath, (err) => {

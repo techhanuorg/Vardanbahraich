@@ -12,6 +12,7 @@ WORKDIR /app
 COPY backend/package*.json ./backend/
 RUN cd backend && npm install --production
 COPY backend/ ./backend/
+COPY database/ ./database/
 
 COPY --from=frontend-builder /app/frontend/dist ./frontend/dist
 

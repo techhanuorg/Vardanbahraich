@@ -1,13 +1,251 @@
 const { all, run, get } = require('./index');
 
+const TABLE_SCHEMAS = [
+  `CREATE TABLE IF NOT EXISTS hospitals (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      code TEXT UNIQUE,
+      phone TEXT,
+      email TEXT,
+      address TEXT,
+      status TEXT DEFAULT 'active',
+      settings TEXT DEFAULT '{}',
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );`,
+  `CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      hospital_id TEXT,
+      name TEXT NOT NULL,
+      email TEXT UNIQUE,
+      phone TEXT,
+      password_hash TEXT,
+      role TEXT DEFAULT 'STAFF',
+      status TEXT DEFAULT 'active',
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );`,
+  `CREATE TABLE IF NOT EXISTS departments (
+      id TEXT PRIMARY KEY,
+      hospital_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      description TEXT,
+      head_doctor_name TEXT,
+      status TEXT DEFAULT 'active'
+  );`,
+  `CREATE TABLE IF NOT EXISTS doctors (
+      id TEXT PRIMARY KEY,
+      hospital_id TEXT NOT NULL,
+      department_id TEXT,
+      name TEXT NOT NULL,
+      photo_url TEXT,
+      specialization TEXT,
+      qualification TEXT,
+      experience_years INTEGER DEFAULT 0,
+      languages TEXT,
+      consultation_fee REAL DEFAULT 0,
+      bio TEXT,
+      available_days TEXT,
+      available_hours TEXT,
+      status TEXT DEFAULT 'active',
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );`,
+  `CREATE TABLE IF NOT EXISTS patients (
+      id TEXT PRIMARY KEY,
+      hospital_id TEXT NOT NULL,
+      uhid TEXT,
+      name TEXT NOT NULL,
+      phone TEXT NOT NULL,
+      age INTEGER,
+      gender TEXT,
+      blood_group TEXT,
+      address TEXT,
+      city TEXT,
+      source TEXT DEFAULT 'direct',
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );`,
+  `CREATE TABLE IF NOT EXISTS appointments (
+      id TEXT PRIMARY KEY,
+      hospital_id TEXT NOT NULL,
+      patient_id TEXT NOT NULL,
+      doctor_id TEXT NOT NULL,
+      appointment_code TEXT,
+      token_number TEXT,
+      appointment_date TEXT NOT NULL,
+      appointment_time TEXT NOT NULL,
+      status TEXT DEFAULT 'confirmed',
+      booking_source TEXT DEFAULT 'direct',
+      notes TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );`,
+  `CREATE TABLE IF NOT EXISTS wards (
+      id TEXT PRIMARY KEY,
+      hospital_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      type TEXT,
+      floor_number INTEGER,
+      total_beds INTEGER,
+      daily_rate REAL,
+      status TEXT DEFAULT 'active'
+  );`,
+  `CREATE TABLE IF NOT EXISTS beds (
+      id TEXT PRIMARY KEY,
+      hospital_id TEXT NOT NULL,
+      ward_id TEXT NOT NULL,
+      bed_number TEXT NOT NULL,
+      bed_type TEXT,
+      status TEXT DEFAULT 'available',
+      is_occupied INTEGER DEFAULT 0
+  );`,
+  `CREATE TABLE IF NOT EXISTS bed_allocations (
+      id TEXT PRIMARY KEY,
+      hospital_id TEXT NOT NULL,
+      bed_id TEXT NOT NULL,
+      patient_id TEXT NOT NULL,
+      admission_date TEXT,
+      discharge_date TEXT,
+      assigned_doctor TEXT,
+      status TEXT DEFAULT 'active',
+      notes TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );`,
+  `CREATE TABLE IF NOT EXISTS emergency_cases (
+      id TEXT PRIMARY KEY,
+      hospital_id TEXT NOT NULL,
+      patient_id TEXT,
+      patient_name TEXT NOT NULL,
+      phone TEXT,
+      triage_level TEXT DEFAULT 'moderate',
+      chief_complaint TEXT,
+      assigned_doctor TEXT,
+      status TEXT DEFAULT 'in_treatment',
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );`,
+  `CREATE TABLE IF NOT EXISTS bills (
+      id TEXT PRIMARY KEY,
+      hospital_id TEXT NOT NULL,
+      bill_number TEXT UNIQUE,
+      patient_id TEXT NOT NULL,
+      patient_name TEXT,
+      patient_phone TEXT,
+      total_amount REAL DEFAULT 0,
+      discount_amount REAL DEFAULT 0,
+      paid_amount REAL DEFAULT 0,
+      status TEXT DEFAULT 'pending',
+      items_json TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );`,
+  `CREATE TABLE IF NOT EXISTS payments (
+      id TEXT PRIMARY KEY,
+      hospital_id TEXT NOT NULL,
+      bill_id TEXT NOT NULL,
+      amount REAL NOT NULL,
+      payment_method TEXT DEFAULT 'cash',
+      transaction_ref TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );`,
+  `CREATE TABLE IF NOT EXISTS lab_tests (
+      id TEXT PRIMARY KEY,
+      hospital_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      category TEXT,
+      price REAL DEFAULT 0,
+      sample_type TEXT,
+      turnaround_hours INTEGER DEFAULT 24,
+      status TEXT DEFAULT 'active'
+  );`,
+  `CREATE TABLE IF NOT EXISTS lab_orders (
+      id TEXT PRIMARY KEY,
+      hospital_id TEXT NOT NULL,
+      patient_id TEXT NOT NULL,
+      test_id TEXT NOT NULL,
+      status TEXT DEFAULT 'pending',
+      result_text TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );`,
+  `CREATE TABLE IF NOT EXISTS radiology_orders (
+      id TEXT PRIMARY KEY,
+      hospital_id TEXT NOT NULL,
+      patient_id TEXT NOT NULL,
+      exam_type TEXT NOT NULL,
+      status TEXT DEFAULT 'ordered',
+      report_text TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );`,
+  `CREATE TABLE IF NOT EXISTS expenses (
+      id TEXT PRIMARY KEY,
+      hospital_id TEXT NOT NULL,
+      category TEXT NOT NULL,
+      amount REAL NOT NULL,
+      description TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );`,
+  `CREATE TABLE IF NOT EXISTS staff (
+      id TEXT PRIMARY KEY,
+      hospital_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      role TEXT NOT NULL,
+      phone TEXT,
+      status TEXT DEFAULT 'active'
+  );`,
+  `CREATE TABLE IF NOT EXISTS faqs (
+      id TEXT PRIMARY KEY,
+      hospital_id TEXT NOT NULL,
+      category TEXT,
+      question TEXT NOT NULL,
+      answer TEXT NOT NULL,
+      keywords TEXT,
+      status TEXT DEFAULT 'active'
+  );`,
+  `CREATE TABLE IF NOT EXISTS followups (
+      id TEXT PRIMARY KEY,
+      hospital_id TEXT NOT NULL,
+      patient_id TEXT NOT NULL,
+      doctor_id TEXT,
+      scheduled_date TEXT NOT NULL,
+      status TEXT DEFAULT 'pending',
+      notes TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );`,
+  `CREATE TABLE IF NOT EXISTS human_handoffs (
+      id TEXT PRIMARY KEY,
+      hospital_id TEXT NOT NULL,
+      phone TEXT NOT NULL,
+      reason TEXT,
+      status TEXT DEFAULT 'pending',
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );`,
+  `CREATE TABLE IF NOT EXISTS messages (
+      id TEXT PRIMARY KEY,
+      hospital_id TEXT NOT NULL,
+      sender_phone TEXT,
+      direction TEXT,
+      message_text TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );`,
+  `CREATE TABLE IF NOT EXISTS audit_logs (
+      id TEXT PRIMARY KEY,
+      hospital_id TEXT NOT NULL,
+      user_id TEXT,
+      action TEXT NOT NULL,
+      resource TEXT,
+      resource_id TEXT,
+      details TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );`
+];
+
 /**
  * Auto-bootstrap and self-heal SQLite database on server startup.
- * Guarantees that Vardan Hospital Bahraich has active doctors, wards, and beds
+ * Guarantees that Vardan Hospital Bahraich has all 22 tables, active doctors, wards, and beds
  * even across fresh Render deployments or container recreations.
  */
 async function bootstrapDatabase() {
   try {
-    console.log('🔄 [Database Bootstrap] Checking SQLite tables and seed integrity...');
+    console.log('🔄 [Database Bootstrap] Ensuring SQLite schema tables exist...');
+
+    // 0. Create all tables if they do not exist
+    for (const sql of TABLE_SCHEMAS) {
+      await run(sql);
+    }
 
     // 1. Ensure hospital record exists
     const hospital = await get('SELECT id FROM hospitals WHERE id = ?', ['hosp_techhanu_001']);
@@ -167,7 +405,6 @@ async function bootstrapDatabase() {
         );
       }
 
-      // Generate the 22 beds
       const bedConfigs = [
         { wardId: 'ward_emergency', prefix: 'EMG', count: 4, type: 'emergency' },
         { wardId: 'ward_male_gen', prefix: 'MG', count: 6, type: 'general' },
@@ -189,7 +426,7 @@ async function bootstrapDatabase() {
       }
     }
 
-    // Checkpoint SQLite WAL to write all changes to disk
+    // Checkpoint SQLite WAL
     try {
       await run('PRAGMA wal_checkpoint(TRUNCATE);');
     } catch (e) {}
