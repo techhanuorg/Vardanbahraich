@@ -9,14 +9,13 @@ import PatientsPage from './pages/PatientsPage';
 import PatientProfilePage from './pages/PatientProfilePage';
 import DoctorsPage from './pages/DoctorsPage';
 import AppointmentsPage from './pages/AppointmentsPage';
-import BedsPage from './pages/BedsPage';
+import FollowupsPage from './pages/FollowupsPage';
+import BedManagementPage from './pages/BedManagementPage';
 import EmergencyPage from './pages/EmergencyPage';
-import LabPage from './pages/LabPage';
-import RadiologyPage from './pages/RadiologyPage';
 import BillingPage from './pages/BillingPage';
+import LabRadiologyPage from './pages/LabRadiologyPage';
 import ExpensesPage from './pages/ExpensesPage';
 import StaffPage from './pages/StaffPage';
-import FollowupsPage from './pages/FollowupsPage';
 import ImportCenterPage from './pages/ImportCenterPage';
 import CampaignsPage from './pages/CampaignsPage';
 import GoogleSheetsPage from './pages/GoogleSheetsPage';
@@ -42,14 +41,13 @@ function DashboardLayout() {
             <Route path="/patients/:id" element={<PatientProfilePage />} />
             <Route path="/doctors" element={<DoctorsPage />} />
             <Route path="/appointments" element={<AppointmentsPage />} />
-            <Route path="/beds" element={<BedsPage />} />
+            <Route path="/followups" element={<FollowupsPage />} />
+            <Route path="/beds" element={<BedManagementPage />} />
             <Route path="/emergency" element={<EmergencyPage />} />
-            <Route path="/lab" element={<LabPage />} />
-            <Route path="/radiology" element={<RadiologyPage />} />
             <Route path="/billing" element={<BillingPage />} />
+            <Route path="/lab-radiology" element={<LabRadiologyPage />} />
             <Route path="/expenses" element={<ExpensesPage />} />
             <Route path="/staff" element={<StaffPage />} />
-            <Route path="/followups" element={<FollowupsPage />} />
             <Route path="/imports" element={<ImportCenterPage />} />
             <Route path="/campaigns" element={<CampaignsPage />} />
             <Route path="/google-sheets" element={<GoogleSheetsPage />} />

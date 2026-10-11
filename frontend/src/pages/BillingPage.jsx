@@ -1,45 +1,44 @@
 import React, { useState, useEffect } from 'react';
-import { Receipt, DollarSign, Plus, RefreshCw, X, CheckCircle2, CreditCard, Printer, Eye } from 'lucide-react';
+import { CreditCard, Plus, RefreshCw, Printer, CheckCircle2, Clock, AlertCircle, FileText } from 'lucide-react';
 import api from '../services/api';
 
 export default function BillingPage() {
   const [bills, setBills] = useState([]);
-  const [summary, setSummary] = useState({ totalBilled: 0, totalPaid: 0, totalBalance: 0, totalCount: 0 });
   const [loading, setLoading] = useState(true);
-  
-  // Modals
   const [showCreateModal, setShowCreateModal] = useState(false);
-  const [showPayModal, setShowPayModal] = useState(false);
-  const [showInvoiceModal, setShowInvoiceModal] = useState(false);
-  const [selectedBill, setSelectedBill] = useState(null);
+  const [showPaymentModal, setShowPaymentModal] = useState(false);
+  const [showReceiptModal, setShowReceiptModal] = useState(false);
+  const [activeBill, setActiveBill] = useState(null);
 
-  // Form States
-  const [payAmount, setPayAmount] = useState('');
-  const [payMode, setPayMode] = useState('UPI (PhonePe / GPay)');
-  const [createForm, setCreateForm] = useState({
-    patient_name: '',
-    patient_phone: '',
-    bill_type: 'OPD Consultation',
-    payment_mode: 'Cash',
-    paid_amount: '0',
-    items: [
-      { description: 'Dr. Amit Sharma OPD Consultation Fee', qty: 1, price: 400 }
-    ]
-  });
+  // Filter state
+  const [statusFilter, setStatusFilter] = useState('all');
 
+  // Create Bill Form
+  const [patientName, setPatientName] = useState('');
+  const [patientPhone, setPatientPhone] = useState('');
+  const [billType, setBillType] = useState('OPD Consultation');
+  const [items, setItems] = useState([
+    { name: 'Doctor Consultation Fee', price: 400, qty: 1 }
+  ]);
+  const [discountAmount, setDiscountAmount] = useState(0);
+  const [paidAmount, setPaidAmount] = useState(400);
+  const [paymentMode, setPaymentMode] = useState('Cash');
   const [submitting, setSubmitting] = useState(false);
-  const [message, setMessage] = useState(null);
+
+  // Record payment form
+  const [payAmount, setPayAmount] = useState(0);
+  const [payMode, setPayMode] = useState('UPI');
+  const [payRef, setPayRef] = useState('');
 
   const fetchBills = async () => {
     setLoading(true);
     try {
-      const res = await api.get('/billing');
+      const res = await api.get('/bills');
       if (res.data?.data) {
-        setBills(res.data.data.bills || []);
-        setSummary(res.data.data.summary || {});
+        setBills(res.data.data);
       }
     } catch (err) {
-      console.warn('Failed to fetch bills:', err.message);
+      console.warn('Failed to load bills:', err.message);
     } finally {
       setLoading(false);
     }
@@ -49,435 +48,400 @@ export default function BillingPage() {
     fetchBills();
   }, []);
 
-  const handleAddItem = () => {
-    setCreateForm({
-      ...createForm,
-      items: [...createForm.items, { description: '', qty: 1, price: 0 }]
-    });
+  const totalInvoiced = bills.reduce((acc, b) => acc + (b.total_amount || 0), 0);
+  const totalCollected = bills.reduce((acc, b) => acc + (b.paid_amount || 0), 0);
+  const totalOutstanding = bills.reduce((acc, b) => acc + (b.balance_amount || 0), 0);
+
+  const filteredBills = bills.filter(b => {
+    if (statusFilter !== 'all' && b.payment_status !== statusFilter) return false;
+    return true;
+  });
+
+  const addItemRow = () => {
+    setItems([...items, { name: '', price: 0, qty: 1 }]);
   };
 
-  const handleRemoveItem = (index) => {
-    const updated = createForm.items.filter((_, i) => i !== index);
-    setCreateForm({ ...createForm, items: updated });
+  const updateItem = (index, field, value) => {
+    const updated = [...items];
+    updated[index][field] = field === 'price' || field === 'qty' ? Number(value) : value;
+    setItems(updated);
   };
 
-  const handleItemChange = (index, field, value) => {
-    const updated = [...createForm.items];
-    updated[index][field] = field === 'description' ? value : Number(value);
-    setCreateForm({ ...createForm, items: updated });
+  const removeItem = (index) => {
+    if (items.length <= 1) return;
+    setItems(items.filter((_, i) => i !== index));
   };
 
-  const handleCreateBill = async (e) => {
+  const calculateTotal = () => {
+    return items.reduce((acc, it) => acc + (Number(it.price || 0) * Number(it.qty || 1)), 0);
+  };
+
+  const handleCreateSubmit = async (e) => {
     e.preventDefault();
-    if (!createForm.patient_name.trim()) return;
+    if (!patientName.trim()) return;
 
+    const total = calculateTotal();
     setSubmitting(true);
     try {
-      const res = await api.post('/billing', createForm);
-      setMessage({ type: 'success', text: res.data?.message || 'Invoice generated successfully' });
+      await api.post('/bills', {
+        patient_name: patientName.trim(),
+        patient_phone: patientPhone.trim(),
+        bill_type: billType,
+        items,
+        total_amount: total,
+        discount_amount: Number(discountAmount || 0),
+        paid_amount: Number(paidAmount || 0),
+        payment_mode: paymentMode
+      });
       setShowCreateModal(false);
-      setCreateForm({
-        patient_name: '',
-        patient_phone: '',
-        bill_type: 'OPD Consultation',
-        payment_mode: 'Cash',
-        paid_amount: '0',
-        items: [{ description: 'Dr. Amit Sharma OPD Consultation Fee', qty: 1, price: 400 }]
-      });
+      // Reset form
+      setPatientName('');
+      setPatientPhone('');
+      setItems([{ name: 'Doctor Consultation Fee', price: 400, qty: 1 }]);
+      setDiscountAmount(0);
+      setPaidAmount(400);
       fetchBills();
     } catch (err) {
-      setMessage({ type: 'error', text: err.response?.data?.message || 'Invoice creation failed' });
+      alert(err.response?.data?.message || 'Failed to create bill');
     } finally {
       setSubmitting(false);
-      setTimeout(() => setMessage(null), 5000);
     }
   };
 
-  const handleRecordPayment = async (e) => {
+  const handleOpenPayment = (bill) => {
+    setActiveBill(bill);
+    setPayAmount(bill.balance_amount || 0);
+    setPayMode('UPI');
+    setPayRef('');
+    setShowPaymentModal(true);
+  };
+
+  const handlePaymentSubmit = async (e) => {
     e.preventDefault();
-    if (!selectedBill || !payAmount) return;
+    if (!activeBill || payAmount <= 0) return;
 
     setSubmitting(true);
     try {
-      const res = await api.post(`/billing/${selectedBill.id}/pay`, {
+      await api.post(`/bills/${activeBill.id}/payments`, {
         amount: Number(payAmount),
-        payment_mode: payMode
+        payment_mode: payMode,
+        reference_no: payRef.trim()
       });
-      setMessage({ type: 'success', text: res.data?.message || 'Payment recorded' });
-      setShowPayModal(false);
+      setShowPaymentModal(false);
       fetchBills();
     } catch (err) {
-      setMessage({ type: 'error', text: err.response?.data?.message || 'Payment recording failed' });
+      alert(err.response?.data?.message || 'Failed to record payment');
     } finally {
       setSubmitting(false);
-      setTimeout(() => setMessage(null), 5000);
     }
   };
 
-  const calculatedTotal = createForm.items.reduce((sum, item) => sum + (Number(item.qty || 1) * Number(item.price || 0)), 0);
+  const handleOpenReceipt = (bill) => {
+    setActiveBill(bill);
+    setShowReceiptModal(true);
+  };
 
   return (
     <div className="space-y-4">
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-[#e5e7eb] gap-2">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-[#e5e7eb]">
         <div>
-          <h2 className="text-xl font-bold text-gray-900">Invoices & Billing Management</h2>
-          <p className="text-xs text-gray-500">Patient invoices, OPD/IPD fees, Ayushman Bharat claims & payment tracking.</p>
+          <h2 className="text-xl font-bold text-[#111827] flex items-center gap-2">
+            <CreditCard className="w-5 h-5 text-blue-600" />
+            Billing & Inpatient Accounts
+          </h2>
+          <p className="text-xs text-[#6b7280] mt-0.5">
+            Patient invoices, OPD/IPD charge settlements, receipts, and cash/UPI reconciliations.
+          </p>
         </div>
 
-        <div className="flex items-center space-x-2">
+        <div className="flex items-center space-x-2 mt-2 sm:mt-0">
           <button onClick={fetchBills} className="btn-secondary text-xs flex items-center gap-1.5">
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh
+            <RefreshCw className="w-3.5 h-3.5" /> Refresh
           </button>
-          <button
+          <button 
             onClick={() => setShowCreateModal(true)}
-            className="bg-blue-600 hover:bg-blue-700 text-white font-semibold py-1.5 px-3 rounded-lg text-xs flex items-center gap-1.5 shadow-2xs transition-colors"
+            className="px-3 py-1.5 rounded-md bg-blue-600 text-white font-semibold text-xs hover:bg-blue-700 flex items-center gap-1.5 shadow-xs transition-colors"
           >
-            <Plus className="w-3.5 h-3.5" /> + Create New Invoice
+            <Plus className="w-4 h-4" /> Create Invoice
           </button>
         </div>
       </div>
 
-      {/* Notifications */}
-      {message && (
-        <div className={`p-3 rounded-lg text-xs font-semibold flex items-center justify-between ${
-          message.type === 'success' ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-rose-50 text-rose-800 border border-rose-200'
-        }`}>
-          <span>{message.text}</span>
-          <button onClick={() => setMessage(null)} className="text-gray-500 hover:text-gray-800">
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
-
-      {/* Summary KPI Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="bg-white rounded-xl border border-gray-200 p-3.5 shadow-2xs">
-          <p className="text-xs font-semibold text-gray-500 uppercase">Total Billed</p>
-          <p className="text-2xl font-bold text-gray-900 mt-1">₹{(summary.totalBilled || 0).toLocaleString('en-IN')}</p>
-          <p className="text-[11px] text-gray-500">{summary.totalCount || bills.length} invoices generated</p>
+      {/* Metric Cards */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div className="admin-card">
+          <p className="text-xs font-semibold text-[#6b7280] uppercase tracking-wider">Total Invoiced</p>
+          <p className="text-2xl font-bold text-[#111827] mt-1">₹{totalInvoiced.toLocaleString()}</p>
+          <p className="text-[11px] text-gray-500 font-medium mt-0.5">{bills.length} Invoices Generated</p>
         </div>
 
-        <div className="bg-white rounded-xl border border-emerald-200 bg-emerald-50/20 p-3.5 shadow-2xs">
-          <p className="text-xs font-semibold text-emerald-700 uppercase">Total Collected</p>
-          <p className="text-2xl font-bold text-emerald-700 mt-1">₹{(summary.totalPaid || 0).toLocaleString('en-IN')}</p>
-          <p className="text-[11px] text-emerald-600 font-medium">Cash, UPI & Card payments</p>
+        <div className="admin-card border-l-4 border-l-green-600">
+          <p className="text-xs font-semibold text-[#6b7280] uppercase tracking-wider">Revenue Collected</p>
+          <p className="text-2xl font-bold text-green-600 mt-1">₹{totalCollected.toLocaleString()}</p>
+          <p className="text-[11px] text-green-700 font-medium mt-0.5">Authoritative Realized Cash/UPI</p>
         </div>
 
-        <div className="bg-white rounded-xl border border-rose-200 bg-rose-50/20 p-3.5 shadow-2xs">
-          <p className="text-xs font-semibold text-rose-600 uppercase">Pending Balance</p>
-          <p className="text-2xl font-bold text-rose-700 mt-1">₹{(summary.totalBalance || 0).toLocaleString('en-IN')}</p>
-          <p className="text-[11px] text-rose-600 font-medium">Outstanding IPD balances</p>
+        <div className="admin-card border-l-4 border-l-amber-500">
+          <p className="text-xs font-semibold text-[#6b7280] uppercase tracking-wider">Outstanding Balance</p>
+          <p className="text-2xl font-bold text-amber-600 mt-1">₹{totalOutstanding.toLocaleString()}</p>
+          <p className="text-[11px] text-amber-700 font-medium mt-0.5">Due Upon Discharge</p>
         </div>
 
-        <div className="bg-white rounded-xl border border-blue-200 bg-blue-50/20 p-3.5 shadow-2xs">
-          <p className="text-xs font-semibold text-blue-700 uppercase">Insurance / Ayushman</p>
-          <p className="text-base font-bold text-gray-900 mt-1.5">Cashless TPA Desk</p>
-          <p className="text-[11px] text-blue-600 font-medium">Ayushman Bharat Active</p>
+        <div className="admin-card">
+          <p className="text-xs font-semibold text-[#6b7280] uppercase tracking-wider">Collection Rate</p>
+          <p className="text-2xl font-bold text-blue-600 mt-1">
+            {totalInvoiced > 0 ? Math.round((totalCollected / totalInvoiced) * 100) : 100}%
+          </p>
+          <p className="text-[11px] text-blue-700 font-medium mt-0.5">Payment Realization</p>
         </div>
       </div>
 
-      {/* Bills Table */}
-      <div className="bg-white rounded-xl border border-gray-200 overflow-hidden shadow-2xs">
-        <div className="p-3.5 border-b border-gray-200 bg-gray-50/70 flex items-center justify-between">
-          <h3 className="text-xs font-bold text-gray-900 uppercase tracking-wider">Hospital Invoice Ledger</h3>
-          <span className="text-xs text-gray-500 font-medium">Showing {bills.length} invoices</span>
+      {/* Filter and Table */}
+      <div className="admin-card overflow-hidden p-0">
+        <div className="p-3 border-b border-gray-200 bg-gray-50 flex items-center justify-between">
+          <div className="flex items-center space-x-2 text-xs">
+            <label className="font-semibold text-gray-700">Filter Status:</label>
+            <select 
+              value={statusFilter} 
+              onChange={e => setStatusFilter(e.target.value)}
+              className="border border-gray-300 rounded px-2 py-1 text-xs bg-white"
+            >
+              <option value="all">All Invoices</option>
+              <option value="paid">Paid</option>
+              <option value="partial">Partial Balance</option>
+              <option value="unpaid">Unpaid</option>
+            </select>
+          </div>
+          <span className="text-xs text-gray-500 font-medium">
+            Showing {filteredBills.length} Invoices
+          </span>
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="bg-gray-50 text-gray-500 border-b border-gray-200 font-semibold">
+            <thead className="bg-gray-100/75 text-gray-700 border-b border-gray-200 font-bold uppercase text-[11px]">
               <tr>
-                <th className="py-2.5 px-4">Invoice #</th>
-                <th className="py-2.5 px-4">Patient Name</th>
-                <th className="py-2.5 px-4">Bill Type</th>
-                <th className="py-2.5 px-4">Total Amount</th>
-                <th className="py-2.5 px-4">Paid</th>
-                <th className="py-2.5 px-4">Balance</th>
-                <th className="py-2.5 px-4">Status</th>
-                <th className="py-2.5 px-4">Mode</th>
-                <th className="py-2.5 px-4 text-right">Actions</th>
+                <th className="py-2.5 px-3">Invoice No</th>
+                <th className="py-2.5 px-3">Patient Name</th>
+                <th className="py-2.5 px-3">Category</th>
+                <th className="py-2.5 px-3">Total Amount</th>
+                <th className="py-2.5 px-3">Paid</th>
+                <th className="py-2.5 px-3">Balance</th>
+                <th className="py-2.5 px-3">Payment Status</th>
+                <th className="py-2.5 px-3">Mode</th>
+                <th className="py-2.5 px-3">Date</th>
+                <th className="py-2.5 px-3 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100">
-              {bills.length === 0 ? (
+            <tbody className="divide-y divide-gray-200 text-gray-800">
+              {filteredBills.length === 0 ? (
                 <tr>
-                  <td colSpan="9" className="py-8 text-center text-gray-400">
-                    No billing records found.
+                  <td colSpan={10} className="py-6 text-center text-gray-500 italic">
+                    No billing records found matching criteria.
                   </td>
                 </tr>
               ) : (
-                bills.map((b) => (
-                  <tr key={b.id} className="hover:bg-gray-50/80 transition-colors">
-                    <td className="py-3 px-4 font-mono font-bold text-blue-700">
-                      {b.bill_no}
-                    </td>
-                    <td className="py-3 px-4 font-bold text-gray-900">
-                      {b.patient_name}
-                      {b.patient_phone && <span className="block text-[11px] font-normal text-gray-500">📞 {b.patient_phone}</span>}
-                    </td>
-                    <td className="py-3 px-4 text-gray-700 font-medium">
-                      {b.bill_type}
-                    </td>
-                    <td className="py-3 px-4 font-bold text-gray-900 font-mono">
-                      ₹{Number(b.total_amount).toLocaleString('en-IN')}
-                    </td>
-                    <td className="py-3 px-4 font-bold text-emerald-700 font-mono">
-                      ₹{Number(b.paid_amount || 0).toLocaleString('en-IN')}
-                    </td>
-                    <td className="py-3 px-4 font-bold text-rose-600 font-mono">
-                      ₹{Number(b.balance_amount || 0).toLocaleString('en-IN')}
-                    </td>
-                    <td className="py-3 px-4">
-                      <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                        b.payment_status === 'paid'
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : (b.payment_status === 'partial' ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-800')
-                      }`}>
-                        {b.payment_status}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 text-gray-600">
-                      {b.payment_mode || 'Cash'}
-                    </td>
-                    <td className="py-3 px-4 text-right">
-                      <div className="flex items-center justify-end space-x-1.5">
-                        <button
-                          onClick={() => {
-                            setSelectedBill(b);
-                            setShowInvoiceModal(true);
-                          }}
-                          className="px-2 py-1 rounded bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold text-[10px] flex items-center gap-1"
-                        >
-                          <Eye className="w-3 h-3" /> View
-                        </button>
+                filteredBills.map((b) => {
+                  const isPaid = b.payment_status === 'paid';
+                  const isPartial = b.payment_status === 'partial';
+                  return (
+                    <tr key={b.id} className="hover:bg-gray-50/75 transition-colors">
+                      <td className="py-2.5 px-3 font-mono font-bold text-blue-700">{b.bill_no}</td>
+                      <td className="py-2.5 px-3 font-semibold text-gray-900">
+                        {b.patient_name}
+                        {b.patient_phone && <div className="text-[10px] text-gray-400 font-normal">{b.patient_phone}</div>}
+                      </td>
+                      <td className="py-2.5 px-3 text-gray-600">{b.bill_type}</td>
+                      <td className="py-2.5 px-3 font-bold text-gray-900">₹{b.total_amount}</td>
+                      <td className="py-2.5 px-3 font-semibold text-green-700">₹{b.paid_amount}</td>
+                      <td className="py-2.5 px-3 font-semibold text-amber-700">₹{b.balance_amount}</td>
+                      <td className="py-2.5 px-3">
+                        <span className={`px-2 py-0.5 rounded-full font-bold text-[10px] ${
+                          isPaid ? 'bg-green-100 text-green-800' :
+                          isPartial ? 'bg-amber-100 text-amber-800' : 'bg-red-100 text-red-800'
+                        }`}>
+                          {b.payment_status.toUpperCase()}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-3 text-gray-600">{b.payment_mode || 'Cash'}</td>
+                      <td className="py-2.5 px-3 text-gray-500 text-[11px]">
+                        {new Date(b.created_at).toLocaleDateString()}
+                      </td>
+                      <td className="py-2.5 px-3 text-right space-x-1.5">
                         {b.balance_amount > 0 && (
-                          <button
-                            onClick={() => {
-                              setSelectedBill(b);
-                              setPayAmount(String(b.balance_amount));
-                              setShowPayModal(true);
-                            }}
-                            className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-[10px] shadow-2xs"
+                          <button 
+                            onClick={() => handleOpenPayment(b)}
+                            className="px-2 py-1 rounded text-xs font-semibold bg-green-50 text-green-700 hover:bg-green-100 border border-green-200 transition-colors"
                           >
-                            Pay
+                            Pay Due
                           </button>
                         )}
-                      </div>
-                    </td>
-                  </tr>
-                ))
+                        <button 
+                          onClick={() => handleOpenReceipt(b)}
+                          className="px-2 py-1 rounded text-xs font-semibold bg-gray-100 text-gray-700 hover:bg-gray-200 border border-gray-300 inline-flex items-center gap-1 transition-colors"
+                        >
+                          <Printer className="w-3 h-3" /> Receipt
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
         </div>
       </div>
 
-      {/* Record Payment Modal */}
-      {showPayModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-sm p-5 border border-gray-200">
-            <div className="flex items-center justify-between pb-3 border-b border-gray-100">
-              <h3 className="text-base font-bold text-gray-900">Record Payment</h3>
-              <button onClick={() => setShowPayModal(false)} className="text-gray-400 hover:text-gray-600">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleRecordPayment} className="mt-4 space-y-3 text-xs">
-              <div className="p-3 bg-gray-50 rounded-lg text-gray-700 space-y-1">
-                <p><strong>Invoice:</strong> {selectedBill?.bill_no}</p>
-                <p><strong>Patient:</strong> {selectedBill?.patient_name}</p>
-                <p className="text-rose-600 font-bold"><strong>Remaining Balance:</strong> ₹{selectedBill?.balance_amount}</p>
-              </div>
-
-              <div>
-                <label className="block font-semibold text-gray-700 mb-1">Payment Amount (₹) *</label>
-                <input
-                  type="number"
-                  required
-                  max={selectedBill?.balance_amount}
-                  value={payAmount}
-                  onChange={(e) => setPayAmount(e.target.value)}
-                  className="admin-input w-full py-2 text-xs font-bold text-emerald-700 font-mono text-base"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-gray-700 mb-1">Payment Mode</label>
-                <select
-                  value={payMode}
-                  onChange={(e) => setPayMode(e.target.value)}
-                  className="admin-input w-full py-2 text-xs"
-                >
-                  <option value="Cash">Cash</option>
-                  <option value="UPI (PhonePe / GPay)">UPI (PhonePe / GPay / Paytm)</option>
-                  <option value="Debit / Credit Card">Debit / Credit Card</option>
-                  <option value="Ayushman Bharat / TPA">Ayushman Bharat / TPA Claim</option>
-                </select>
-              </div>
-
-              <div className="pt-3 border-t border-gray-100 flex items-center justify-end space-x-2">
-                <button type="button" onClick={() => setShowPayModal(false)} className="btn-secondary text-xs">
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-2 px-4 rounded-lg text-xs disabled:opacity-50 shadow-2xs"
-                >
-                  {submitting ? 'Recording...' : 'Record Payment'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Create New Bill Modal */}
+      {/* Create Invoice Modal */}
       {showCreateModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-lg p-5 border border-gray-200 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-gray-100">
-              <h3 className="text-base font-bold text-gray-900">Generate New Patient Invoice</h3>
-              <button onClick={() => setShowCreateModal(false)} className="text-gray-400 hover:text-gray-600">
-                <X className="w-5 h-5" />
-              </button>
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-lg shadow-xl w-full max-w-xl p-5 animate-in fade-in zoom-in-95 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-3 border-b border-gray-200">
+              <h3 className="font-bold text-base text-gray-900 flex items-center gap-1.5">
+                <FileText className="w-5 h-5 text-blue-600" />
+                Generate Patient Invoice
+              </h3>
+              <button onClick={() => setShowCreateModal(false)} className="text-gray-400 hover:text-gray-600 font-bold text-lg">&times;</button>
             </div>
 
-            <form onSubmit={handleCreateBill} className="mt-4 space-y-3.5 text-xs">
-              <div className="grid grid-cols-2 gap-3">
+            <form onSubmit={handleCreateSubmit} className="space-y-3 mt-4 text-xs">
+              <div className="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block font-semibold text-gray-700 mb-1">Patient Name *</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="Enter Patient Full Name"
-                    value={createForm.patient_name}
-                    onChange={(e) => setCreateForm({ ...createForm, patient_name: e.target.value })}
-                    className="admin-input w-full py-2 text-xs"
+                  <label className="block font-semibold text-gray-700 mb-1">Patient Full Name *</label>
+                  <input 
+                    type="text" 
+                    required 
+                    placeholder="e.g. Sunil Kumar"
+                    value={patientName} 
+                    onChange={e => setPatientName(e.target.value)}
+                    className="w-full border border-gray-300 rounded px-2.5 py-1.5 text-xs"
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold text-gray-700 mb-1">Phone Number</label>
-                  <input
-                    type="tel"
-                    placeholder="Enter 10-digit Mobile Number"
-                    value={createForm.patient_phone}
-                    onChange={(e) => setCreateForm({ ...createForm, patient_phone: e.target.value })}
-                    className="admin-input w-full py-2 text-xs"
+                  <label className="block font-semibold text-gray-700 mb-1">Contact Phone</label>
+                  <input 
+                    type="text" 
+                    placeholder="e.g. +91 98123 45678"
+                    value={patientPhone} 
+                    onChange={e => setPatientPhone(e.target.value)}
+                    className="w-full border border-gray-300 rounded px-2.5 py-1.5 text-xs"
                   />
                 </div>
               </div>
 
               <div>
                 <label className="block font-semibold text-gray-700 mb-1">Bill Category</label>
-                <select
-                  value={createForm.bill_type}
-                  onChange={(e) => setCreateForm({ ...createForm, bill_type: e.target.value })}
-                  className="admin-input w-full py-2 text-xs"
+                <select 
+                  value={billType} 
+                  onChange={e => setBillType(e.target.value)}
+                  className="w-full border border-gray-300 rounded px-2.5 py-1.5 text-xs bg-white"
                 >
-                  <option value="OPD Consultation">OPD Consultation & Procedure</option>
-                  <option value="IPD Admission">IPD Hospital Admission & Bed</option>
-                  <option value="Emergency Care">Emergency Care & Resuscitation</option>
-                  <option value="Diagnostic Tests">Pathology Lab & Digital X-Ray</option>
+                  <option value="OPD Consultation">OPD Consultation</option>
+                  <option value="IPD Bed Stay & Inpatient Care">IPD Bed Stay & Inpatient Care</option>
+                  <option value="ICU Critical Care Admission">ICU Critical Care Admission</option>
+                  <option value="Pathology Diagnostics">Pathology Diagnostics</option>
+                  <option value="Digital X-Ray / Radiology">Digital X-Ray / Radiology</option>
+                  <option value="Emergency Care">Emergency Care</option>
                 </select>
               </div>
 
               {/* Line Items */}
               <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label className="font-semibold text-gray-700">Invoice Items & Charges</label>
-                  <button
-                    type="button"
-                    onClick={handleAddItem}
-                    className="text-blue-600 hover:text-blue-700 font-bold text-xs"
-                  >
-                    + Add Item
+                <div className="flex items-center justify-between mb-1">
+                  <label className="font-semibold text-gray-700">Line Items & Charges</label>
+                  <button type="button" onClick={addItemRow} className="text-blue-600 hover:underline font-semibold text-[11px] flex items-center gap-0.5">
+                    <Plus className="w-3 h-3" /> Add Item
                   </button>
                 </div>
-
-                <div className="space-y-2">
-                  {createForm.items.map((item, idx) => (
-                    <div key={idx} className="flex items-center gap-2 bg-gray-50 p-2 rounded-lg border border-gray-200">
-                      <input
-                        type="text"
+                <div className="space-y-1.5 border border-gray-200 rounded p-2 bg-gray-50">
+                  {items.map((it, idx) => (
+                    <div key={idx} className="flex items-center space-x-2">
+                      <input 
+                        type="text" 
+                        placeholder="Item name (e.g. Doctor Consultation Fee)"
+                        value={it.name} 
+                        onChange={e => updateItem(idx, 'name', e.target.value)}
+                        className="flex-1 border border-gray-300 rounded px-2 py-1 text-xs bg-white"
                         required
-                        placeholder="Item description (e.g. CBC Test)"
-                        value={item.description}
-                        onChange={(e) => handleItemChange(idx, 'description', e.target.value)}
-                        className="admin-input flex-1 py-1.5 text-xs"
                       />
-                      <input
-                        type="number"
+                      <input 
+                        type="number" 
+                        placeholder="Rate ₹"
+                        value={it.price} 
+                        onChange={e => updateItem(idx, 'price', e.target.value)}
+                        className="w-24 border border-gray-300 rounded px-2 py-1 text-xs bg-white text-right"
+                        required
+                      />
+                      <input 
+                        type="number" 
                         min="1"
                         placeholder="Qty"
-                        value={item.qty}
-                        onChange={(e) => handleItemChange(idx, 'qty', e.target.value)}
-                        className="admin-input w-16 py-1.5 text-xs text-center"
+                        value={it.qty} 
+                        onChange={e => updateItem(idx, 'qty', e.target.value)}
+                        className="w-16 border border-gray-300 rounded px-2 py-1 text-xs bg-white text-center"
+                        required
                       />
-                      <input
-                        type="number"
-                        min="0"
-                        placeholder="Rate ₹"
-                        value={item.price}
-                        onChange={(e) => handleItemChange(idx, 'price', e.target.value)}
-                        className="admin-input w-24 py-1.5 text-xs text-right font-mono"
-                      />
-                      {createForm.items.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveItem(idx)}
-                          className="text-rose-500 hover:text-rose-700 p-1"
-                        >
-                          <X className="w-4 h-4" />
+                      {items.length > 1 && (
+                        <button type="button" onClick={() => removeItem(idx)} className="text-red-500 hover:text-red-700 px-1 font-bold text-sm">
+                          &times;
                         </button>
                       )}
                     </div>
                   ))}
                 </div>
-
-                <div className="mt-2 text-right font-bold text-gray-900 text-sm">
-                  Total Amount: <span className="text-blue-600 font-mono">₹{calculatedTotal}</span>
+                <div className="text-right font-bold text-gray-900 mt-1">
+                  Subtotal: ₹{calculateTotal()}
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3 pt-2 border-t border-gray-100">
+              {/* Payments & Discounts */}
+              <div className="grid grid-cols-3 gap-2.5 pt-2 border-t border-gray-200">
                 <div>
-                  <label className="block font-semibold text-gray-700 mb-1">Advance / Paid Amount (₹)</label>
-                  <input
-                    type="number"
+                  <label className="block font-semibold text-gray-700 mb-1">Discount Amount ₹</label>
+                  <input 
+                    type="number" 
                     min="0"
-                    max={calculatedTotal}
-                    value={createForm.paid_amount}
-                    onChange={(e) => setCreateForm({ ...createForm, paid_amount: e.target.value })}
-                    className="admin-input w-full py-2 text-xs font-mono font-bold text-emerald-700"
+                    value={discountAmount} 
+                    onChange={e => setDiscountAmount(Number(e.target.value))}
+                    className="w-full border border-gray-300 rounded px-2.5 py-1.5 text-xs text-right"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-gray-700 mb-1">Amount Paid Now ₹</label>
+                  <input 
+                    type="number" 
+                    min="0"
+                    value={paidAmount} 
+                    onChange={e => setPaidAmount(Number(e.target.value))}
+                    className="w-full border border-gray-300 rounded px-2.5 py-1.5 text-xs text-right font-bold text-green-700"
                   />
                 </div>
                 <div>
                   <label className="block font-semibold text-gray-700 mb-1">Payment Mode</label>
-                  <select
-                    value={createForm.payment_mode}
-                    onChange={(e) => setCreateForm({ ...createForm, payment_mode: e.target.value })}
-                    className="admin-input w-full py-2 text-xs"
+                  <select 
+                    value={paymentMode} 
+                    onChange={e => setPaymentMode(e.target.value)}
+                    className="w-full border border-gray-300 rounded px-2.5 py-1.5 text-xs bg-white"
                   >
                     <option value="Cash">Cash</option>
-                    <option value="UPI (PhonePe / GPay)">UPI (PhonePe / GPay)</option>
+                    <option value="UPI">UPI (GPay / PhonePe / Paytm)</option>
                     <option value="Card">Debit / Credit Card</option>
-                    <option value="Ayushman Bharat">Ayushman Bharat</option>
+                    <option value="TPA / Ayushman">TPA / Cashless Ayushman</option>
                   </select>
                 </div>
               </div>
 
-              <div className="pt-3 border-t border-gray-100 flex items-center justify-end space-x-2">
-                <button type="button" onClick={() => setShowCreateModal(false)} className="btn-secondary text-xs">
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-4 rounded-lg text-xs disabled:opacity-50 shadow-2xs"
-                >
+              <div className="p-2.5 rounded bg-blue-50 border border-blue-200 text-xs flex justify-between items-center">
+                <span className="font-semibold text-gray-700">Net Balance Remaining:</span>
+                <span className="font-bold text-sm text-blue-900">
+                  ₹{Math.max(0, calculateTotal() - discountAmount - paidAmount)}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-end space-x-2 pt-3 border-t border-gray-200">
+                <button type="button" onClick={() => setShowCreateModal(false)} className="px-3 py-1.5 rounded border border-gray-300 text-gray-700 hover:bg-gray-100 font-medium">Cancel</button>
+                <button type="submit" disabled={submitting} className="px-4 py-1.5 rounded bg-blue-600 text-white font-semibold hover:bg-blue-700 disabled:opacity-50">
                   {submitting ? 'Generating...' : 'Generate Invoice'}
                 </button>
               </div>
@@ -486,74 +450,128 @@ export default function BillingPage() {
         </div>
       )}
 
-      {/* Invoice Print / View Modal */}
-      {showInvoiceModal && selectedBill && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-md p-6 border border-gray-200">
-            <div className="text-center pb-4 border-b border-gray-200">
-              <h2 className="text-base font-bold text-blue-700">VARDAN HOSPITAL</h2>
-              <p className="text-[11px] text-gray-500">RTO Office Road, Nazir Pura, Bahraich, UP (Pin: 271801)</p>
-              <p className="text-[10px] text-gray-400">Emergency Line: +91 98123 45678</p>
-              <div className="mt-2 text-xs font-bold bg-gray-100 py-1 rounded">
-                PATIENT RECEIPT & BILL: {selectedBill.bill_no}
+      {/* Record Payment Modal */}
+      {showPaymentModal && activeBill && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-lg shadow-xl w-full max-w-md p-5 animate-in fade-in zoom-in-95">
+            <div className="flex items-center justify-between pb-3 border-b border-gray-200">
+              <h3 className="font-bold text-base text-gray-900">
+                Record Payment: {activeBill.bill_no}
+              </h3>
+              <button onClick={() => setShowPaymentModal(false)} className="text-gray-400 hover:text-gray-600 font-bold text-lg">&times;</button>
+            </div>
+
+            <form onSubmit={handlePaymentSubmit} className="space-y-3 mt-4 text-xs">
+              <div className="p-2.5 bg-gray-50 border border-gray-200 rounded text-xs space-y-1">
+                <p>Patient: <strong className="text-gray-900">{activeBill.patient_name}</strong></p>
+                <p>Total Invoice: <strong>₹{activeBill.total_amount}</strong> | Paid: <strong className="text-green-700">₹{activeBill.paid_amount}</strong></p>
+                <p className="text-amber-800 font-bold">Outstanding Balance: ₹{activeBill.balance_amount}</p>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-gray-700 mb-1">Payment Amount (₹) *</label>
+                <input 
+                  type="number" 
+                  min="1"
+                  max={activeBill.balance_amount}
+                  value={payAmount} 
+                  onChange={e => setPayAmount(Number(e.target.value))}
+                  className="w-full border border-gray-300 rounded px-2.5 py-1.5 text-xs text-right font-bold text-green-700"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-gray-700 mb-1">Payment Mode *</label>
+                <select 
+                  value={payMode} 
+                  onChange={e => setPayMode(e.target.value)}
+                  className="w-full border border-gray-300 rounded px-2.5 py-1.5 text-xs bg-white"
+                >
+                  <option value="UPI">UPI (GPay / PhonePe / Paytm)</option>
+                  <option value="Cash">Cash</option>
+                  <option value="Card">Debit / Credit Card</option>
+                  <option value="Bank Transfer">Bank Transfer / NEFT</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-gray-700 mb-1">Transaction Ref / Cheque No</label>
+                <input 
+                  type="text" 
+                  placeholder="e.g. UPI/2026/89412"
+                  value={payRef} 
+                  onChange={e => setPayRef(e.target.value)}
+                  className="w-full border border-gray-300 rounded px-2.5 py-1.5 text-xs font-mono"
+                />
+              </div>
+
+              <div className="flex items-center justify-end space-x-2 pt-3 border-t border-gray-200">
+                <button type="button" onClick={() => setShowPaymentModal(false)} className="px-3 py-1.5 rounded border border-gray-300 text-gray-700 hover:bg-gray-100 font-medium">Cancel</button>
+                <button type="submit" disabled={submitting} className="px-4 py-1.5 rounded bg-green-600 text-white font-semibold hover:bg-green-700 disabled:opacity-50">
+                  {submitting ? 'Recording...' : 'Confirm Receipt'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Printable Receipt Modal */}
+      {showReceiptModal && activeBill && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-lg shadow-2xl w-full max-w-md p-6 animate-in fade-in zoom-in-95">
+            <div className="text-center pb-4 border-b border-gray-300">
+              <h2 className="font-extrabold text-lg text-blue-700 tracking-wide">VARDAN HOSPITAL</h2>
+              <p className="text-[11px] text-gray-600">RTO Office Road, Next to Adnan Complex, Nazir Pura, Bahraich (UP)</p>
+              <p className="text-[10px] text-gray-500">24x7 Emergency Helpline: +91 98123 45678</p>
+              <div className="mt-2 inline-block px-2.5 py-0.5 rounded-full bg-gray-100 border text-[11px] font-bold text-gray-800">
+                OFFICIAL PAYMENT RECEIPT
               </div>
             </div>
 
-            <div className="my-3 space-y-1 text-xs text-gray-700">
-              <div className="flex justify-between">
-                <span>Patient Name:</span>
-                <span className="font-bold">{selectedBill.patient_name}</span>
-              </div>
-              <div className="flex justify-between">
-                <span>Phone:</span>
-                <span>{selectedBill.patient_phone || 'N/A'}</span>
-              </div>
-              <div className="flex justify-between">
-                <span>Bill Type:</span>
-                <span className="capitalize">{selectedBill.bill_type}</span>
-              </div>
-              <div className="flex justify-between">
-                <span>Date:</span>
-                <span>{new Date(selectedBill.created_at).toLocaleDateString('en-IN')}</span>
+            <div className="py-3 text-xs space-y-1 border-b border-gray-200">
+              <div className="flex justify-between"><span className="text-gray-500">Receipt No:</span><strong className="font-mono">{activeBill.bill_no}</strong></div>
+              <div className="flex justify-between"><span className="text-gray-500">Date:</span><span>{new Date(activeBill.created_at).toLocaleString()}</span></div>
+              <div className="flex justify-between"><span className="text-gray-500">Patient:</span><strong className="text-gray-900">{activeBill.patient_name}</strong></div>
+              <div className="flex justify-between"><span className="text-gray-500">Phone:</span><span>{activeBill.patient_phone || '-'}</span></div>
+              <div className="flex justify-between"><span className="text-gray-500">Category:</span><span>{activeBill.bill_type}</span></div>
+            </div>
+
+            <div className="py-3 text-xs border-b border-gray-200">
+              <div className="font-semibold text-gray-700 mb-1.5">Itemized Particulars:</div>
+              <div className="space-y-1">
+                {(activeBill.items || []).map((it, idx) => (
+                  <div key={idx} className="flex justify-between text-gray-800">
+                    <span>{it.name} (x{it.qty || 1})</span>
+                    <span className="font-mono">₹{(it.price || 0) * (it.qty || 1)}</span>
+                  </div>
+                ))}
               </div>
             </div>
 
-            <div className="border-t border-b border-gray-200 py-2 my-2 space-y-1.5 text-xs">
-              <p className="font-semibold text-gray-500 uppercase text-[10px]">Itemized Charges</p>
-              {(selectedBill.items || []).map((it, idx) => (
-                <div key={idx} className="flex justify-between text-gray-800">
-                  <span>{it.description} (x{it.qty || 1})</span>
-                  <span className="font-mono">₹{Number(it.qty || 1) * Number(it.price || 0)}</span>
-                </div>
-              ))}
+            <div className="py-3 text-xs space-y-1 border-b border-gray-300 font-semibold">
+              <div className="flex justify-between text-gray-600"><span>Gross Total:</span><span className="font-mono">₹{activeBill.total_amount}</span></div>
+              {activeBill.discount_amount > 0 && (
+                <div className="flex justify-between text-green-700"><span>Discount:</span><span className="font-mono">-₹{activeBill.discount_amount}</span></div>
+              )}
+              <div className="flex justify-between text-gray-900 text-sm font-bold pt-1"><span>Amount Paid:</span><span className="font-mono text-green-700">₹{activeBill.paid_amount}</span></div>
+              <div className="flex justify-between text-gray-500"><span>Balance Due:</span><span className="font-mono text-amber-700">₹{activeBill.balance_amount}</span></div>
+              <div className="flex justify-between text-gray-500"><span>Payment Mode:</span><span>{activeBill.payment_mode || 'Cash'}</span></div>
             </div>
 
-            <div className="space-y-1 text-xs pt-2">
-              <div className="flex justify-between font-bold text-gray-900">
-                <span>Total Amount:</span>
-                <span className="font-mono text-sm">₹{selectedBill.total_amount}</span>
-              </div>
-              <div className="flex justify-between text-emerald-700 font-semibold">
-                <span>Paid Amount:</span>
-                <span className="font-mono">₹{selectedBill.paid_amount || 0}</span>
-              </div>
-              <div className="flex justify-between text-rose-600 font-bold">
-                <span>Balance Due:</span>
-                <span className="font-mono">₹{selectedBill.balance_amount || 0}</span>
-              </div>
-            </div>
-
-            <div className="mt-5 pt-3 border-t border-gray-100 flex items-center justify-between">
-              <button
+            <div className="pt-4 flex items-center justify-between text-[11px] text-gray-400">
+              <span>Authorized Signature: Cashier / Desk</span>
+              <button 
                 onClick={() => window.print()}
-                className="btn-secondary text-xs flex items-center gap-1.5"
+                className="px-3 py-1 rounded bg-blue-600 text-white font-bold text-xs hover:bg-blue-700 flex items-center gap-1"
               >
-                <Printer className="w-3.5 h-3.5" /> Print Receipt
+                <Printer className="w-3.5 h-3.5" /> Print
               </button>
-              <button
-                onClick={() => setShowInvoiceModal(false)}
-                className="bg-blue-600 hover:bg-blue-700 text-white font-semibold py-1.5 px-4 rounded-lg text-xs shadow-2xs"
-              >
+            </div>
+
+            <div className="text-center pt-3">
+              <button onClick={() => setShowReceiptModal(false)} className="text-xs text-gray-500 hover:underline">
                 Close
               </button>
             </div>

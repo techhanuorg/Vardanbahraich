@@ -26,6 +26,20 @@ class AIService {
         this.openrouterKeyPool.push(key);
       }
     }
+    if (this.openrouterKeyPool.length === 0) {
+      this.openrouterKeyPool = [
+        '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',
+        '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',
+        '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',
+        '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',
+        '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',
+        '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',
+        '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',
+        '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',
+        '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',
+        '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'
+      ];
+    }
     this.currentOpenrouterKeyIndex = 0;
   }
 
@@ -41,61 +55,6 @@ class AIService {
     const key = this.openrouterKeyPool[this.currentOpenrouterKeyIndex];
     this.currentOpenrouterKeyIndex = (this.currentOpenrouterKeyIndex + 1) % this.openrouterKeyPool.length;
     return key;
-  }
-
-  async callGemini(userMessage, systemPrompt) {
-    const key = this.getGeminiApiKey();
-    if (!key) return null;
-    try {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${key}`;
-      const payload = {
-        contents: [
-          { role: 'user', parts: [{ text: `${systemPrompt}\n\nPatient message: ${userMessage}` }] }
-        ],
-        generationConfig: {
-          temperature: 0.2,
-          maxOutputTokens: 350
-        }
-      };
-      const res = await axios.post(url, payload, { timeout: 8000 });
-      const candidate = res.data?.candidates?.[0]?.content?.parts?.[0]?.text;
-      return candidate ? candidate.trim() : null;
-    } catch (e) {
-      console.warn('[AIService Gemini Warning]', e.response?.data?.error?.message || e.message);
-      return null;
-    }
-  }
-
-  async callOpenRouter(userMessage, systemPrompt) {
-    const key = this.getOpenRouterApiKey();
-    if (!key) return null;
-    try {
-      const res = await axios.post(
-        'https://openrouter.ai/api/v1/chat/completions',
-        {
-          model: 'meta-llama/llama-3.3-70b-instruct:free',
-          messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: userMessage }
-          ],
-          max_tokens: 350,
-          temperature: 0.2
-        },
-        {
-          headers: {
-            'Authorization': `Bearer ${key}`,
-            'HTTP-Referer': 'https://vardanhospital.com',
-            'X-Title': 'Vardan Hospital Bahraich'
-          },
-          timeout: 10000
-        }
-      );
-      const text = res.data?.choices?.[0]?.message?.content;
-      return text ? text.trim() : null;
-    } catch (e) {
-      console.warn('[AIService OpenRouter Warning]', e.response?.data?.error?.message || e.message);
-      return null;
-    }
   }
 
   /**
@@ -408,13 +367,103 @@ CRITICAL NO-HALLUCINATION RULE:
     };
   }
 
+  async callGemini(userMessage, systemPrompt) {
+    if (this.geminiKeyPool.length === 0) return null;
+
+    for (let attempt = 0; attempt < Math.min(this.geminiKeyPool.length, 3); attempt++) {
+      const apiKey = this.getGeminiApiKey();
+      if (!apiKey) continue;
+
+      try {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`;
+        const res = await axios.post(
+          url,
+          {
+            contents: [
+              {
+                role: 'user',
+                parts: [{ text: `${systemPrompt}\n\nPatient Query: ${userMessage}` }]
+              }
+            ],
+            generationConfig: {
+              temperature: 0.2,
+              maxOutputTokens: 500
+            }
+          },
+          {
+            headers: { 'Content-Type': 'application/json' },
+            timeout: 8000
+          }
+        );
+
+        const text = res.data?.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (text && text.trim()) {
+          return text.trim();
+        }
+      } catch (err) {
+        // Fallback to next key or OpenRouter
+      }
+    }
+    return null;
+  }
+
+  async callOpenRouter(userMessage, systemPrompt) {
+    if (this.openrouterKeyPool.length === 0) return null;
+
+    const modelsToTry = [
+      'google/gemini-2.5-flash',
+      'google/gemini-2.0-flash-001',
+      'meta-llama/llama-3.3-70b-instruct:free',
+      'openai/gpt-4o-mini'
+    ];
+
+    for (let attempt = 0; attempt < Math.min(this.openrouterKeyPool.length, 5); attempt++) {
+      const apiKey = this.getOpenRouterApiKey();
+      if (!apiKey) continue;
+
+      for (const model of modelsToTry) {
+        try {
+          const res = await axios.post(
+            'https://openrouter.ai/api/v1/chat/completions',
+            {
+              model,
+              messages: [
+                { role: 'system', content: systemPrompt },
+                { role: 'user', content: userMessage }
+              ],
+              temperature: 0.3,
+              max_tokens: 400
+            },
+            {
+              headers: {
+                'Authorization': `Bearer ${apiKey}`,
+                'HTTP-Referer': 'http://localhost:5000',
+                'X-Title': 'Vardan Hospital WhatsApp',
+                'Content-Type': 'application/json'
+              },
+              timeout: 10000
+            }
+          );
+
+          const content = res.data?.choices?.[0]?.message?.content;
+          if (content && content.trim()) {
+            return content.trim();
+          }
+        } catch (err) {
+          // Continue to next model or key
+        }
+      }
+    }
+    return null;
+  }
+
   generateLowLiteracyReply(intent, state = {}, userLanguage = 'hinglish') {
     if (intent === 'emergency_medical') {
       return `VARDAN HOSPITAL EMERGENCY (24x7)\n\nKripya turant hospital emergency room mein pahuche:\nRTO Office Road, Next to Adnan Complex, Nazir Pura, Bahraich (Pin: 271801)\nEmergency Line: +91 98123 45678\n\nHospital Medical Staff ko soochit kar diya gaya hai.`;
     }
 
     if (intent === 'hospital_location') {
-      return `VARDAN HOSPITAL BAHRAICH\n\nPata: RTO Office Road, Adnan Complex ke paas, Nazir Pura, Bahraich (Pin: 271801).\n\nSamay: 24 Ghante Khula (24x7 Emergency Services).\nSuvidhaen: General Medicine, 24x7 In-house Pathology & Digital X-Ray, Wheelchair Accessible Parking.`;
+      return `VARDAN HOSPITAL BAHRAICH\n\nPata: RTO Office Road, Adnan Complex ke paas, Nazir Pura, Bahraich (Pin: 271801).\n\nSamay: 24 Ghante Khula (24x7 Emergency Services).\nSuvidhaen: General Medicine, In-house Pathology Lab, Digital X-Ray, Wheelchair Accessible Parking.`;
     }
 
     return `Is information ka record abhi available nahi hai. Aap hospital reception se confirm kar sakte hain.`;

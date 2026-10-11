@@ -37,7 +37,6 @@ class HospitalInfoService {
       ],
       facilities: [
         '24x7 Emergency & Trauma Care',
-        '24x7 In-House Chemist / Pharmacy Shop',
         '24x7 Pathology Laboratory & Blood Tests (CBC, LFT, KFT, Blood Sugar, ECG)',
         '24x7 Digital X-Ray Facility',
         'Spacious Wheelchair & Ramp Access',
@@ -47,13 +46,11 @@ class HospitalInfoService {
       services: [
         'Doctor Consultations & Appointments',
         'Emergency Medical Care',
-        'In-House Chemist & Medicines',
         'Pathology & Diagnostic Testing',
         'Digital X-Ray & ECG',
         'Neurology Consultation Camps',
         'Patient Transport / Ambulance Service'
       ],
-      pharmacyInfo: '24x7 In-House Chemist & Medical Store inside hospital campus.',
       labInfo: '24x7 Pathology Lab for Routine Blood Tests, CBC, LFT, KFT, Lipid Profile, Urine & Digital X-Ray.',
       appointmentRules: 'Appointments can be booked online via WhatsApp or at reception desk. Emergency patients are prioritized.'
     };

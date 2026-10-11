@@ -12,22 +12,18 @@ api.interceptors.request.use((config) => {
   const token = localStorage.getItem('techhanu_token');
   const hospitalId = localStorage.getItem('techhanu_hospital_id') || 'hosp_techhanu_001';
   
-  if (token) {
+  if (token && token !== 'null' && token !== 'undefined') {
     config.headers.Authorization = `Bearer ${token}`;
   }
   config.headers['x-hospital-id'] = hospitalId;
   return config;
 });
 
-// Interceptor to handle session expiration gracefully
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response && (error.response.status === 401 || (error.response.status === 403 && error.response.data?.error?.code === 'INVALID_TOKEN'))) {
-      if (window.location.pathname !== '/login') {
-        localStorage.removeItem('techhanu_token');
-        localStorage.removeItem('techhanu_user');
-      }
+    if (error.response?.status === 401 || error.response?.status === 403) {
+      localStorage.removeItem('techhanu_token');
     }
     return Promise.reject(error);
   }

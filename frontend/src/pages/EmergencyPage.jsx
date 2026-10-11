@@ -1,26 +1,32 @@
 import React, { useState, useEffect } from 'react';
-import { AlertTriangle, Plus, RefreshCw, X, HeartPulse, Clock, Activity, CheckCircle2, ArrowRight } from 'lucide-react';
+import { AlertCircle, Plus, RefreshCw, Activity, HeartPulse, UserCheck, CheckCircle2 } from 'lucide-react';
 import api from '../services/api';
 
 export default function EmergencyPage() {
   const [cases, setCases] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [showAddModal, setShowAddModal] = useState(false);
-  const [formData, setFormData] = useState({
-    patient_name: '',
-    phone: '',
-    age: '',
-    gender: 'Male',
-    triage_priority: 'Severe',
-    symptoms: '',
-    attending_doctor: 'Dr. Raj Kumar',
-    vitals: '',
-    notes: ''
-  });
-  const [submitting, setSubmitting] = useState(false);
-  const [message, setMessage] = useState(null);
+  const [showRegisterModal, setShowRegisterModal] = useState(false);
+  const [selectedCase, setSelectedCase] = useState(null);
+  const [showStatusModal, setShowStatusModal] = useState(false);
 
-  const fetchEmergencyCases = async () => {
+  // Form states
+  const [patientName, setPatientName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [age, setAge] = useState('');
+  const [gender, setGender] = useState('Male');
+  const [triagePriority, setTriagePriority] = useState('Severe');
+  const [symptoms, setSymptoms] = useState('');
+  const [attendingDoctor, setAttendingDoctor] = useState('Dr. Raj Kumar');
+  const [vitals, setVitals] = useState('BP 120/80, HR 80, SpO2 98%');
+  const [notes, setNotes] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  // Status update states
+  const [newStatus, setNewStatus] = useState('');
+  const [newVitals, setNewVitals] = useState('');
+  const [newPriority, setNewPriority] = useState('');
+
+  const fetchCases = async () => {
     setLoading(true);
     try {
       const res = await api.get('/emergency');
@@ -28,221 +34,211 @@ export default function EmergencyPage() {
         setCases(res.data.data);
       }
     } catch (err) {
-      console.warn('Failed to fetch emergency cases:', err.message);
+      console.warn('Failed to load emergency cases:', err.message);
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchEmergencyCases();
+    fetchCases();
   }, []);
 
-  const handleCreateSubmit = async (e) => {
+  const activeCases = cases.filter(c => c.status !== 'Discharged');
+  const severeCount = cases.filter(c => c.triage_priority === 'Severe' || c.triage_priority === 'Critical').length;
+  const icuAdmittedCount = cases.filter(c => c.status === 'Admitted to ICU').length;
+  const stabilizedCount = cases.filter(c => c.status === 'Stabilized').length;
+
+  const handleRegisterSubmit = async (e) => {
     e.preventDefault();
-    if (!formData.patient_name.trim()) return;
+    if (!patientName.trim()) return;
 
     setSubmitting(true);
     try {
-      const res = await api.post('/emergency', formData);
-      setMessage({ type: 'success', text: res.data?.message || 'Emergency case registered successfully' });
-      setShowAddModal(false);
-      setFormData({
-        patient_name: '',
-        phone: '',
-        age: '',
-        gender: 'Male',
-        triage_priority: 'Severe',
-        symptoms: '',
-        attending_doctor: 'Dr. Raj Kumar',
-        vitals: '',
-        notes: ''
+      await api.post('/emergency', {
+        patient_name: patientName.trim(),
+        phone: phone.trim(),
+        age: age ? parseInt(age, 10) : null,
+        gender,
+        triage_priority: triagePriority,
+        symptoms: symptoms.trim(),
+        attending_doctor: attendingDoctor,
+        vitals: vitals.trim(),
+        notes: notes.trim()
       });
-      fetchEmergencyCases();
+      setShowRegisterModal(false);
+      // Reset form
+      setPatientName('');
+      setPhone('');
+      setAge('');
+      setSymptoms('');
+      setNotes('');
+      fetchCases();
     } catch (err) {
-      setMessage({ type: 'error', text: err.response?.data?.message || 'Registration failed' });
+      alert(err.response?.data?.message || 'Failed to register emergency case');
     } finally {
       setSubmitting(false);
-      setTimeout(() => setMessage(null), 5000);
     }
   };
 
-  const handleUpdateStatus = async (id, newStatus) => {
+  const handleOpenStatusModal = (c) => {
+    setSelectedCase(c);
+    setNewStatus(c.status);
+    setNewVitals(c.vitals || '');
+    setNewPriority(c.triage_priority || 'Severe');
+    setShowStatusModal(true);
+  };
+
+  const handleStatusSubmit = async (e) => {
+    e.preventDefault();
+    if (!selectedCase) return;
+
+    setSubmitting(true);
     try {
-      const res = await api.put(`/emergency/${id}/status`, { status: newStatus });
-      setMessage({ type: 'success', text: res.data?.message || 'Status updated' });
-      fetchEmergencyCases();
+      await api.put(`/emergency/${selectedCase.id}`, {
+        status: newStatus,
+        vitals: newVitals,
+        triage_priority: newPriority,
+        attending_doctor: selectedCase.attending_doctor,
+        notes: selectedCase.notes
+      });
+      setShowStatusModal(false);
+      fetchCases();
     } catch (err) {
-      setMessage({ type: 'error', text: err.response?.data?.message || 'Update failed' });
+      alert(err.response?.data?.message || 'Failed to update emergency case');
     } finally {
-      setTimeout(() => setMessage(null), 5000);
+      setSubmitting(false);
     }
   };
-
-  const activeCases = cases.filter(c => c.status !== 'Discharged');
-  const criticalCount = activeCases.filter(c => c.triage_priority === 'Critical').length;
-  const severeCount = activeCases.filter(c => c.triage_priority === 'Severe').length;
 
   return (
     <div className="space-y-4">
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-[#e5e7eb] gap-2">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-[#e5e7eb]">
         <div>
-          <div className="flex items-center gap-2">
-            <h2 className="text-xl font-bold text-gray-900">24x7 Emergency Room & Triage</h2>
-            <span className="animate-pulse bg-rose-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-full uppercase">
-              Live Trauma Desk
-            </span>
-          </div>
-          <p className="text-xs text-gray-500">Immediate trauma care, triage prioritization & emergency room admissions.</p>
+          <h2 className="text-xl font-bold text-[#111827] flex items-center gap-2">
+            <AlertCircle className="w-5 h-5 text-red-600" />
+            24x7 Emergency & Trauma Care
+          </h2>
+          <p className="text-xs text-[#6b7280] mt-0.5">
+            Emergency triage, critical patient stabilization, vitals tracking, and doctor handover.
+          </p>
         </div>
 
-        <div className="flex items-center space-x-2">
-          <button onClick={fetchEmergencyCases} className="btn-secondary text-xs flex items-center gap-1.5">
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh
+        <div className="flex items-center space-x-2 mt-2 sm:mt-0">
+          <button onClick={fetchCases} className="btn-secondary text-xs flex items-center gap-1.5">
+            <RefreshCw className="w-3.5 h-3.5" /> Refresh
           </button>
-          <button
-            onClick={() => setShowAddModal(true)}
-            className="bg-rose-600 hover:bg-rose-700 text-white font-semibold py-1.5 px-3 rounded-lg text-xs flex items-center gap-1.5 shadow-2xs transition-colors"
+          <button 
+            onClick={() => setShowRegisterModal(true)}
+            className="px-3 py-1.5 rounded-md bg-red-600 text-white font-semibold text-xs hover:bg-red-700 flex items-center gap-1.5 shadow-xs transition-colors"
           >
-            <Plus className="w-3.5 h-3.5" /> + New Emergency Intake
+            <Plus className="w-4 h-4" /> Register Emergency Case
           </button>
         </div>
       </div>
 
-      {/* Notifications */}
-      {message && (
-        <div className={`p-3 rounded-lg text-xs font-semibold flex items-center justify-between ${
-          message.type === 'success' ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-rose-50 text-rose-800 border border-rose-200'
-        }`}>
-          <span>{message.text}</span>
-          <button onClick={() => setMessage(null)} className="text-gray-500 hover:text-gray-800">
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
-
-      {/* Triage Level Summary Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="bg-white rounded-xl border border-gray-200 p-3.5 shadow-2xs">
-          <p className="text-xs font-semibold text-gray-500 uppercase">Active Emergency Cases</p>
-          <p className="text-2xl font-bold text-gray-900 mt-1">{activeCases.length}</p>
-          <p className="text-[11px] text-gray-500">In ER / Under Treatment</p>
+      {/* Metric Cards */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div className="admin-card border-l-4 border-l-red-600">
+          <p className="text-xs font-semibold text-[#6b7280] uppercase tracking-wider">Active ER Cases</p>
+          <p className="text-2xl font-bold text-red-600 mt-1">{activeCases.length}</p>
+          <p className="text-[11px] text-gray-500 font-medium mt-0.5">Under ER Supervision</p>
         </div>
 
-        <div className="bg-white rounded-xl border border-rose-200 bg-rose-50/20 p-3.5 shadow-2xs">
-          <p className="text-xs font-semibold text-rose-600 uppercase">Critical Priority (Red)</p>
-          <p className="text-2xl font-bold text-rose-700 mt-1">{criticalCount}</p>
-          <p className="text-[11px] text-rose-600 font-medium">Requires immediate resuscitation</p>
+        <div className="admin-card border-l-4 border-l-amber-500">
+          <p className="text-xs font-semibold text-[#6b7280] uppercase tracking-wider">High/Severe Triage</p>
+          <p className="text-2xl font-bold text-amber-600 mt-1">{severeCount}</p>
+          <p className="text-[11px] text-amber-700 font-medium mt-0.5">Immediate Intervention</p>
         </div>
 
-        <div className="bg-white rounded-xl border border-amber-200 bg-amber-50/20 p-3.5 shadow-2xs">
-          <p className="text-xs font-semibold text-amber-600 uppercase">Severe Priority (Yellow)</p>
-          <p className="text-2xl font-bold text-amber-700 mt-1">{severeCount}</p>
-          <p className="text-[11px] text-amber-600 font-medium">Urgent medical intervention</p>
+        <div className="admin-card border-l-4 border-l-blue-600">
+          <p className="text-xs font-semibold text-[#6b7280] uppercase tracking-wider">Shifted to ICU</p>
+          <p className="text-2xl font-bold text-blue-600 mt-1">{icuAdmittedCount}</p>
+          <p className="text-[11px] text-blue-700 font-medium mt-0.5">Critical Care Unit</p>
         </div>
 
-        <div className="bg-white rounded-xl border border-emerald-200 bg-emerald-50/20 p-3.5 shadow-2xs">
-          <p className="text-xs font-semibold text-emerald-600 uppercase">Attending Doctor</p>
-          <p className="text-base font-bold text-gray-900 mt-1.5 truncate">Dr. Raj Kumar</p>
-          <p className="text-[11px] text-emerald-700 font-medium">24x7 EMO On Duty</p>
+        <div className="admin-card border-l-4 border-l-green-600">
+          <p className="text-xs font-semibold text-[#6b7280] uppercase tracking-wider">Stabilized Patients</p>
+          <p className="text-2xl font-bold text-green-600 mt-1">{stabilizedCount}</p>
+          <p className="text-[11px] text-green-700 font-medium mt-0.5">Safe & Responding</p>
         </div>
       </div>
 
       {/* Emergency Cases Table */}
-      <div className="bg-white rounded-xl border border-gray-200 overflow-hidden shadow-2xs">
-        <div className="p-3.5 border-b border-gray-200 bg-gray-50/70 flex items-center justify-between">
-          <h3 className="text-xs font-bold text-gray-900 uppercase tracking-wider">Emergency Intake Tracker</h3>
-          <span className="text-xs text-gray-500 font-medium">Showing {cases.length} cases</span>
+      <div className="admin-card overflow-hidden p-0">
+        <div className="p-3 border-b border-gray-200 bg-gray-50 flex items-center justify-between">
+          <h3 className="font-bold text-xs text-gray-700 uppercase tracking-wider">
+            Live Emergency Patients Log
+          </h3>
+          <span className="text-xs text-gray-500">
+            Attending ER Physician: <strong className="text-gray-900">Dr. Raj Kumar (24x7 EMO)</strong>
+          </span>
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="bg-gray-50 text-gray-500 border-b border-gray-200 font-semibold">
+            <thead className="bg-gray-100/75 text-gray-700 border-b border-gray-200 font-bold uppercase text-[11px]">
               <tr>
-                <th className="py-2.5 px-4">Case Code</th>
-                <th className="py-2.5 px-4">Patient Details</th>
-                <th className="py-2.5 px-4">Triage Priority</th>
-                <th className="py-2.5 px-4">Symptoms & Vitals</th>
-                <th className="py-2.5 px-4">Attending Doctor</th>
-                <th className="py-2.5 px-4">Status</th>
-                <th className="py-2.5 px-4 text-right">Actions</th>
+                <th className="py-2.5 px-3">Case Code</th>
+                <th className="py-2.5 px-3">Patient Name</th>
+                <th className="py-2.5 px-3">Age/Gender</th>
+                <th className="py-2.5 px-3">Priority</th>
+                <th className="py-2.5 px-3">Symptoms / Chief Complaint</th>
+                <th className="py-2.5 px-3">Vitals</th>
+                <th className="py-2.5 px-3">Status</th>
+                <th className="py-2.5 px-3">Arrived At</th>
+                <th className="py-2.5 px-3 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100">
+            <tbody className="divide-y divide-gray-200 text-gray-800">
               {cases.length === 0 ? (
                 <tr>
-                  <td colSpan="7" className="py-8 text-center text-gray-400">
-                    No emergency cases recorded currently.
+                  <td colSpan={9} className="py-6 text-center text-gray-500 italic">
+                    No active emergency records in database.
                   </td>
                 </tr>
               ) : (
                 cases.map((c) => {
-                  const isCritical = c.triage_priority === 'Critical';
-                  const isSevere = c.triage_priority === 'Severe';
-
+                  const isSevere = c.triage_priority === 'Severe' || c.triage_priority === 'Critical';
                   return (
-                    <tr key={c.id} className="hover:bg-gray-50/80 transition-colors">
-                      <td className="py-3 px-4 font-mono font-bold text-blue-700">
-                        {c.case_code}
+                    <tr key={c.id} className="hover:bg-gray-50/75 transition-colors">
+                      <td className="py-2.5 px-3 font-mono font-bold text-red-700">{c.case_code}</td>
+                      <td className="py-2.5 px-3 font-semibold text-gray-900">
+                        {c.patient_name}
+                        {c.phone && <div className="text-[10px] text-gray-400 font-normal">{c.phone}</div>}
                       </td>
-                      <td className="py-3 px-4">
-                        <p className="font-bold text-gray-900">{c.patient_name}</p>
-                        <p className="text-[11px] text-gray-500">{c.age} yrs • {c.gender} {c.phone ? `• ${c.phone}` : ''}</p>
-                      </td>
-                      <td className="py-3 px-4">
-                        <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                          isCritical 
-                            ? 'bg-rose-100 text-rose-800 border border-rose-300' 
-                            : (isSevere ? 'bg-amber-100 text-amber-800 border border-amber-300' : 'bg-emerald-100 text-emerald-800 border border-emerald-300')
+                      <td className="py-2.5 px-3 text-gray-600">{c.age ? `${c.age} yrs` : '-'} ({c.gender})</td>
+                      <td className="py-2.5 px-3">
+                        <span className={`px-2 py-0.5 rounded-full font-bold text-[10px] ${
+                          isSevere ? 'bg-red-100 text-red-800 border border-red-200' : 'bg-amber-100 text-amber-800'
                         }`}>
                           {c.triage_priority}
                         </span>
                       </td>
-                      <td className="py-3 px-4 max-w-xs">
-                        <p className="text-gray-900 font-medium truncate">{c.symptoms}</p>
-                        <p className="text-[11px] text-gray-500 truncate">Vitals: {c.vitals || 'Not recorded'}</p>
+                      <td className="py-2.5 px-3 max-w-[200px] truncate" title={c.symptoms}>
+                        {c.symptoms || 'Emergency admission'}
                       </td>
-                      <td className="py-3 px-4 font-medium text-gray-800">
-                        {c.attending_doctor || 'Dr. Raj Kumar'}
-                      </td>
-                      <td className="py-3 px-4">
-                        <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
-                          c.status === 'Under Treatment'
-                            ? 'bg-blue-50 text-blue-700 border border-blue-200'
-                            : (c.status === 'Admitted IPD' ? 'bg-purple-50 text-purple-700 border border-purple-200' : 'bg-gray-100 text-gray-700')
+                      <td className="py-2.5 px-3 font-mono text-[11px] text-gray-700">{c.vitals || '-'}</td>
+                      <td className="py-2.5 px-3">
+                        <span className={`px-2 py-0.5 rounded-full font-bold text-[10px] ${
+                          c.status === 'Under Treatment' ? 'bg-amber-100 text-amber-800' :
+                          c.status === 'Admitted to ICU' ? 'bg-blue-100 text-blue-800' :
+                          c.status === 'Stabilized' ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-600'
                         }`}>
                           {c.status}
                         </span>
                       </td>
-                      <td className="py-3 px-4 text-right">
-                        <div className="flex items-center justify-end space-x-1.5">
-                          {c.status === 'Under Treatment' && (
-                            <>
-                              <button
-                                onClick={() => handleUpdateStatus(c.id, 'Admitted IPD')}
-                                className="px-2 py-1 rounded bg-purple-50 text-purple-700 hover:bg-purple-100 font-semibold text-[10px] border border-purple-200"
-                                title="Transfer and admit to IPD bed"
-                              >
-                                Admit IPD
-                              </button>
-                              <button
-                                onClick={() => handleUpdateStatus(c.id, 'Discharged')}
-                                className="px-2 py-1 rounded bg-emerald-50 text-emerald-700 hover:bg-emerald-100 font-semibold text-[10px] border border-emerald-200"
-                              >
-                                Discharge
-                              </button>
-                            </>
-                          )}
-                          {c.status === 'Admitted IPD' && (
-                            <button
-                              onClick={() => handleUpdateStatus(c.id, 'Discharged')}
-                              className="px-2 py-1 rounded bg-gray-100 text-gray-700 hover:bg-gray-200 font-semibold text-[10px]"
-                            >
-                              Discharge
-                            </button>
-                          )}
-                        </div>
+                      <td className="py-2.5 px-3 text-gray-500 text-[11px]">
+                        {new Date(c.arrived_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      </td>
+                      <td className="py-2.5 px-3 text-right">
+                        <button 
+                          onClick={() => handleOpenStatusModal(c)}
+                          className="px-2.5 py-1 rounded text-xs font-semibold bg-gray-100 hover:bg-gray-200 text-gray-800 border border-gray-300 transition-colors"
+                        >
+                          Update Status
+                        </button>
                       </td>
                     </tr>
                   );
@@ -253,62 +249,60 @@ export default function EmergencyPage() {
         </div>
       </div>
 
-      {/* Emergency Admission Modal */}
-      {showAddModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-lg p-5 border border-gray-200">
-            <div className="flex items-center justify-between pb-3 border-b border-gray-100">
-              <div className="flex items-center gap-2">
-                <AlertTriangle className="w-5 h-5 text-rose-600" />
-                <h3 className="text-base font-bold text-gray-900">New Emergency Patient Intake</h3>
-              </div>
-              <button onClick={() => setShowAddModal(false)} className="text-gray-400 hover:text-gray-600">
-                <X className="w-5 h-5" />
-              </button>
+      {/* Register Emergency Case Modal */}
+      {showRegisterModal && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-lg shadow-xl w-full max-w-lg p-5 animate-in fade-in zoom-in-95">
+            <div className="flex items-center justify-between pb-3 border-b border-gray-200">
+              <h3 className="font-bold text-base text-gray-900 flex items-center gap-1.5 text-red-700">
+                <AlertCircle className="w-5 h-5 text-red-600" />
+                Register Emergency Inpatient
+              </h3>
+              <button onClick={() => setShowRegisterModal(false)} className="text-gray-400 hover:text-gray-600 font-bold text-lg">&times;</button>
             </div>
 
-            <form onSubmit={handleCreateSubmit} className="mt-4 space-y-3 text-xs">
-              <div className="grid grid-cols-2 gap-3">
+            <form onSubmit={handleRegisterSubmit} className="space-y-3 mt-4 text-xs">
+              <div className="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block font-semibold text-gray-700 mb-1">Patient Name *</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="Enter Patient Full Name"
-                    value={formData.patient_name}
-                    onChange={(e) => setFormData({ ...formData, patient_name: e.target.value })}
-                    className="admin-input w-full py-2 text-xs"
+                  <label className="block font-semibold text-gray-700 mb-1">Patient Full Name *</label>
+                  <input 
+                    type="text" 
+                    required 
+                    placeholder="e.g. Mohd. Arif"
+                    value={patientName} 
+                    onChange={e => setPatientName(e.target.value)}
+                    className="w-full border border-gray-300 rounded px-2.5 py-1.5 text-xs focus:ring-1 focus:ring-red-500 focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold text-gray-700 mb-1">Mobile Number</label>
-                  <input
-                    type="tel"
-                    placeholder="e.g. 9451100221"
-                    value={formData.phone}
-                    onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                    className="admin-input w-full py-2 text-xs"
+                  <label className="block font-semibold text-gray-700 mb-1">Contact Phone</label>
+                  <input 
+                    type="text" 
+                    placeholder="e.g. +91 98123 45678"
+                    value={phone} 
+                    onChange={e => setPhone(e.target.value)}
+                    className="w-full border border-gray-300 rounded px-2.5 py-1.5 text-xs focus:ring-1 focus:ring-red-500 focus:outline-none"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-3 gap-2.5">
                 <div>
                   <label className="block font-semibold text-gray-700 mb-1">Age</label>
-                  <input
-                    type="number"
+                  <input 
+                    type="number" 
                     placeholder="e.g. 45"
-                    value={formData.age}
-                    onChange={(e) => setFormData({ ...formData, age: e.target.value })}
-                    className="admin-input w-full py-2 text-xs"
+                    value={age} 
+                    onChange={e => setAge(e.target.value)}
+                    className="w-full border border-gray-300 rounded px-2.5 py-1.5 text-xs"
                   />
                 </div>
                 <div>
                   <label className="block font-semibold text-gray-700 mb-1">Gender</label>
-                  <select
-                    value={formData.gender}
-                    onChange={(e) => setFormData({ ...formData, gender: e.target.value })}
-                    className="admin-input w-full py-2 text-xs"
+                  <select 
+                    value={gender} 
+                    onChange={e => setGender(e.target.value)}
+                    className="w-full border border-gray-300 rounded px-2.5 py-1.5 text-xs bg-white"
                   >
                     <option value="Male">Male</option>
                     <option value="Female">Female</option>
@@ -317,69 +311,118 @@ export default function EmergencyPage() {
                 </div>
                 <div>
                   <label className="block font-semibold text-gray-700 mb-1">Triage Priority *</label>
-                  <select
-                    value={formData.triage_priority}
-                    onChange={(e) => setFormData({ ...formData, triage_priority: e.target.value })}
-                    className="admin-input w-full py-2 text-xs font-bold text-rose-700"
+                  <select 
+                    value={triagePriority} 
+                    onChange={e => setTriagePriority(e.target.value)}
+                    className="w-full border border-gray-300 rounded px-2.5 py-1.5 text-xs font-bold text-red-700 bg-white"
                   >
-                    <option value="Critical">Critical (Red)</option>
-                    <option value="Severe">Severe (Yellow)</option>
-                    <option value="Stable">Stable (Green)</option>
+                    <option value="Critical">Critical (Immediate)</option>
+                    <option value="Severe">Severe (Urgent)</option>
+                    <option value="Moderate">Moderate</option>
+                    <option value="Mild">Mild</option>
                   </select>
                 </div>
               </div>
 
               <div>
                 <label className="block font-semibold text-gray-700 mb-1">Symptoms / Chief Complaint *</label>
-                <textarea
-                  rows="2"
+                <textarea 
+                  rows={2} 
                   required
-                  placeholder="e.g. Severe Chest Discomfort, Diaphoresis & BP 180/110"
-                  value={formData.symptoms}
-                  onChange={(e) => setFormData({ ...formData, symptoms: e.target.value })}
-                  className="admin-input w-full py-2 text-xs"
-                />
+                  placeholder="e.g. Acute breathlessness, chest discomfort, vomiting"
+                  value={symptoms} 
+                    onChange={e => setSymptoms(e.target.value)}
+                  className="w-full border border-gray-300 rounded px-2.5 py-1.5 text-xs"
+                ></textarea>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block font-semibold text-gray-700 mb-1">Initial Vitals (Pulse, BP, SpO2)</label>
-                  <input
-                    type="text"
-                    placeholder="Pulse 110, BP 180/110, SpO2 93%"
-                    value={formData.vitals}
-                    onChange={(e) => setFormData({ ...formData, vitals: e.target.value })}
-                    className="admin-input w-full py-2 text-xs"
+                  <label className="block font-semibold text-gray-700 mb-1">Attending Doctor</label>
+                  <input 
+                    type="text" 
+                    value={attendingDoctor} 
+                    onChange={e => setAttendingDoctor(e.target.value)}
+                    className="w-full border border-gray-300 rounded px-2.5 py-1.5 text-xs"
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold text-gray-700 mb-1">Attending Doctor</label>
-                  <select
-                    value={formData.attending_doctor}
-                    onChange={(e) => setFormData({ ...formData, attending_doctor: e.target.value })}
-                    className="admin-input w-full py-2 text-xs"
-                  >
-                    <option value="Dr. Raj Kumar">Dr. Raj Kumar (Emergency MO)</option>
-                    <option value="Dr. Amit Sharma">Dr. Amit Sharma (General Physician)</option>
-                    <option value="Dr. Priya Gupta">Dr. Priya Gupta (Pediatrics)</option>
-                  </select>
+                  <label className="block font-semibold text-gray-700 mb-1">Vitals (BP, HR, SpO2)</label>
+                  <input 
+                    type="text" 
+                    value={vitals} 
+                    onChange={e => setVitals(e.target.value)}
+                    className="w-full border border-gray-300 rounded px-2.5 py-1.5 text-xs font-mono"
+                  />
                 </div>
               </div>
 
-              <div className="pt-3 border-t border-gray-100 flex items-center justify-end space-x-2">
-                <button
-                  type="button"
-                  onClick={() => setShowAddModal(false)}
-                  className="btn-secondary text-xs"
-                >
-                  Cancel
+              <div className="flex items-center justify-end space-x-2 pt-3 border-t border-gray-200">
+                <button type="button" onClick={() => setShowRegisterModal(false)} className="px-3 py-1.5 rounded border border-gray-300 text-gray-700 hover:bg-gray-100 font-medium">Cancel</button>
+                <button type="submit" disabled={submitting} className="px-4 py-1.5 rounded bg-red-600 text-white font-semibold hover:bg-red-700 disabled:opacity-50">
+                  {submitting ? 'Registering...' : 'Register ER Patient'}
                 </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="bg-rose-600 hover:bg-rose-700 text-white font-semibold py-2 px-4 rounded-lg text-xs disabled:opacity-50 shadow-2xs"
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Update Status Modal */}
+      {showStatusModal && selectedCase && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-lg shadow-xl w-full max-w-md p-5 animate-in fade-in zoom-in-95">
+            <div className="flex items-center justify-between pb-3 border-b border-gray-200">
+              <h3 className="font-bold text-base text-gray-900">
+                Update Case: {selectedCase.case_code} ({selectedCase.patient_name})
+              </h3>
+              <button onClick={() => setShowStatusModal(false)} className="text-gray-400 hover:text-gray-600 font-bold text-lg">&times;</button>
+            </div>
+
+            <form onSubmit={handleStatusSubmit} className="space-y-3 mt-4 text-xs">
+              <div>
+                <label className="block font-semibold text-gray-700 mb-1">Clinical Status *</label>
+                <select 
+                  value={newStatus} 
+                  onChange={e => setNewStatus(e.target.value)}
+                  className="w-full border border-gray-300 rounded px-2.5 py-1.5 text-xs bg-white font-semibold"
                 >
-                  {submitting ? 'Registering...' : 'Register Emergency Patient'}
+                  <option value="Under Treatment">Under Treatment</option>
+                  <option value="Admitted to ICU">Admitted to ICU</option>
+                  <option value="Stabilized">Stabilized</option>
+                  <option value="Shifted to General Ward">Shifted to General Ward</option>
+                  <option value="Discharged">Discharged</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-gray-700 mb-1">Current Vitals</label>
+                <input 
+                  type="text" 
+                  value={newVitals} 
+                  onChange={e => setNewVitals(e.target.value)}
+                  className="w-full border border-gray-300 rounded px-2.5 py-1.5 text-xs font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-gray-700 mb-1">Triage Priority</label>
+                <select 
+                  value={newPriority} 
+                  onChange={e => setNewPriority(e.target.value)}
+                  className="w-full border border-gray-300 rounded px-2.5 py-1.5 text-xs bg-white"
+                >
+                  <option value="Critical">Critical</option>
+                  <option value="Severe">Severe</option>
+                  <option value="Moderate">Moderate</option>
+                  <option value="Mild">Mild</option>
+                </select>
+              </div>
+
+              <div className="flex items-center justify-end space-x-2 pt-3 border-t border-gray-200">
+                <button type="button" onClick={() => setShowStatusModal(false)} className="px-3 py-1.5 rounded border border-gray-300 text-gray-700 hover:bg-gray-100 font-medium">Cancel</button>
+                <button type="submit" disabled={submitting} className="px-4 py-1.5 rounded bg-blue-600 text-white font-semibold hover:bg-blue-700 disabled:opacity-50">
+                  {submitting ? 'Saving...' : 'Update Status'}
                 </button>
               </div>
             </form>

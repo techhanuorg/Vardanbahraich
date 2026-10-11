@@ -16,13 +16,6 @@ function validateWebhook(req, res, next) {
   }
 
   if (eventId) {
-    // Evict oldest entries if cache exceeds 2000 items to prevent memory leak
-    if (mockDb.webhook_events.size >= 2000) {
-      const iter = mockDb.webhook_events.values();
-      for (let i = 0; i < 500; i++) {
-        mockDb.webhook_events.delete(iter.next().value);
-      }
-    }
     mockDb.webhook_events.add(eventId);
   }
 

@@ -40,10 +40,6 @@ export default function AppointmentsPage() {
 
   useEffect(() => {
     fetchAppointments();
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('action') === 'new') {
-      setShowAddModal(true);
-    }
   }, []);
 
   const handleAddApt = async (e) => {

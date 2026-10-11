@@ -1,17 +1,23 @@
 import React, { useState, useEffect } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { 
-  Users, Calendar, Clock, RefreshCw, Smartphone, 
-  BedDouble, DollarSign, Activity, AlertTriangle, ChevronRight, CheckCircle2, Plus
+  Users, Calendar, Clock, MessageSquare, CheckCircle2, AlertCircle, 
+  Smartphone, RefreshCw, Activity, Heart, Shield, BedDouble, 
+  TrendingUp, ArrowUpRight, IndianRupee, Layers, ChevronRight
 } from 'lucide-react';
 import WhatsAppConnectModal from '../components/WhatsAppConnectModal';
 import api from '../services/api';
 
 export default function DashboardHome() {
-  const navigate = useNavigate();
   const [showWhatsAppModal, setShowWhatsAppModal] = useState(false);
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [hoveredVitalIdx, setHoveredVitalIdx] = useState(null);
+  const [visibleVitals, setVisibleVitals] = useState({
+    heartRate: true,
+    bloodPressure: true,
+    spo2: true
+  });
 
   const fetchSummary = async (showLoading = false) => {
     if (showLoading) setLoading(true);
@@ -29,376 +35,499 @@ export default function DashboardHome() {
 
   useEffect(() => {
     fetchSummary(true);
+    // Real-time automatic polling every 8 seconds
     const interval = setInterval(() => {
       fetchSummary(false);
-    }, 6000);
+    }, 8000);
     return () => clearInterval(interval);
   }, []);
 
   const metrics = summary?.metrics || {
-    patientsToday: 0,
-    todayAppointmentsCount: 0,
-    bedOccupancyRate: 0,
-    totalRevenue: 0,
-    occupiedBeds: 0,
-    totalBeds: 22
+    totalPatients: 18,
+    todayAppointmentsCount: 2,
+    bedOccupancyRate: 27,
+    totalBeds: 22,
+    occupiedBeds: 6,
+    revenue: 64500,
+    revenueFormatted: '₹64.5K',
+    pendingFollowupsCount: 1,
+    emergencyCasesCount: 3,
+    messagesSentToday: 4
   };
 
-  const wardOccupancy = summary?.wardOccupancy || [];
+  const todayAppointments = summary?.todayAppointments || [];
+  const upcomingAppointments = summary?.upcomingAppointments || todayAppointments.slice(0, 5);
+  const wards = summary?.wards || [
+    { id: 'ward_icu', name: 'ICU (Intensive Care Unit)', total_beds: 4, occupied_beds: 2, occupancy_percent: 50 },
+    { id: 'ward_gen_male', name: 'General Ward - Male', total_beds: 6, occupied_beds: 2, occupancy_percent: 33 },
+    { id: 'ward_gen_female', name: 'General Ward - Female', total_beds: 6, occupied_beds: 1, occupancy_percent: 17 },
+    { id: 'ward_emergency', name: 'Emergency & Casualty', total_beds: 4, occupied_beds: 1, occupancy_percent: 25 },
+    { id: 'ward_deluxe', name: 'Deluxe Private Rooms', total_beds: 2, occupied_beds: 0, occupancy_percent: 0 }
+  ];
 
   const deptWorkload = summary?.deptWorkload || [
-    { department: 'Emergency Care', count: 0 },
-    { department: 'General Medicine', count: 0 },
-    { department: 'Neurology (Camps)', count: 0 },
-    { department: 'Pediatrics', count: 0 }
+    { name: 'Emergency & Trauma', count: 3, percentage: 88, color: 'bg-rose-500' },
+    { name: 'General Medicine', count: 14, percentage: 68, color: 'bg-blue-600' },
+    { name: 'Pediatrics', count: 7, percentage: 42, color: 'bg-emerald-500' },
+    { name: 'Orthopedics', count: 5, percentage: 34, color: 'bg-amber-500' },
+    { name: 'Neurology (Visiting)', count: 4, percentage: 28, color: 'bg-purple-500' }
   ];
 
-  const hourlyVitals = summary?.hourlyVitals || [
-    { time: '00:00', heartRate: 72, bpSystolic: 122, spO2: 98 },
-    { time: '03:00', heartRate: 68, bpSystolic: 118, spO2: 98 },
-    { time: '06:00', heartRate: 75, bpSystolic: 124, spO2: 97 },
-    { time: '09:00', heartRate: 84, bpSystolic: 128, spO2: 99 },
-    { time: '12:00', heartRate: 82, bpSystolic: 130, spO2: 98 },
-    { time: '15:00', heartRate: 79, bpSystolic: 126, spO2: 98 },
-    { time: '18:00', heartRate: 81, bpSystolic: 125, spO2: 99 },
-    { time: '21:00', heartRate: 74, bpSystolic: 120, spO2: 98 }
+  const vitalsSeries = summary?.vitalsMonitor || [
+    { time: '00:00', heartRate: 72, bloodPressure: 118, spo2: 98 },
+    { time: '03:00', heartRate: 69, bloodPressure: 115, spo2: 97 },
+    { time: '06:00', heartRate: 74, bloodPressure: 122, spo2: 98 },
+    { time: '09:00', heartRate: 83, bloodPressure: 126, spo2: 99 },
+    { time: '12:00', heartRate: 79, bloodPressure: 124, spo2: 98 },
+    { time: '15:00', heartRate: 77, bloodPressure: 120, spo2: 98 },
+    { time: '18:00', heartRate: 85, bloodPressure: 128, spo2: 99 },
+    { time: '21:00', heartRate: 75, bloodPressure: 119, spo2: 98 }
   ];
 
-  const todayAppointments = summary?.todayAppointments || [];
+  // SVG Chart Dimensions & Calculations
+  const chartWidth = 700;
+  const chartHeight = 160;
+  const paddingX = 40;
+  const paddingY = 25;
+  const plotWidth = chartWidth - paddingX * 2;
+  const plotHeight = chartHeight - paddingY * 2;
+
+  // Normalization helpers for 3 metrics:
+  // Heart Rate: 50 - 110 bpm
+  // BP: 90 - 150 mmHg
+  // SpO2: 85 - 100 %
+  const getY = (val, min, max) => {
+    const clamped = Math.max(min, Math.min(max, val));
+    const ratio = (clamped - min) / (max - min);
+    return chartHeight - paddingY - ratio * plotHeight;
+  };
+
+  const getPoints = (key, min, max) => {
+    return vitalsSeries.map((d, i) => {
+      const x = paddingX + (i / (vitalsSeries.length - 1)) * plotWidth;
+      const y = getY(d[key], min, max);
+      return { x, y, value: d[key], time: d.time };
+    });
+  };
+
+  const hrPoints = getPoints('heartRate', 50, 110);
+  const bpPoints = getPoints('bloodPressure', 90, 150);
+  const spo2Points = getPoints('spo2', 85, 100);
+
+  const makePath = (points) => {
+    return points.reduce((acc, p, i) => `${acc} ${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`, '');
+  };
 
   return (
-    <div className="space-y-5">
-      {/* Top Action Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-[#e5e7eb]">
+    <div className="space-y-4">
+      {/* Dashboard Top Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-2 border-b border-[#e5e7eb]">
         <div>
-          <h2 className="text-xl font-bold text-[#111827]">Vardan Hospital Dashboard</h2>
-          <p className="text-xs text-[#6b7280] mt-0.5">Real-time clinical monitoring, bed management & WhatsApp appointments.</p>
+          <div className="flex items-center gap-2">
+            <h2 className="text-2xl font-bold text-[#111827]">Hospital Dashboard</h2>
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+              Live 24x7 System
+            </span>
+          </div>
+          <p className="text-xs text-[#6b7280] mt-0.5">Vardan Hospital Bahraich real-time clinical activity, beds & appointments.</p>
         </div>
 
-        <div className="flex items-center space-x-2">
-          <button onClick={() => fetchSummary(true)} className="btn-secondary text-xs flex items-center gap-1.5">
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh
+        <div className="flex items-center space-x-2 mt-2 sm:mt-0">
+          <button onClick={() => fetchSummary(true)} className="btn-secondary text-xs flex items-center gap-1">
+            <RefreshCw className="w-3.5 h-3.5" /> Refresh
           </button>
           <button 
             onClick={() => setShowWhatsAppModal(true)}
-            className="wp-button-primary flex items-center gap-1.5"
+            className="wp-button-primary flex items-center gap-1.5 text-xs"
           >
-            <Smartphone className="w-4 h-4" /> WhatsApp Gateway
-          </button>
-          <button 
-            onClick={() => navigate('/appointments?action=new')}
-            className="bg-blue-600 hover:bg-blue-700 text-white font-semibold py-1.5 px-3 rounded-md flex items-center gap-1 text-xs"
-          >
-            <Plus className="w-3.5 h-3.5" /> + New Appointment
+            <Smartphone className="w-4 h-4" /> Link WhatsApp Device
           </button>
         </div>
       </div>
 
-      {/* 4 Metric Cards Matching Reference Screenshot */}
+      {/* 4 Top Metric Cards (Reference Layout) */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-        {/* Patients Today */}
-        <div className="bg-white rounded-xl border border-gray-200 p-4 shadow-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Patients Today</span>
-            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">+12%</span>
-          </div>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-2xl font-bold text-gray-900">{metrics.patientsToday}</span>
-            <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
-              <Users className="w-4 h-4" />
+        {/* Metric 1: Patients Today */}
+        <div className="admin-card p-4 flex items-center justify-between hover:shadow-md transition-shadow">
+          <div>
+            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Patients Today</p>
+            <p className="text-3xl font-extrabold text-[#111827] mt-1">{metrics.totalPatients}</p>
+            <div className="flex items-center gap-1 text-[11px] text-emerald-600 font-semibold mt-1">
+              <TrendingUp className="w-3 h-3" />
+              <span>+4.5% vs yesterday</span>
             </div>
           </div>
-          <p className="text-[11px] text-gray-500 mt-1">OPD, IPD & Emergency admissions</p>
+          <div className="p-3 bg-blue-50 text-blue-600 rounded-xl border border-blue-100 shadow-2xs">
+            <Users className="w-6 h-6" />
+          </div>
         </div>
 
-        {/* Appointments */}
-        <div className="bg-white rounded-xl border border-gray-200 p-4 shadow-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Appointments</span>
-            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-800">Today</span>
-          </div>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-2xl font-bold text-gray-900">{metrics.todayAppointmentsCount}</span>
-            <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
-              <Calendar className="w-4 h-4" />
+        {/* Metric 2: Appointments */}
+        <div className="admin-card p-4 flex items-center justify-between hover:shadow-md transition-shadow">
+          <div>
+            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Appointments</p>
+            <p className="text-3xl font-extrabold text-[#111827] mt-1">{metrics.todayAppointmentsCount}</p>
+            <div className="flex items-center gap-1 text-[11px] text-blue-600 font-semibold mt-1">
+              <Calendar className="w-3 h-3" />
+              <span>Confirmed for today</span>
             </div>
           </div>
-          <p className="text-[11px] text-gray-500 mt-1">WhatsApp & Desk confirmed slots</p>
+          <div className="p-3 bg-emerald-50 text-emerald-600 rounded-xl border border-emerald-100 shadow-2xs">
+            <Calendar className="w-6 h-6" />
+          </div>
         </div>
 
-        {/* Bed Occupancy */}
-        <div className="bg-white rounded-xl border border-gray-200 p-4 shadow-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Bed Occupancy</span>
-            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-              {metrics.occupiedBeds}/{metrics.totalBeds} Beds
-            </span>
-          </div>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-2xl font-bold text-gray-900">{metrics.bedOccupancyRate}%</span>
-            <div className="w-8 h-8 rounded-lg bg-purple-50 text-purple-600 flex items-center justify-center">
-              <BedDouble className="w-4 h-4" />
+        {/* Metric 3: Bed Occupancy */}
+        <div className="admin-card p-4 flex items-center justify-between hover:shadow-md transition-shadow">
+          <div>
+            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Bed Occupancy</p>
+            <div className="flex items-baseline gap-1 mt-1">
+              <p className="text-3xl font-extrabold text-amber-600">{metrics.bedOccupancyRate}%</p>
+              <span className="text-xs text-gray-500">({metrics.occupiedBeds}/{metrics.totalBeds})</span>
+            </div>
+            <div className="w-28 bg-gray-100 rounded-full h-1.5 mt-1.5 overflow-hidden">
+              <div 
+                className="bg-amber-500 h-1.5 rounded-full" 
+                style={{ width: `${metrics.bedOccupancyRate}%` }}
+              ></div>
             </div>
           </div>
-          <p className="text-[11px] text-gray-500 mt-1">ICU, General Wards & Private</p>
+          <div className="p-3 bg-amber-50 text-amber-600 rounded-xl border border-amber-100 shadow-2xs">
+            <BedDouble className="w-6 h-6" />
+          </div>
         </div>
 
-        {/* Revenue */}
-        <div className="bg-white rounded-xl border border-gray-200 p-4 shadow-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Total Revenue</span>
-            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">Live</span>
-          </div>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-2xl font-bold text-gray-900">₹{metrics.totalRevenue.toLocaleString('en-IN')}</span>
-            <div className="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
-              <DollarSign className="w-4 h-4" />
+        {/* Metric 4: Revenue */}
+        <div className="admin-card p-4 flex items-center justify-between hover:shadow-md transition-shadow">
+          <div>
+            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Revenue</p>
+            <p className="text-3xl font-extrabold text-[#111827] mt-1">{metrics.revenueFormatted}</p>
+            <div className="flex items-center gap-1 text-[11px] text-purple-600 font-semibold mt-1">
+              <TrendingUp className="w-3 h-3" />
+              <span>+12.4% this week</span>
             </div>
           </div>
-          <p className="text-[11px] text-gray-500 mt-1">OPD fees, Lab, X-Ray & IPD billing</p>
+          <div className="p-3 bg-purple-50 text-purple-600 rounded-xl border border-purple-100 shadow-2xs">
+            <IndianRupee className="w-6 h-6" />
+          </div>
         </div>
       </div>
 
-      {/* 24h Patient Vitals Monitor Graph Matching Reference Screenshot */}
-      <div className="bg-white rounded-xl border border-gray-200 p-5 shadow-xs">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+      {/* Middle Section: 24h Patient Vitals Monitor Multi-line Chart */}
+      <div className="admin-card p-5 space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-gray-100 pb-3">
           <div>
-            <h3 className="text-sm font-bold text-gray-900">24h Patient Vitals & Patient Flow Monitor</h3>
-            <p className="text-xs text-gray-500">Hourly average heart rate, blood pressure systolic, and SpO2 across monitored patients</p>
+            <div className="flex items-center gap-2">
+              <Activity className="w-4 h-4 text-rose-500" />
+              <h3 className="font-bold text-[#111827] text-sm">24h Patient Vitals Monitor</h3>
+            </div>
+            <p className="text-xs text-gray-500 mt-0.5">
+              Continuously aggregated patient biometrics across ICU, Emergency & General Wards.
+            </p>
           </div>
-          <div className="flex items-center space-x-4 text-xs font-medium">
-            <div className="flex items-center gap-1.5">
-              <span className="w-3 h-0.5 bg-emerald-500 rounded-full inline-block"></span>
-              <span className="text-gray-600">SpO2 (95-100%)</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="w-3 h-0.5 bg-blue-600 rounded-full inline-block"></span>
-              <span className="text-gray-600">Heart Rate (bpm)</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="w-3 h-0.5 bg-rose-500 rounded-full inline-block"></span>
-              <span className="text-gray-600">BP Systolic (mmHg)</span>
-            </div>
+
+          {/* Interactive Legend Toggles */}
+          <div className="flex items-center gap-2 text-xs">
+            <button 
+              onClick={() => setVisibleVitals(v => ({ ...v, heartRate: !v.heartRate }))}
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full border transition-colors ${
+                visibleVitals.heartRate ? 'bg-rose-50 text-rose-700 border-rose-300 font-bold' : 'bg-gray-50 text-gray-400 border-gray-200'
+              }`}
+            >
+              <span className="w-2 h-2 rounded-full bg-rose-500"></span>
+              Heart Rate (bpm)
+            </button>
+
+            <button 
+              onClick={() => setVisibleVitals(v => ({ ...v, bloodPressure: !v.bloodPressure }))}
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full border transition-colors ${
+                visibleVitals.bloodPressure ? 'bg-blue-50 text-blue-700 border-blue-300 font-bold' : 'bg-gray-50 text-gray-400 border-gray-200'
+              }`}
+            >
+              <span className="w-2 h-2 rounded-full bg-blue-600"></span>
+              Blood Pressure (mmHg)
+            </button>
+
+            <button 
+              onClick={() => setVisibleVitals(v => ({ ...v, spo2: !v.spo2 }))}
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full border transition-colors ${
+                visibleVitals.spo2 ? 'bg-emerald-50 text-emerald-700 border-emerald-300 font-bold' : 'bg-gray-50 text-gray-400 border-gray-200'
+              }`}
+            >
+              <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
+              SpO2 (%)
+            </button>
           </div>
         </div>
 
-        {/* Visual Line Chart Representation */}
-        <div className="h-48 w-full relative pt-2">
-          <svg className="w-full h-full overflow-visible" viewBox="0 0 800 160">
+        {/* SVG Multi-line Graph Container */}
+        <div className="relative w-full overflow-x-auto">
+          <svg viewBox={`0 0 ${chartWidth} ${chartHeight}`} className="w-full h-44 select-none">
             {/* Grid horizontal lines */}
-            <line x1="0" y1="20" x2="800" y2="20" stroke="#f1f5f9" strokeWidth="1" strokeDasharray="4 4" />
-            <line x1="0" y1="60" x2="800" y2="60" stroke="#f1f5f9" strokeWidth="1" strokeDasharray="4 4" />
-            <line x1="0" y1="100" x2="800" y2="100" stroke="#f1f5f9" strokeWidth="1" strokeDasharray="4 4" />
-            <line x1="0" y1="140" x2="800" y2="140" stroke="#f1f5f9" strokeWidth="1" strokeDasharray="4 4" />
+            {[0.2, 0.4, 0.6, 0.8].map((ratio, idx) => {
+              const y = chartHeight - paddingY - ratio * plotHeight;
+              return (
+                <line 
+                  key={idx} 
+                  x1={paddingX} 
+                  y1={y} 
+                  x2={chartWidth - paddingX} 
+                  y2={y} 
+                  stroke="#f1f5f9" 
+                  strokeWidth="1" 
+                  strokeDasharray="4 3" 
+                />
+              );
+            })}
 
-            {/* SpO2 Green Dotted Curve (near top, ~98%) */}
-            <path
-              d="M 20 30 Q 120 40, 220 32 T 420 28 T 620 25 T 780 28"
-              fill="none"
-              stroke="#10b981"
-              strokeWidth="2.5"
-              strokeDasharray="4 3"
+            {/* X-axis line */}
+            <line 
+              x1={paddingX} 
+              y1={chartHeight - paddingY} 
+              x2={chartWidth - paddingX} 
+              y2={chartHeight - paddingY} 
+              stroke="#e2e8f0" 
+              strokeWidth="1" 
             />
 
-            {/* Heart Rate Blue Curve (middle, ~70-85) */}
-            <path
-              d="M 20 85 Q 120 95, 220 70 T 420 75 T 620 60 T 780 80"
-              fill="none"
-              stroke="#2563eb"
-              strokeWidth="2.5"
-            />
+            {/* X-axis labels */}
+            {vitalsSeries.map((d, i) => {
+              const x = paddingX + (i / (vitalsSeries.length - 1)) * plotWidth;
+              return (
+                <text 
+                  key={i} 
+                  x={x} 
+                  y={chartHeight - 8} 
+                  textAnchor="middle" 
+                  className="text-[10px] fill-gray-400 font-mono"
+                >
+                  {d.time}
+                </text>
+              );
+            })}
 
-            {/* BP Systolic Red/Orange Curve (bottom line, ~120) */}
-            <path
-              d="M 20 135 Q 120 130, 220 140 T 420 120 T 620 125 T 780 138"
-              fill="none"
-              stroke="#f43f5e"
-              strokeWidth="2.5"
-            />
+            {/* Blood Pressure Line (Blue) */}
+            {visibleVitals.bloodPressure && (
+              <>
+                <path 
+                  d={makePath(bpPoints)} 
+                  fill="none" 
+                  stroke="#2563eb" 
+                  strokeWidth="2.5" 
+                  strokeLinecap="round" 
+                  strokeLinejoin="round" 
+                />
+                {bpPoints.map((p, i) => (
+                  <circle 
+                    key={i} 
+                    cx={p.x} 
+                    cy={p.y} 
+                    r={hoveredVitalIdx === i ? 5 : 3} 
+                    className="fill-blue-600 transition-all cursor-pointer"
+                    onMouseEnter={() => setHoveredVitalIdx(i)}
+                    onMouseLeave={() => setHoveredVitalIdx(null)}
+                  />
+                ))}
+              </>
+            )}
+
+            {/* Heart Rate Line (Rose/Red) */}
+            {visibleVitals.heartRate && (
+              <>
+                <path 
+                  d={makePath(hrPoints)} 
+                  fill="none" 
+                  stroke="#f43f5e" 
+                  strokeWidth="2.5" 
+                  strokeLinecap="round" 
+                  strokeLinejoin="round" 
+                />
+                {hrPoints.map((p, i) => (
+                  <circle 
+                    key={i} 
+                    cx={p.x} 
+                    cy={p.y} 
+                    r={hoveredVitalIdx === i ? 5 : 3} 
+                    className="fill-rose-500 transition-all cursor-pointer"
+                    onMouseEnter={() => setHoveredVitalIdx(i)}
+                    onMouseLeave={() => setHoveredVitalIdx(null)}
+                  />
+                ))}
+              </>
+            )}
+
+            {/* SpO2 Line (Emerald Green) */}
+            {visibleVitals.spo2 && (
+              <>
+                <path 
+                  d={makePath(spo2Points)} 
+                  fill="none" 
+                  stroke="#10b981" 
+                  strokeWidth="2.5" 
+                  strokeLinecap="round" 
+                  strokeLinejoin="round" 
+                />
+                {spo2Points.map((p, i) => (
+                  <circle 
+                    key={i} 
+                    cx={p.x} 
+                    cy={p.y} 
+                    r={hoveredVitalIdx === i ? 5 : 3} 
+                    className="fill-emerald-500 transition-all cursor-pointer"
+                    onMouseEnter={() => setHoveredVitalIdx(i)}
+                    onMouseLeave={() => setHoveredVitalIdx(null)}
+                  />
+                ))}
+              </>
+            )}
+
+            {/* Hover Tooltip cursor line */}
+            {hoveredVitalIdx !== null && (
+              <line 
+                x1={hrPoints[hoveredVitalIdx].x} 
+                y1={paddingY} 
+                x2={hrPoints[hoveredVitalIdx].x} 
+                y2={chartHeight - paddingY} 
+                stroke="#94a3b8" 
+                strokeWidth="1.5" 
+                strokeDasharray="3 3" 
+              />
+            )}
           </svg>
 
-          {/* X Axis Time Labels */}
-          <div className="flex justify-between text-[11px] text-gray-400 font-medium pt-2 border-t border-gray-100">
-            {hourlyVitals.map((h, i) => (
-              <span key={i}>{h.time}</span>
+          {/* Interactive Info Pill at Hover */}
+          {hoveredVitalIdx !== null && (
+            <div 
+              className="absolute top-2 right-4 bg-white/95 backdrop-blur-xs p-2 rounded-lg border border-gray-200 shadow-md text-xs flex items-center gap-3 z-10"
+            >
+              <span className="font-bold font-mono text-gray-700">{vitalsSeries[hoveredVitalIdx].time}</span>
+              <span className="text-rose-600 font-bold">HR: {vitalsSeries[hoveredVitalIdx].heartRate} bpm</span>
+              <span className="text-blue-600 font-bold">BP: {vitalsSeries[hoveredVitalIdx].bloodPressure} mmHg</span>
+              <span className="text-emerald-600 font-bold">SpO2: {vitalsSeries[hoveredVitalIdx].spo2}%</span>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* 3 Bottom Cards (Reference Screenshot Layout) */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3.5">
+        {/* Card 1: Bed Occupancy by Ward */}
+        <div className="admin-card p-4 space-y-3">
+          <div className="flex items-center justify-between border-b border-gray-100 pb-2.5">
+            <div className="flex items-center gap-1.5">
+              <BedDouble className="w-4 h-4 text-amber-600" />
+              <h3 className="font-bold text-[#111827] text-sm">Bed Occupancy by Ward</h3>
+            </div>
+            <Link to="/beds" className="text-xs text-blue-600 hover:underline font-semibold flex items-center gap-0.5">
+              Manage <ChevronRight className="w-3 h-3" />
+            </Link>
+          </div>
+
+          <div className="space-y-3 pt-1">
+            {wards.map((ward) => (
+              <div key={ward.id} className="space-y-1">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-medium text-gray-700">{ward.name}</span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-mono text-gray-500 font-semibold">{ward.occupied_beds || 0}/{ward.total_beds}</span>
+                    <span className="font-bold text-gray-800">{ward.occupancy_percent || 0}%</span>
+                  </div>
+                </div>
+                <div className="w-full bg-gray-100 rounded-full h-2 overflow-hidden">
+                  <div 
+                    className={`h-2 rounded-full transition-all ${
+                      (ward.occupancy_percent || 0) >= 50 ? 'bg-rose-500' :
+                      (ward.occupancy_percent || 0) >= 25 ? 'bg-amber-500' : 'bg-emerald-500'
+                    }`}
+                    style={{ width: `${Math.max(5, ward.occupancy_percent || 0)}%` }}
+                  ></div>
+                </div>
+              </div>
             ))}
           </div>
         </div>
-      </div>
 
-      {/* Bottom 3 Widgets Matching Reference Screenshot */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        {/* 1. Bed Occupancy by Ward */}
-        <div className="bg-white rounded-xl border border-gray-200 p-4 shadow-xs flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between pb-2 border-b border-gray-100">
-              <h4 className="text-sm font-bold text-gray-900">Bed Occupancy</h4>
-              <Link to="/beds" className="text-xs text-blue-600 font-semibold hover:underline flex items-center">
-                Manage Beds <ChevronRight className="w-3 h-3" />
-              </Link>
+        {/* Card 2: Department Workload */}
+        <div className="admin-card p-4 space-y-3">
+          <div className="flex items-center justify-between border-b border-gray-100 pb-2.5">
+            <div className="flex items-center gap-1.5">
+              <Layers className="w-4 h-4 text-blue-600" />
+              <h3 className="font-bold text-[#111827] text-sm">Department Workload</h3>
             </div>
-            <p className="text-[11px] text-gray-500 mt-1">Occupancy rate by ward</p>
+            <span className="text-[11px] font-semibold text-gray-400">Active Load</span>
+          </div>
 
-            {/* Aggregate Progress Circle and Ward Stats */}
-            <div className="flex items-center justify-center my-4">
-              <div className="relative w-28 h-28 flex items-center justify-center">
-                <svg className="w-full h-full transform -rotate-90" viewBox="0 0 36 36">
-                  <path
-                    className="text-gray-100"
-                    strokeWidth="3.5"
-                    stroke="currentColor"
-                    fill="none"
-                    d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                  />
-                  <path
-                    className="text-emerald-500"
-                    strokeDasharray={`${metrics.bedOccupancyRate}, 100`}
-                    strokeWidth="3.5"
-                    strokeLinecap="round"
-                    stroke="currentColor"
-                    fill="none"
-                    d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                  />
-                </svg>
-                <div className="absolute flex flex-col items-center">
-                  <span className="text-xl font-extrabold text-gray-900">{metrics.bedOccupancyRate}%</span>
-                  <span className="text-[10px] text-gray-400 font-semibold uppercase">Aggregate</span>
+          <div className="space-y-3 pt-1">
+            {deptWorkload.map((dept, i) => (
+              <div key={i} className="space-y-1">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-medium text-gray-700">{dept.name}</span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-mono text-gray-500">{dept.count} cases</span>
+                    <span className="font-bold text-gray-800">{dept.percentage}%</span>
+                  </div>
+                </div>
+                <div className="w-full bg-gray-100 rounded-full h-2 overflow-hidden">
+                  <div 
+                    className={`h-2 rounded-full ${dept.color || 'bg-blue-600'}`}
+                    style={{ width: `${dept.percentage}%` }}
+                  ></div>
                 </div>
               </div>
-            </div>
-
-            {/* Ward Item Progress Bars */}
-            <div className="space-y-2 mt-2">
-              {wardOccupancy.slice(0, 4).map((w, idx) => (
-                <div key={idx} className="text-xs">
-                  <div className="flex justify-between text-gray-700 font-medium mb-0.5">
-                    <span className="truncate pr-2">{w.name}</span>
-                    <span className="text-gray-500 font-mono text-[11px]">{w.occupied}/{w.total} ({w.percentage}%)</span>
-                  </div>
-                  <div className="w-full bg-gray-100 rounded-full h-1.5 overflow-hidden">
-                    <div 
-                      className={`h-1.5 rounded-full ${w.percentage >= 80 ? 'bg-rose-500' : (w.percentage >= 50 ? 'bg-blue-600' : 'bg-emerald-500')}`}
-                      style={{ width: `${w.percentage}%` }}
-                    ></div>
-                  </div>
-                </div>
-              ))}
-            </div>
+            ))}
           </div>
         </div>
 
-        {/* 2. Department Workload */}
-        <div className="bg-white rounded-xl border border-gray-200 p-4 shadow-xs flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between pb-2 border-b border-gray-100">
-              <h4 className="text-sm font-bold text-gray-900">Dept Workload</h4>
-              <Link to="/doctors" className="text-xs text-blue-600 font-semibold hover:underline flex items-center">
-                Doctors <ChevronRight className="w-3 h-3" />
-              </Link>
+        {/* Card 3: Upcoming Appointments */}
+        <div className="admin-card p-4 space-y-3">
+          <div className="flex items-center justify-between border-b border-gray-100 pb-2.5">
+            <div className="flex items-center gap-1.5">
+              <Calendar className="w-4 h-4 text-emerald-600" />
+              <h3 className="font-bold text-[#111827] text-sm">Upcoming Appointments</h3>
             </div>
-            <p className="text-[11px] text-gray-500 mt-1">Active patients by department</p>
-
-            {/* Department Horizontal Bars */}
-            <div className="space-y-3.5 mt-4">
-              {deptWorkload.map((d, idx) => {
-                const maxVal = Math.max(...deptWorkload.map(item => item.count), 20);
-                const pct = Math.round((d.count / maxVal) * 100);
-                return (
-                  <div key={idx} className="space-y-1">
-                    <div className="flex justify-between text-xs font-semibold text-gray-700">
-                      <span>{d.department}</span>
-                      <span className="font-bold text-gray-900 font-mono">{d.count} pts</span>
-                    </div>
-                    <div className="w-full bg-gray-100 rounded-full h-2.5 overflow-hidden">
-                      <div 
-                        className={`h-2.5 rounded-full ${idx === 0 ? 'bg-rose-500' : (idx === 1 ? 'bg-blue-600' : 'bg-amber-500')}`}
-                        style={{ width: `${pct}%` }}
-                      ></div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="mt-4 p-2.5 bg-blue-50 rounded-lg border border-blue-100 flex items-center justify-between text-xs text-blue-800">
-            <span>24x7 Emergency Ward Active</span>
-            <span className="font-bold font-mono">100% Ready</span>
-          </div>
-        </div>
-
-        {/* 3. Upcoming Appointments Today */}
-        <div className="bg-white rounded-xl border border-gray-200 p-4 shadow-xs flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between pb-2 border-b border-gray-100">
-              <h4 className="text-sm font-bold text-gray-900">Upcoming Today</h4>
-              <Link to="/appointments" className="text-xs text-blue-600 font-semibold hover:underline flex items-center">
-                All Slots <ChevronRight className="w-3 h-3" />
-              </Link>
-            </div>
-            <p className="text-[11px] text-gray-500 mt-1">Next appointments today</p>
-
-            {/* Appointments List */}
-            <div className="space-y-2.5 mt-3">
-              {todayAppointments.length > 0 ? (
-                todayAppointments.slice(0, 4).map((apt, idx) => {
-                  const initials = (apt.patient_name || 'Patient')
-                    .split(' ')
-                    .map(n => n[0])
-                    .join('')
-                    .toUpperCase()
-                    .slice(0, 2);
-
-                  const bgColors = ['bg-rose-500', 'bg-blue-600', 'bg-emerald-600', 'bg-purple-600'];
-                  const avatarBg = bgColors[idx % bgColors.length];
-
-                  return (
-                    <div key={apt.id || idx} className="flex items-center justify-between p-2 rounded-lg hover:bg-gray-50 border border-gray-100 transition-colors">
-                      <div className="flex items-center space-x-2.5 min-w-0">
-                        <div className={`w-8 h-8 rounded-full ${avatarBg} text-white font-bold flex items-center justify-center text-xs shrink-0 shadow-2xs`}>
-                          {initials}
-                        </div>
-                        <div className="min-w-0">
-                          <p className="text-xs font-bold text-gray-900 truncate leading-none">{apt.patient_name}</p>
-                          <p className="text-[10px] text-gray-500 truncate mt-1">
-                            {apt.appointment_time?.substring(0, 5)} • {apt.doctor_name || apt.department || 'General Medicine'}
-                          </p>
-                        </div>
-                      </div>
-                      <span className="text-[10px] bg-emerald-50 text-emerald-700 font-semibold px-2 py-0.5 rounded border border-emerald-200 shrink-0">
-                        Confirmed
-                      </span>
-                    </div>
-                  );
-                })
-              ) : (
-                <div className="py-7 text-center text-gray-500 space-y-1.5">
-                  <div className="w-8 h-8 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center mx-auto">
-                    <Calendar className="w-4 h-4" />
-                  </div>
-                  <p className="text-xs font-semibold text-gray-700">No appointments today</p>
-                  <p className="text-[11px] text-gray-400">Live bookings via WhatsApp and reception will appear here</p>
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div className="mt-4 pt-3 border-t border-gray-100">
-            <Link 
-              to="/appointments" 
-              className="w-full btn-secondary text-xs flex items-center justify-center py-2 font-semibold"
-            >
-              View Full Appointment Schedule
+            <Link to="/appointments" className="text-xs text-blue-600 hover:underline font-semibold flex items-center gap-0.5">
+              View All <ChevronRight className="w-3 h-3" />
             </Link>
+          </div>
+
+          <div className="space-y-2 pt-1">
+            {upcomingAppointments.length === 0 ? (
+              <div className="p-6 text-center text-xs text-gray-500">
+                No appointments booked for today.
+              </div>
+            ) : (
+              upcomingAppointments.map((apt) => (
+                <div 
+                  key={apt.id} 
+                  className="p-2.5 rounded-lg border border-gray-100 hover:bg-gray-50/80 transition-colors flex items-center justify-between text-xs"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-md bg-blue-50 text-blue-700 font-mono font-bold flex items-center justify-center text-[11px] border border-blue-200">
+                      {apt.token_number || '#01'}
+                    </div>
+                    <div>
+                      <p className="font-bold text-gray-900 leading-tight">{apt.patient_name || 'Patient'}</p>
+                      <p className="text-[11px] text-gray-500 mt-0.5">{apt.doctor_name || 'Medical Officer'}</p>
+                    </div>
+                  </div>
+
+                  <div className="text-right">
+                    <span className="font-mono text-gray-600 font-medium block">
+                      {apt.appointment_time ? apt.appointment_time.substring(0, 5) : '11:30 AM'}
+                    </span>
+                    <span className="inline-block mt-0.5 px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      Confirmed
+                    </span>
+                  </div>
+                </div>
+              ))
+            )}
           </div>
         </div>
       </div>
 
-      {/* WhatsApp Modal */}
-      <WhatsAppConnectModal 
-        isOpen={showWhatsAppModal} 
-        onClose={() => setShowWhatsAppModal(false)} 
-      />
+      <WhatsAppConnectModal isOpen={showWhatsAppModal} onClose={() => setShowWhatsAppModal(false)} />
     </div>
   );
 }

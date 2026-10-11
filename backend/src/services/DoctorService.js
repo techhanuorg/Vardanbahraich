@@ -1,64 +1,129 @@
-const { query, mockDb, sqlite } = require('../db');
+const { query, run, get, all, syncMemoryCache, safeJsonParse, mockDb } = require('../db');
 
 class DoctorService {
-  async listDoctors(hospitalId, { departmentId = '', status = '' } = {}) {
-    let docs = mockDb.doctors.filter(d => d.hospital_id === hospitalId);
-    if (status) docs = docs.filter(d => d.status === status);
-    if (departmentId) docs = docs.filter(d => d.department_id === departmentId);
+  async listDoctors(hospitalId, { departmentId = '', status = 'active' } = {}) {
+    try {
+      let sql = 'SELECT * FROM doctors WHERE hospital_id = ?';
+      const params = [hospitalId];
+
+      if (status) {
+        sql += ' AND status = ?';
+        params.push(status);
+      }
+      if (departmentId) {
+        sql += ' AND department_id = ?';
+        params.push(departmentId);
+      }
+
+      sql += ' ORDER BY name ASC';
+      const rows = await all(sql, params);
+
+      if (rows && rows.length > 0) {
+        return rows.map((doc) => ({
+          ...doc,
+          languages: safeJsonParse(doc.languages, ['Hindi', 'English']),
+          available_days: safeJsonParse(doc.available_days, ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']),
+          available_hours: safeJsonParse(doc.available_hours, { start: '09:00', end: '20:00', slot_duration_mins: 20 })
+        }));
+      }
+    } catch (err) {
+      console.warn('[DoctorService.listDoctors SQLite Error]', err.message);
+    }
+
+    // Fallback to in-memory cache
+    let docs = mockDb.doctors.filter((d) => d.hospital_id === hospitalId);
+    if (status) docs = docs.filter((d) => d.status === status);
+    if (departmentId) docs = docs.filter((d) => d.department_id === departmentId);
     return docs;
   }
 
   async getDoctorById(hospitalId, doctorId) {
-    return mockDb.doctors.find(d => d.hospital_id === hospitalId && d.id === doctorId);
+    try {
+      const doc = await get('SELECT * FROM doctors WHERE hospital_id = ? AND id = ?', [hospitalId, doctorId]);
+      if (doc) {
+        return {
+          ...doc,
+          languages: safeJsonParse(doc.languages, ['Hindi', 'English']),
+          available_days: safeJsonParse(doc.available_days, ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']),
+          available_hours: safeJsonParse(doc.available_hours, { start: '09:00', end: '20:00', slot_duration_mins: 20 })
+        };
+      }
+    } catch (err) {
+      console.warn('[DoctorService.getDoctorById SQLite Error]', err.message);
+    }
+
+    return mockDb.doctors.find((d) => d.hospital_id === hospitalId && d.id === doctorId);
   }
 
   async createDoctor(hospitalId, doctorData) {
-    if (!doctorData || !doctorData.name || typeof doctorData.name !== 'string' || !doctorData.name.trim()) {
-      throw { statusCode: 400, code: 'VALIDATION_ERROR', message: 'Doctor name is required' };
+    const newDocId = 'doc_' + Date.now();
+    const languages = JSON.stringify(doctorData.languages || ['Hindi', 'English']);
+    const available_days = JSON.stringify(doctorData.available_days || ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']);
+    const available_hours = JSON.stringify(doctorData.available_hours || { start: '09:00', end: '20:00', slot_duration_mins: 20 });
+    const fee = parseFloat(doctorData.consultation_fee || 400);
+    const exp = parseInt(doctorData.experience_years || 5, 10);
+    const photo = doctorData.photo_url || 'https://images.unsplash.com/photo-1622253692010-333f2da6031d?w=400&auto=format&fit=crop&q=80';
+
+    try {
+      await run(
+        `INSERT INTO doctors (id, hospital_id, department_id, name, photo_url, specialization, qualification, experience_years, languages, consultation_fee, bio, available_days, available_hours, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          newDocId,
+          hospitalId,
+          doctorData.department_id || 'dept_genmed',
+          doctorData.name,
+          photo,
+          doctorData.specialization || 'General Specialist',
+          doctorData.qualification || 'MBBS',
+          exp,
+          languages,
+          fee,
+          doctorData.bio || '',
+          available_days,
+          available_hours,
+          doctorData.status || 'active'
+        ]
+      );
+      syncMemoryCache();
+    } catch (err) {
+      console.error('[DoctorService.createDoctor SQLite Insert Error]', err);
     }
 
-    const cleanName = doctorData.name.trim();
-    const newDoc = {
-      id: 'doc_' + Date.now(),
-      hospital_id: hospitalId,
-      department_id: doctorData.department_id || 'dept_genmed',
-      name: cleanName,
-      photo_url: doctorData.photo_url || 'https://images.unsplash.com/photo-1622253692010-333f2da6031d?w=400&auto=format&fit=crop&q=80',
-      specialization: doctorData.specialization || 'General Specialist',
-      qualification: doctorData.qualification || 'MBBS',
-      experience_years: parseInt(doctorData.experience_years || 5, 10),
-      languages: doctorData.languages || ['Hindi', 'English'],
-      consultation_fee: parseFloat(doctorData.consultation_fee || 500),
-      bio: doctorData.bio || '',
-      available_days: doctorData.available_days || ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'],
-      available_hours: doctorData.available_hours || { start: '09:00', end: '17:00', slot_duration_mins: 30 },
-      status: doctorData.status || 'active',
-      created_at: new Date(),
-      updated_at: new Date()
-    };
-
-    mockDb.doctors.unshift(newDoc);
-    if (sqlite && sqlite.syncDoctor) {
-      await sqlite.syncDoctor(newDoc);
-    }
-    return newDoc;
+    return await this.getDoctorById(hospitalId, newDocId);
   }
 
   async updateDoctor(hospitalId, doctorId, updateData) {
-    const docIndex = mockDb.doctors.findIndex(d => d.hospital_id === hospitalId && d.id === doctorId);
-    if (docIndex === -1) return null;
+    try {
+      const existing = await this.getDoctorById(hospitalId, doctorId);
+      if (!existing) return null;
 
-    mockDb.doctors[docIndex] = {
-      ...mockDb.doctors[docIndex],
-      ...updateData,
-      updated_at: new Date()
-    };
+      const name = updateData.name !== undefined ? updateData.name : existing.name;
+      const deptId = updateData.department_id !== undefined ? updateData.department_id : existing.department_id;
+      const photo = updateData.photo_url !== undefined ? updateData.photo_url : existing.photo_url;
+      const spec = updateData.specialization !== undefined ? updateData.specialization : existing.specialization;
+      const qual = updateData.qualification !== undefined ? updateData.qualification : existing.qualification;
+      const exp = updateData.experience_years !== undefined ? parseInt(updateData.experience_years, 10) : existing.experience_years;
+      const fee = updateData.consultation_fee !== undefined ? parseFloat(updateData.consultation_fee) : existing.consultation_fee;
+      const bio = updateData.bio !== undefined ? updateData.bio : existing.bio;
+      const status = updateData.status !== undefined ? updateData.status : existing.status;
 
-    if (sqlite && sqlite.syncDoctorUpdate) {
-      await sqlite.syncDoctorUpdate(doctorId, updateData);
+      const languages = updateData.languages !== undefined ? JSON.stringify(updateData.languages) : JSON.stringify(existing.languages);
+      const days = updateData.available_days !== undefined ? JSON.stringify(updateData.available_days) : JSON.stringify(existing.available_days);
+      const hours = updateData.available_hours !== undefined ? JSON.stringify(updateData.available_hours) : JSON.stringify(existing.available_hours);
+
+      await run(
+        `UPDATE doctors 
+         SET name = ?, department_id = ?, photo_url = ?, specialization = ?, qualification = ?, experience_years = ?, languages = ?, consultation_fee = ?, bio = ?, available_days = ?, available_hours = ?, status = ?
+         WHERE hospital_id = ? AND id = ?`,
+        [name, deptId, photo, spec, qual, exp, languages, fee, bio, days, hours, status, hospitalId, doctorId]
+      );
+      syncMemoryCache();
+      return await this.getDoctorById(hospitalId, doctorId);
+    } catch (err) {
+      console.error('[DoctorService.updateDoctor SQLite Error]', err);
+      return null;
     }
-
-    return mockDb.doctors[docIndex];
   }
 
   async toggleDoctorStatus(hospitalId, doctorId, newStatus) {
@@ -66,12 +131,14 @@ class DoctorService {
   }
 
   async deleteDoctor(hospitalId, doctorId) {
-    const initialLen = mockDb.doctors.length;
-    mockDb.doctors = mockDb.doctors.filter(d => !(d.hospital_id === hospitalId && d.id === doctorId));
-    if (sqlite && sqlite.syncDoctorDelete) {
-      await sqlite.syncDoctorDelete(doctorId);
+    try {
+      const res = await run('DELETE FROM doctors WHERE hospital_id = ? AND id = ?', [hospitalId, doctorId]);
+      syncMemoryCache();
+      return res.changes > 0;
+    } catch (err) {
+      console.error('[DoctorService.deleteDoctor SQLite Error]', err);
+      return false;
     }
-    return mockDb.doctors.length < initialLen;
   }
 }
 

@@ -1,49 +1,15 @@
 const express = require('express');
 const router = express.Router();
-const rateLimit = require('express-rate-limit');
-const rawController = require('../controllers/api.controller');
-const rawWebhookController = require('../controllers/webhook.controller');
+const controller = require('../controllers/api.controller');
+const webhookController = require('../controllers/webhook.controller');
 const { authenticateToken, requireRole } = require('../middleware/auth.middleware');
 const { enforceTenantScope } = require('../middleware/tenant.middleware');
 const { validateWebhook } = require('../middleware/error.middleware');
 
-// Async handler wrapper to prevent unhandled promise rejections across all controllers
-const wrapControllers = (obj) => {
-  const wrapped = {};
-  for (const [key, fn] of Object.entries(obj)) {
-    if (typeof fn === 'function') {
-      wrapped[key] = (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
-    } else {
-      wrapped[key] = fn;
-    }
-  }
-  return wrapped;
-};
-
-const controller = wrapControllers(rawController);
-const webhookController = wrapControllers(rawWebhookController);
-
-// Brute-force protection for login
-const loginLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 30,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { success: false, error: { code: 'TOO_MANY_REQUESTS', message: 'Too many login attempts. Please try again later.' } }
-});
-
-// Rate limiter for webhooks
-const webhookLimiter = rateLimit({
-  windowMs: 1 * 60 * 1000,
-  max: 120,
-  standardHeaders: true,
-  legacyHeaders: false
-});
-
 // Public Auth & Webhooks
-router.post('/auth/login', loginLimiter, controller.login);
-router.post('/webhooks/openwa', webhookLimiter, validateWebhook, webhookController.handleWhatsAppWebhook);
-router.post('/webhooks/n8n', webhookLimiter, validateWebhook, webhookController.handleWhatsAppWebhook);
+router.post('/auth/login', controller.login);
+router.post('/webhooks/openwa', validateWebhook, webhookController.handleWhatsAppWebhook);
+router.post('/webhooks/n8n', validateWebhook, webhookController.handleWhatsAppWebhook);
 
 // Protected API Routes (Authenticated + Tenant Scoped)
 router.use(authenticateToken);
@@ -111,41 +77,42 @@ router.post('/faqs', controller.createFaq);
 router.put('/faqs/:id', controller.updateFaq);
 router.delete('/faqs/:id', controller.deleteFaq);
 
-// Beds & IPD Management
-router.get('/beds', controller.listBeds);
+// Bed & Ward Management
 router.get('/wards', controller.listWards);
+router.get('/beds', controller.listBeds);
 router.post('/beds/allocate', controller.allocateBed);
 router.post('/beds/:id/discharge', controller.dischargeBed);
 
-// 24x7 Emergency Room Management
+// Emergency Cases Management
 router.get('/emergency', controller.listEmergencyCases);
 router.post('/emergency', controller.createEmergencyCase);
-router.put('/emergency/:id/status', controller.updateEmergencyCaseStatus);
+router.put('/emergency/:id', controller.updateEmergencyCase);
 
-// Invoicing & Billing (OPD, IPD, Procedures)
-router.get('/billing', controller.listBills);
-router.post('/billing', controller.createBill);
-router.post('/billing/:id/pay', controller.recordBillPayment);
+// Billing & Payments
+router.get('/bills', controller.listBills);
+router.post('/bills', controller.createBill);
+router.post('/bills/:id/payments', controller.recordPayment);
+router.get('/payments', controller.listPayments);
 
-// Pathology Laboratory
+// Lab Tests & Radiology
 router.get('/lab/tests', controller.listLabTests);
 router.get('/lab/orders', controller.listLabOrders);
 router.post('/lab/orders', controller.createLabOrder);
 router.put('/lab/orders/:id', controller.updateLabOrder);
-
-// Radiology & Digital Imaging
 router.get('/radiology/orders', controller.listRadiologyOrders);
 router.post('/radiology/orders', controller.createRadiologyOrder);
 router.put('/radiology/orders/:id', controller.updateRadiologyOrder);
 
-// Hospital Operations Expenses (Strictly Zero Pharmacy)
+// Hospital Expenses
 router.get('/expenses', controller.listExpenses);
 router.post('/expenses', controller.createExpense);
+router.delete('/expenses/:id', controller.deleteExpense);
 
-// Staff Directory
+// Staff Management
 router.get('/staff', controller.listStaff);
 router.post('/staff', controller.createStaff);
 router.put('/staff/:id', controller.updateStaff);
+router.delete('/staff/:id', controller.deleteStaff);
 
 // Super Admin & Logs
 router.get('/admin/hospitals', requireRole('SUPER_ADMIN'), controller.listHospitals);

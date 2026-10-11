@@ -571,7 +571,7 @@ export default function FaqsPage() {
                   <option value="Location">Location & Address</option>
                   <option value="Timings">Timings & Open Hours</option>
                   <option value="Fees">Doctor Fees & Consultation Charges</option>
-                  <option value="Services">Diagnostics, Lab & Services</option>
+                  <option value="Services">Pharmacy, Lab & Services</option>
                   <option value="Emergency">Emergency & Helpline</option>
                   <option value="General">General Inquiries</option>
                   <option value="Custom">+ Custom Category / Department</option>
