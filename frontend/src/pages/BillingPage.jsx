@@ -598,7 +598,7 @@ export default function BillingPage() {
             <div className="text-center pb-4 border-b border-gray-300">
               <h2 className="font-extrabold text-lg text-blue-700 tracking-wide">VARDAN HOSPITAL</h2>
               <p className="text-[11px] text-gray-600">RTO Office Road, Next to Adnan Complex, Nazir Pura, Bahraich (UP)</p>
-              <p className="text-[10px] text-gray-500">24x7 Emergency Helpline: +91 98123 45678</p>
+              <p className="text-[10px] text-gray-500">24x7 Emergency Helpline: +91 83181 41915</p>
               <div className="mt-2 inline-block px-2.5 py-0.5 rounded-full bg-gray-100 border text-[11px] font-bold text-gray-800">
                 OFFICIAL PAYMENT RECEIPT
               </div>

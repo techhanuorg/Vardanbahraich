@@ -12,7 +12,7 @@ const HospitalInfoService = require('./HospitalInfoService');
 const sessions = new Map();
 
 function getCleanPhone(phone) {
-  if (!phone) return '919812345678';
+  if (!phone) return '918318141915';
   if (typeof phone === 'object' && phone.normalized) return phone.normalized;
   const res = normalizePhoneNumber(phone);
   return res.normalized || String(phone).replace(/[^\d]/g, '');
@@ -153,7 +153,7 @@ class ConversationManager {
     const emergencyKeywords = ['chest pain', 'sine me dard', 'saans nahi aari', 'unconscious', 'behoshi', 'blood loss', 'heart attack', 'accident', 'emergency', 'khoon beh raha hai'];
     if (emergencyKeywords.some((kw) => input.includes(kw))) {
       await HandoffService.triggerHandoff(hospitalId, { phone: cleanPhone, reason: 'Medical Emergency Detected' });
-      return `⚠️ **VARDAN HOSPITAL EMERGENCY (24x7)**\n\nKripya turant hospital emergency room mein pahuche:\n📍 **RTO Office Road, Next to Adnan Complex, Nazir Pura, Bahraich** (Pin: 271801)\n📞 **Emergency Line: +91 98123 45678**\n\nHospital Medical Staff ko alert bhej diya gaya hai.`;
+      return `⚠️ **VARDAN HOSPITAL EMERGENCY (24x7)**\n\nKripya turant hospital emergency room mein pahuche:\n📍 **RTO Office Road, Next to Adnan Complex, Nazir Pura, Bahraich** (Pin: 271801)\n📞 **Emergency Line: +91 83181 41915**\n\nHospital Medical Staff ko alert bhej diya gaya hai.`;
     }
 
     // -------------------------------------------------------------
@@ -220,7 +220,7 @@ class ConversationManager {
     // 8. HOSPITAL LOCATION / INFORMATION
     // -------------------------------------------------------------
     if (state.step === 'IDLE' && (input === '3' || input.includes('address') || input.includes('kahan') || input.includes('location') || input.includes('rto') || input.includes('rasta'))) {
-      return `📍 **VARDAN HOSPITAL BAHRAICH**\n\n**Pata**: RTO Office Road, Adnan Complex ke paas, Nazir Pura, Bahraich, Uttar Pradesh (Pin: 271801).\n\n⏰ **Samay**: 24 Ghante Khula (24x7 Emergency Services).\n🏥 **Suvidhaen**: General Medicine, 24x7 Pathology Lab, Digital X-Ray, Wheelchair Accessible Parking, Sterilized Medical Equipment.\n📞 **Helpline**: +91 98123 45678`;
+      return `📍 **VARDAN HOSPITAL BAHRAICH**\n\n**Pata**: RTO Office Road, Adnan Complex ke paas, Nazir Pura, Bahraich, Uttar Pradesh (Pin: 271801).\n\n⏰ **Samay**: 24 Ghante Khula (24x7 Emergency Services).\n🏥 **Suvidhaen**: General Medicine, 24x7 Pathology Lab, Digital X-Ray, Wheelchair Accessible Parking, Sterilized Medical Equipment.\n📞 **Helpline**: +91 83181 41915`;
     }
 
     // -------------------------------------------------------------
@@ -474,11 +474,11 @@ class ConversationManager {
 
         this.resetSession(cleanPhone);
 
-        return `✅ *APPOINTMENT CONFIRMED*\n\n🎫 *TOKEN NO*: *${confirmedDetails.tokenNumber}*\n\n👤 Patient: *${confirmedDetails.patientName}*\n📱 Phone: *${confirmedDetails.patientPhone}*\n🎂 Age/Gender: *${confirmedDetails.age} yrs (${confirmedDetails.gender})*\n👨‍⚕️ Doctor: *${confirmedDetails.doctorName}*\n📅 Date: *${confirmedDetails.date}*\n⏰ Time: *${confirmedDetails.time.substring(0, 5)}*\n\n📍 *Vardan Hospital*, RTO Office Road, Next to Adnan Complex, Nazir Pura, Bahraich (Pin: 271801)\n📞 Helpline: +91 98123 45678`;
+        return `✅ *APPOINTMENT CONFIRMED*\n\n🎫 *TOKEN NO*: *${confirmedDetails.tokenNumber}*\n\n👤 Patient: *${confirmedDetails.patientName}*\n📱 Phone: *${confirmedDetails.patientPhone}*\n🎂 Age/Gender: *${confirmedDetails.age} yrs (${confirmedDetails.gender})*\n👨‍⚕️ Doctor: *${confirmedDetails.doctorName}*\n📅 Date: *${confirmedDetails.date}*\n⏰ Time: *${confirmedDetails.time.substring(0, 5)}*\n\n📍 *Vardan Hospital*, RTO Office Road, Next to Adnan Complex, Nazir Pura, Bahraich (Pin: 271801)\n📞 Helpline: +91 83181 41915`;
       } catch (err) {
         console.error('[ConversationManager Booking Error]', err);
         this.resetSession(cleanPhone);
-        return `⚠️ Appointment booking me samasya aayi: ${err.message || 'Slot unavailable'}. Kripya reception par call karein: +91 98123 45678`;
+        return `⚠️ Appointment booking me samasya aayi: ${err.message || 'Slot unavailable'}. Kripya reception par call karein: +91 83181 41915`;
       }
     }
 

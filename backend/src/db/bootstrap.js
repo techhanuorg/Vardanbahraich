@@ -326,12 +326,21 @@ async function bootstrapDatabase() {
           'hosp_techhanu_001',
           'Vardan Hospital',
           'VARDAN_BAHRAICH',
-          '+919812345678',
+          '+918318141915',
           'admin@vardanhospital.com',
           'RTO Office Road, Next to Adnan Complex, Nazir Pura, Bahraich, UP - 271801',
           'active',
-          JSON.stringify({ auto_reminder_hours: [24, 2], language_default: 'hi', emergency_phone: '+919812345678' })
+          JSON.stringify({ auto_reminder_hours: [24, 2], language_default: 'hi', emergency_phone: '+918318141915' })
         ]
+      );
+    } else {
+      const existingSettingsRow = await get('SELECT settings FROM hospitals WHERE id = ?', ['hosp_techhanu_001']);
+      let parsedSettings = {};
+      try { parsedSettings = JSON.parse(existingSettingsRow?.settings || '{}'); } catch (e) {}
+      parsedSettings.emergency_phone = '+918318141915';
+      await run(
+        `UPDATE hospitals SET phone = '+918318141915', settings = ? WHERE id = 'hosp_techhanu_001'`,
+        [JSON.stringify(parsedSettings)]
       );
     }
 

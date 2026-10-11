@@ -469,7 +469,7 @@ CRITICAL NO-HALLUCINATION RULE:
 
   generateLowLiteracyReply(intent, state = {}, userLanguage = 'hinglish') {
     if (intent === 'emergency_medical') {
-      return `VARDAN HOSPITAL EMERGENCY (24x7)\n\nKripya turant hospital emergency room mein pahuche:\nRTO Office Road, Next to Adnan Complex, Nazir Pura, Bahraich (Pin: 271801)\nEmergency Line: +91 98123 45678\n\nHospital Medical Staff ko soochit kar diya gaya hai.`;
+      return `VARDAN HOSPITAL EMERGENCY (24x7)\n\nKripya turant hospital emergency room mein pahuche:\nRTO Office Road, Next to Adnan Complex, Nazir Pura, Bahraich (Pin: 271801)\nEmergency Line: +91 83181 41915\n\nHospital Medical Staff ko soochit kar diya gaya hai.`;
     }
 
     if (intent === 'hospital_location') {

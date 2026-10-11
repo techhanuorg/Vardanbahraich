@@ -4,7 +4,7 @@ export default function SettingsPage() {
   const [activeSection, setActiveSection] = useState('Hospital Information');
   const [form, setForm] = useState({
     hospitalName: 'Techhanu Super Specialty Hospital',
-    hospitalPhone: '+91 98123 45678',
+    hospitalPhone: '+91 83181 41915',
     hospitalAddress: 'Civil Lines, Outer Ring Road, New Delhi - 110054',
     adminName: 'Hospital Administrator',
     adminEmail: 'admin@techhanuhospital.com',

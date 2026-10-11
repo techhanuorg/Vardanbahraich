@@ -16,8 +16,8 @@ class HospitalInfoService {
       state: 'Uttar Pradesh',
       pincode: '271801',
       landmarks: 'Adnan Complex ke paas, RTO Office Road, Nazir Pura',
-      phone: '+91 98123 45678',
-      emergencyPhone: '+91 98123 45678',
+      phone: '+91 83181 41915',
+      emergencyPhone: '+91 83181 41915',
       email: 'admin@vardanhospital.com',
       website: 'https://vardanhospital.com',
       hospitalHours: {
