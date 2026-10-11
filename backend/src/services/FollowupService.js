@@ -1,12 +1,25 @@
-const { mockDb } = require('../db');
+const { mockDb, run, get, all, syncMemoryCache } = require('../db');
 const WhatsAppService = require('./WhatsAppService');
 const HospitalInfoService = require('./HospitalInfoService');
+const DoctorService = require('./DoctorService');
 
 class FollowupService {
   /**
-   * Schedule medication course / prescription follow-up (Manual Reception or System)
+   * Schedule medication course / prescription follow-up (Manual Reception or Automated System)
    */
-  async scheduleFollowup(hospitalId, { patientId, doctorId, appointmentId = null, durationDays = 7, followupDate = null, startDate = null, reason = 'Prescription / Medication Follow-up', notes = '', sendWhatsAppRequest = false }) {
+  async scheduleFollowup(hospitalId, {
+    patientId = null,
+    patientName: directPatientName = null,
+    patientPhone: directPatientPhone = null,
+    doctorId = null,
+    appointmentId = null,
+    durationDays = 7,
+    followupDate = null,
+    startDate = null,
+    reason = 'Doctor Visit Prescription Review',
+    notes = '',
+    sendWhatsAppRequest = false
+  }) {
     const kolkataInfo = HospitalInfoService.getKolkataCurrentDateInfo();
     const todayStr = kolkataInfo.dateStr;
 
@@ -19,36 +32,120 @@ class FollowupService {
       targetFollowupDateStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(target);
     }
 
-    const patient = mockDb.patients.find(p => p.hospital_id === hospitalId && p.id === patientId);
-    const doctor = mockDb.doctors.find(d => d.hospital_id === hospitalId && d.id === doctorId);
+    let resolvedPatientId = patientId;
+    let resolvedPatientName = directPatientName;
+    let resolvedPatientPhone = directPatientPhone ? String(directPatientPhone).replace(/[^\d]/g, '') : '';
 
+    // 1. Resolve Patient
+    if (resolvedPatientId) {
+      try {
+        const pRow = await get('SELECT * FROM patients WHERE id = ? AND hospital_id = ?', [resolvedPatientId, hospitalId]);
+        if (pRow) {
+          resolvedPatientName = pRow.name;
+          resolvedPatientPhone = pRow.phone || resolvedPatientPhone;
+        }
+      } catch (e) {}
+      if (!resolvedPatientName) {
+        const memP = mockDb.patients.find(p => p.hospital_id === hospitalId && p.id === resolvedPatientId);
+        if (memP) {
+          resolvedPatientName = memP.name;
+          resolvedPatientPhone = memP.phone || resolvedPatientPhone;
+        }
+      }
+    } else if (resolvedPatientName) {
+      // Manual creation without existing patientId
+      try {
+        const PatientService = require('./PatientService');
+        const createdP = await PatientService.createPatient(hospitalId, {
+          name: resolvedPatientName.trim(),
+          phone: resolvedPatientPhone || '',
+          age: 30,
+          gender: 'Male',
+          source: 'manual_followup'
+        });
+        if (createdP?.patient?.id) {
+          resolvedPatientId = createdP.patient.id;
+        }
+      } catch (pe) {
+        resolvedPatientId = 'pat_' + Date.now();
+      }
+    }
+
+    if (!resolvedPatientId) resolvedPatientId = 'pat_' + Date.now();
+    if (!resolvedPatientName) resolvedPatientName = 'Valued Patient';
+
+    // 2. Resolve Doctor
+    let resolvedDoctorId = doctorId;
+    let resolvedDoctorName = 'Dr. Amit Sharma';
+    try {
+      const liveDocs = await DoctorService.listDoctors(hospitalId, {});
+      const doc = liveDocs.find(d => d.id === resolvedDoctorId) || liveDocs[0];
+      if (doc) {
+        resolvedDoctorId = doc.id;
+        resolvedDoctorName = doc.name;
+      }
+    } catch (e) {
+      const memDoc = mockDb.doctors.find(d => d.id === resolvedDoctorId) || mockDb.doctors[0];
+      if (memDoc) {
+        resolvedDoctorId = memDoc.id;
+        resolvedDoctorName = memDoc.name;
+      }
+    }
+
+    const followupId = 'fol_' + Date.now() + Math.floor(Math.random() * 100);
     const newFollowup = {
-      id: 'fol_' + Date.now() + Math.floor(Math.random() * 100),
+      id: followupId,
       hospital_id: hospitalId,
-      patient_id: patientId,
-      patient_name: patient ? patient.name : 'Patient',
-      doctor_id: doctorId,
-      doctor_name: doctor ? doctor.name : 'Doctor',
+      patient_id: resolvedPatientId,
+      patient_name: resolvedPatientName,
+      phone: resolvedPatientPhone,
+      doctor_id: resolvedDoctorId,
+      doctor_name: resolvedDoctorName,
       appointment_id: appointmentId,
       start_date: todayStr,
       duration_days: parseInt(durationDays, 10) || 7,
       followup_date: targetFollowupDateStr,
       status: 'scheduled',
-      reason,
+      reason: reason || 'Prescription Review',
       notes: notes || `Configured for follow-up on ${targetFollowupDateStr}`,
-      created_at: new Date(),
-      updated_at: new Date()
+      created_at: new Date().toISOString()
     };
 
-    mockDb.followups.unshift(newFollowup);
+    // 3. Persist in SQLite
+    try {
+      await run(
+        `INSERT INTO followups (id, hospital_id, patient_id, patient_name, phone, doctor_id, appointment_id, start_date, duration_days, followup_date, status, reason, notes, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
+        [
+          newFollowup.id,
+          hospitalId,
+          newFollowup.patient_id,
+          newFollowup.patient_name,
+          newFollowup.phone || '',
+          newFollowup.doctor_id,
+          newFollowup.appointment_id || null,
+          newFollowup.start_date,
+          newFollowup.duration_days,
+          newFollowup.followup_date,
+          newFollowup.status,
+          newFollowup.reason,
+          newFollowup.notes
+        ]
+      );
+    } catch (dbErr) {
+      console.warn('[FollowupService.scheduleFollowup DB error]', dbErr.message);
+    }
 
-    // Trigger WhatsApp Prescription Request if requested
-    if (sendWhatsAppRequest && patient && patient.phone) {
+    mockDb.followups.unshift(newFollowup);
+    syncMemoryCache();
+
+    // 4. Trigger WhatsApp Prescription / Follow-up Request if requested
+    if (sendWhatsAppRequest && resolvedPatientPhone) {
       await this.requestPrescriptionFollowup(hospitalId, {
-        patientId: patient.id,
-        doctorId: doctorId,
+        patientId: resolvedPatientId,
+        doctorId: resolvedDoctorId,
         appointmentId,
-        phone: patient.phone
+        phone: resolvedPatientPhone
       });
     }
 
@@ -59,28 +156,63 @@ class FollowupService {
    * Update existing follow-up (Date, Status, Notes)
    */
   async updateFollowup(hospitalId, followupId, { followupDate, status, notes, reason }) {
+    try {
+      await run(
+        `UPDATE followups 
+         SET followup_date = COALESCE(?, followup_date), 
+             status = COALESCE(?, status), 
+             notes = COALESCE(?, notes), 
+             reason = COALESCE(?, reason) 
+         WHERE id = ? AND hospital_id = ?`,
+        [followupDate || null, status || null, notes || null, reason || null, followupId, hospitalId]
+      );
+    } catch (dbErr) {
+      console.warn('[FollowupService.updateFollowup DB Error]', dbErr.message);
+    }
+
     const followup = mockDb.followups.find(f => f.hospital_id === hospitalId && f.id === followupId);
-    if (!followup) throw new Error('Follow-up record not found');
+    if (followup) {
+      if (followupDate) followup.followup_date = followupDate;
+      if (status) followup.status = status;
+      if (notes) followup.notes = notes;
+      if (reason) followup.reason = reason;
+      followup.updated_at = new Date();
+    }
+    syncMemoryCache();
 
-    if (followupDate) followup.followup_date = followupDate;
-    if (status) followup.status = status;
-    if (notes) followup.notes = notes;
-    if (reason) followup.reason = reason;
-    followup.updated_at = new Date();
-
-    return followup;
+    return followup || { id: followupId, status, followup_date: followupDate };
   }
 
   /**
    * Automated WhatsApp Prescription & Follow-up Request (Triggered after visit)
    */
   async requestPrescriptionFollowup(hospitalId, { patientId, doctorId = null, appointmentId = null, phone = null }) {
-    const patient = mockDb.patients.find(p => p.id === patientId || p.phone === phone);
-    const targetPhone = phone || (patient ? patient.phone : null);
+    let targetPhone = phone;
+    let patientName = 'Patient';
+
+    try {
+      const pRow = await get('SELECT * FROM patients WHERE id = ? OR phone = ?', [patientId, phone]);
+      if (pRow) {
+        targetPhone = targetPhone || pRow.phone;
+        patientName = pRow.name;
+      }
+    } catch (e) {}
+
+    if (!targetPhone) {
+      const memP = mockDb.patients.find(p => p.id === patientId || p.phone === phone);
+      if (memP) {
+        targetPhone = memP.phone;
+        patientName = memP.name;
+      }
+    }
+
     if (!targetPhone) return null;
 
-    const doctor = doctorId ? mockDb.doctors.find(d => d.id === doctorId) : mockDb.doctors[0];
-    const patientName = patient ? patient.name : 'Patient';
+    let doctorName = 'Dr. Amit Sharma';
+    try {
+      const dRow = await get('SELECT name FROM doctors WHERE id = ?', [doctorId]);
+      if (dRow) doctorName = dRow.name;
+    } catch (e) {}
 
     const text = `🏥 *Vardan Hospital Bahraich - Doctor Visit Completed*
 
@@ -90,36 +222,30 @@ Namaste ${patientName} ji! Vardan Hospital mein aapke visit ke liye dhanyawad.
 
 Hum aapka Follow-up Schedule register kar denge taaki aapko sahi samay par reminder mil sake.`;
 
-    await WhatsAppService.sendText(targetPhone, text);
+    try {
+      await WhatsAppService.sendText(targetPhone, text);
+    } catch (wpErr) {
+      console.warn('[WhatsApp Prescription Request Error]', wpErr.message);
+    }
 
-    // Track pending prescription request status
-    let existingFollowup = mockDb.followups.find(f => f.patient_id === (patient ? patient.id : patientId) && f.status === 'scheduled');
-    if (!existingFollowup) {
-      existingFollowup = {
-        id: 'fol_' + Date.now() + Math.floor(Math.random() * 100),
-        hospital_id: hospitalId,
-        patient_id: patient ? patient.id : patientId,
-        patient_name: patientName,
-        doctor_id: doctor ? doctor.id : 'doc_001',
-        doctor_name: doctor ? doctor.name : 'Dr. Amit Sharma',
-        appointment_id: appointmentId,
-        start_date: HospitalInfoService.getKolkataCurrentDateInfo().dateStr,
-        duration_days: 7,
-        followup_date: HospitalInfoService.getKolkataCurrentDateInfo().dateStr,
-        status: 'prescription_requested',
-        reason: 'Prescription Requested via WhatsApp',
-        notes: 'Waiting for patient prescription/date reply',
-        created_at: new Date(),
-        updated_at: new Date()
-      };
-      mockDb.followups.unshift(existingFollowup);
-    } else {
+    // Update status in SQLite and memory
+    try {
+      await run(
+        `UPDATE followups SET status = 'prescription_requested', notes = 'WhatsApp Prescription Request Sent' 
+         WHERE (patient_id = ? OR phone = ?) AND hospital_id = ?`,
+        [patientId, targetPhone, hospitalId]
+      );
+    } catch (e) {}
+
+    let existingFollowup = mockDb.followups.find(f => (f.patient_id === patientId || f.phone === targetPhone) && f.status === 'scheduled');
+    if (existingFollowup) {
       existingFollowup.status = 'prescription_requested';
       existingFollowup.notes = 'WhatsApp Prescription Request Sent';
       existingFollowup.updated_at = new Date();
     }
+    syncMemoryCache();
 
-    return existingFollowup;
+    return existingFollowup || { patient_id: patientId, phone: targetPhone, status: 'prescription_requested' };
   }
 
   /**
@@ -162,9 +288,15 @@ Hum aapka Follow-up Schedule register kar denge taaki aapko sahi samay par remin
    */
   async processPrescriptionReply(hospitalId, senderPhone, rawText = '') {
     const cleanPhone = String(senderPhone).replace(/[^\d]/g, '');
-    const patient = mockDb.patients.find(
-      p => p.hospital_id === hospitalId && (p.phone === cleanPhone || p.phone === '91' + cleanPhone || p.phone === '+' + cleanPhone)
-    );
+    let patient = null;
+    try {
+      patient = await get('SELECT * FROM patients WHERE hospital_id = ? AND phone = ?', [hospitalId, cleanPhone]);
+    } catch (e) {}
+    if (!patient) {
+      patient = mockDb.patients.find(
+        p => p.hospital_id === hospitalId && (p.phone === cleanPhone || p.phone === '91' + cleanPhone || p.phone === '+' + cleanPhone)
+      );
+    }
 
     const durationDays = this.parseFollowupDuration(rawText);
     const kolkataInfo = HospitalInfoService.getKolkataCurrentDateInfo();
@@ -181,43 +313,46 @@ Hum aapka Follow-up Schedule register kar denge taaki aapko sahi samay par remin
     }).format(targetDate);
 
     // Find last appointment for doctor info
-    const lastApt = mockDb.appointments.find(
-      a => a.hospital_id === hospitalId && (a.patient_id === patient?.id || (patient?.phone && a.notes.includes(patient.phone)))
-    );
-    const doctorId = lastApt ? lastApt.doctor_id : (mockDb.doctors[0]?.id || 'doc_001');
-    const doctorName = lastApt ? lastApt.doctor_name : (mockDb.doctors[0]?.name || 'Dr. Amit Sharma');
+    let doctorId = 'doc_amit_sharma';
+    let doctorName = 'Dr. Amit Sharma';
+    try {
+      const lastApt = await get('SELECT doctor_id, doctor_name FROM appointments WHERE hospital_id = ? AND (patient_id = ? OR notes LIKE ?) ORDER BY appointment_date DESC LIMIT 1', [hospitalId, patient?.id || '', `%${cleanPhone}%`]);
+      if (lastApt) {
+        doctorId = lastApt.doctor_id;
+        doctorName = lastApt.doctor_name;
+      }
+    } catch (e) {}
 
-    // Update existing prescription_requested record or create new scheduled followup
-    let followup = mockDb.followups.find(
-      f => f.hospital_id === hospitalId && (f.patient_id === patient?.id || f.patient_id === 'pat_' + cleanPhone) && f.status === 'prescription_requested'
-    );
+    const followupId = 'fol_' + Date.now() + Math.floor(Math.random() * 100);
+    const followup = {
+      id: followupId,
+      hospital_id: hospitalId,
+      patient_id: patient ? patient.id : 'pat_' + cleanPhone,
+      patient_name: patient ? patient.name : 'Patient',
+      phone: cleanPhone,
+      doctor_id: doctorId,
+      doctor_name: doctorName,
+      start_date: todayStr,
+      duration_days: durationDays,
+      followup_date: targetDateStr,
+      status: 'scheduled',
+      reason: 'Prescription Follow-up',
+      notes: `Prescription reply received: "${rawText.substring(0, 100)}". Scheduled for ${durationDays} days.`,
+      created_at: new Date().toISOString()
+    };
 
-    if (followup) {
-      followup.followup_date = targetDateStr;
-      followup.duration_days = durationDays;
-      followup.status = 'scheduled';
-      followup.notes = `Prescription reply received: "${rawText.substring(0, 100)}". Scheduled for ${durationDays} days.`;
-      followup.updated_at = new Date();
-    } else {
-      followup = {
-        id: 'fol_' + Date.now() + Math.floor(Math.random() * 100),
-        hospital_id: hospitalId,
-        patient_id: patient ? patient.id : 'pat_' + cleanPhone,
-        patient_name: patient ? patient.name : 'Patient',
-        doctor_id: doctorId,
-        doctor_name: doctorName,
-        appointment_id: lastApt ? lastApt.id : null,
-        start_date: todayStr,
-        duration_days: durationDays,
-        followup_date: targetDateStr,
-        status: 'scheduled',
-        reason: 'Prescription Follow-up',
-        notes: `Prescription reply received: "${rawText.substring(0, 100)}". Scheduled for ${durationDays} days.`,
-        created_at: new Date(),
-        updated_at: new Date()
-      };
-      mockDb.followups.unshift(followup);
+    try {
+      await run(
+        `INSERT INTO followups (id, hospital_id, patient_id, patient_name, phone, doctor_id, start_date, duration_days, followup_date, status, reason, notes, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
+        [followup.id, hospitalId, followup.patient_id, followup.patient_name, cleanPhone, doctorId, todayStr, durationDays, targetDateStr, 'scheduled', followup.reason, followup.notes]
+      );
+    } catch (dbErr) {
+      console.warn('[FollowupService.processPrescriptionReply DB error]', dbErr.message);
     }
+
+    mockDb.followups.unshift(followup);
+    syncMemoryCache();
 
     return `✅ *Follow-up Schedule Registered*
 
@@ -230,10 +365,36 @@ Vardan Hospital team aapko follow-up date se 1 din pehle automated WhatsApp remi
   }
 
   /**
-   * List Follow-ups by status & date filter
+   * List Follow-ups by status & date filter (SQLite backed)
    */
   async listFollowups(hospitalId, { status = '', dateFilter = 'all' } = {}) {
-    let list = mockDb.followups.filter(f => f.hospital_id === hospitalId);
+    let list = [];
+    try {
+      let sql = `
+        SELECT f.*, 
+               COALESCE(f.patient_name, p.name, 'Patient') as patient_name,
+               COALESCE(f.phone, p.phone, '') as patient_phone,
+               COALESCE(d.name, 'Dr. Amit Sharma') as doctor_name
+        FROM followups f
+        LEFT JOIN patients p ON f.patient_id = p.id
+        LEFT JOIN doctors d ON f.doctor_id = d.id
+        WHERE f.hospital_id = ?
+      `;
+      const params = [hospitalId];
+      if (status) {
+        sql += ' AND f.status = ?';
+        params.push(status);
+      }
+      sql += ' ORDER BY f.followup_date ASC, f.created_at DESC';
+      list = await all(sql, params);
+    } catch (e) {
+      console.warn('[FollowupService.listFollowups SQLite Error]', e.message);
+      list = mockDb.followups.filter(f => f.hospital_id === hospitalId);
+    }
+
+    if (!list || list.length === 0) {
+      list = mockDb.followups.filter(f => f.hospital_id === hospitalId);
+    }
 
     const todayStr = HospitalInfoService.getKolkataCurrentDateInfo().dateStr;
     const tomorrowDate = new Date(Date.now() + 86400000);
@@ -255,21 +416,61 @@ Vardan Hospital team aapko follow-up date se 1 din pehle automated WhatsApp remi
   }
 
   /**
-   * Trigger Follow-up reminder
+   * Trigger Follow-up reminder via WhatsApp
    */
   async triggerReminder(hospitalId, followupId) {
-    const followup = mockDb.followups.find(f => f.hospital_id === hospitalId && f.id === followupId);
+    let followup = null;
+    try {
+      followup = await get(
+        `SELECT f.*, 
+                COALESCE(f.patient_name, p.name, 'Patient') as patient_name,
+                COALESCE(f.phone, p.phone, '') as patient_phone
+         FROM followups f 
+         LEFT JOIN patients p ON f.patient_id = p.id 
+         WHERE f.id = ? AND f.hospital_id = ?`,
+        [followupId, hospitalId]
+      );
+    } catch (e) {}
+
+    if (!followup) {
+      followup = mockDb.followups.find(f => f.hospital_id === hospitalId && f.id === followupId);
+    }
     if (!followup) return null;
 
-    const patient = mockDb.patients.find(p => p.id === followup.patient_id);
-    if (patient && patient.phone) {
-      const text = `Namaste ${patient.name} ji.\n\nAapki dawa ka course / follow-up date kal *${followup.followup_date}* ko hai.\nDoctor se follow-up consultation ke liye appointment book karein?\n\n1. Appointment Book Karein\n2. Baad Mein\n3. Staff Se Baat Karein`;
-      await WhatsAppService.sendText(patient.phone, text);
+    const targetPhone = followup.phone || followup.patient_phone;
+    const name = followup.patient_name || 'Patient';
+
+    if (targetPhone) {
+      const text = `🏥 *Vardan Hospital Bahraich - Follow-up Reminder*
+
+Namaste ${name} ji,
+
+Aapka doctor follow-up checkup kal *${followup.followup_date}* ko scheduled hai.
+
+Kripya doctor consultation ke liye apna samay confirm karein:
+1. Appointment Book Karein
+2. Baad Mein
+3. Hospital Staff Se Baat Karein
+
+(Aap *1* reply karke turant appointment slot book kar sakte hain)`;
+
+      try {
+        await WhatsAppService.sendText(targetPhone, text);
+      } catch (err) {
+        console.warn('[FollowupService.triggerReminder WhatsApp Error]', err.message);
+      }
     }
 
-    followup.status = 'reminded';
-    followup.last_reminder_sent_at = new Date();
-    followup.updated_at = new Date();
+    try {
+      await run(`UPDATE followups SET status = 'reminded' WHERE id = ? AND hospital_id = ?`, [followupId, hospitalId]);
+    } catch (e) {}
+
+    const mem = mockDb.followups.find(f => f.id === followupId);
+    if (mem) {
+      mem.status = 'reminded';
+      mem.last_reminder_sent_at = new Date();
+    }
+    syncMemoryCache();
 
     return followup;
   }
