@@ -5,6 +5,9 @@ import Sidebar from './components/Sidebar';
 import Header from './components/Header';
 
 import DashboardHome from './pages/DashboardHome';
+import OpdPage from './pages/OpdPage';
+import IpdPage from './pages/IpdPage';
+import EpdPage from './pages/EpdPage';
 import PatientsPage from './pages/PatientsPage';
 import PatientProfilePage from './pages/PatientProfilePage';
 import DoctorsPage from './pages/DoctorsPage';
@@ -37,6 +40,9 @@ function DashboardLayout() {
           <Routes>
             <Route path="/" element={<DashboardHome />} />
             <Route path="/dashboard" element={<DashboardHome />} />
+            <Route path="/opd" element={<OpdPage />} />
+            <Route path="/ipd" element={<IpdPage />} />
+            <Route path="/epd" element={<EpdPage />} />
             <Route path="/patients" element={<PatientsPage />} />
             <Route path="/patients/:id" element={<PatientProfilePage />} />
             <Route path="/doctors" element={<DoctorsPage />} />

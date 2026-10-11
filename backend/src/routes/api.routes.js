@@ -84,10 +84,13 @@ router.get('/beds', controller.listBeds);
 router.post('/beds/allocate', controller.allocateBed);
 router.post('/beds/:id/discharge', controller.dischargeBed);
 
-// Emergency Cases Management
+// Emergency Cases Management (EPD)
 router.get('/emergency', controller.listEmergencyCases);
 router.post('/emergency', controller.createEmergencyCase);
 router.put('/emergency/:id', controller.updateEmergencyCase);
+router.get('/epd', controller.listEmergencyCases);
+router.post('/epd', controller.createEmergencyCase);
+router.put('/epd/:id', controller.updateEmergencyCase);
 
 // Billing & Payments
 router.get('/bills', controller.listBills);

@@ -3,10 +3,18 @@ import { NavLink } from 'react-router-dom';
 import { 
   LayoutDashboard, Users, UserCheck, Calendar, Clock, 
   Send, Upload, FileBarChart, Settings, Lock, HelpCircle,
-  BedDouble, Activity, CreditCard, FlaskConical, Receipt, UserCog
+  BedDouble, Activity, CreditCard, FlaskConical, Receipt, UserCog,
+  Stethoscope, AlertTriangle
 } from 'lucide-react';
 
 export default function Sidebar() {
+  // Hospital Core Departments (OPD, IPD, EPD)
+  const groupDepartments = [
+    { name: 'OPD (Outpatient)', path: '/opd', icon: Stethoscope },
+    { name: 'IPD (Inpatient)', path: '/ipd', icon: BedDouble },
+    { name: 'EPD (Emergency)', path: '/epd', icon: AlertTriangle }
+  ];
+
   // Main Clinical & Patient Flow
   const groupClinical = [
     { name: 'Dashboard', path: '/', icon: LayoutDashboard },
@@ -49,6 +57,37 @@ export default function Sidebar() {
 
       {/* Navigation List */}
       <nav className="flex-1 overflow-y-auto p-3 space-y-3">
+        {/* Core Hospital Departments (OPD, IPD, EPD) */}
+        <div>
+          <p className="text-[10px] font-bold text-blue-700 uppercase tracking-wider px-3 mb-1 flex items-center justify-between">
+            <span>Hospital Departments</span>
+            <span className="text-[9px] bg-blue-100 text-blue-800 px-1.5 py-0.2 rounded font-extrabold">CORE</span>
+          </p>
+          <div className="space-y-0.5">
+            {groupDepartments.map((item) => {
+              const Icon = item.icon;
+              return (
+                <NavLink
+                  key={item.path}
+                  to={item.path}
+                  className={({ isActive }) =>
+                    `flex items-center space-x-2.5 px-3 py-2 rounded-md text-xs font-semibold no-underline transition-colors ${
+                      isActive
+                        ? 'bg-[#eff6ff] text-[#2563eb] border-l-2 border-[#2563eb]'
+                        : 'text-[#374151] hover:bg-[#f9fafb] hover:text-[#111827]'
+                    }`
+                  }
+                >
+                  <Icon className="w-4 h-4 shrink-0 text-blue-600" />
+                  <span className="font-bold">{item.name}</span>
+                </NavLink>
+              );
+            })}
+          </div>
+        </div>
+
+        <hr className="border-t border-[#e5e7eb] my-2" />
+
         {/* Clinical Section */}
         <div>
           <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider px-3 mb-1">Clinical Care</p>
