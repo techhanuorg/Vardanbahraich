@@ -1,4 +1,4 @@
-const { query, run, get, all, syncMemoryCache, safeJsonParse, mockDb } = require('../db');
+const { query, run, get, all, syncMemoryCache, syncTable, safeJsonParse, mockDb } = require('../db');
 
 class DoctorService {
   async listDoctors(hospitalId, { departmentId = '', status = 'active' } = {}) {
@@ -85,7 +85,7 @@ class DoctorService {
           doctorData.status || 'active'
         ]
       );
-      syncMemoryCache();
+      syncTable('doctors');
     } catch (err) {
       console.error('[DoctorService.createDoctor SQLite Insert Error]', err);
     }
@@ -118,8 +118,22 @@ class DoctorService {
          WHERE hospital_id = ? AND id = ?`,
         [name, deptId, photo, spec, qual, exp, languages, fee, bio, days, hours, status, hospitalId, doctorId]
       );
-      syncMemoryCache();
-      return await this.getDoctorById(hospitalId, doctorId);
+      syncTable('doctors');
+      return {
+        ...existing,
+        name,
+        department_id: deptId,
+        photo_url: photo,
+        specialization: spec,
+        qualification: qual,
+        experience_years: exp,
+        consultation_fee: fee,
+        bio,
+        status,
+        languages: updateData.languages !== undefined ? updateData.languages : existing.languages,
+        available_days: updateData.available_days !== undefined ? updateData.available_days : existing.available_days,
+        available_hours: updateData.available_hours !== undefined ? updateData.available_hours : existing.available_hours
+      };
     } catch (err) {
       console.error('[DoctorService.updateDoctor SQLite Error]', err);
       return null;
@@ -133,13 +147,14 @@ class DoctorService {
   async deleteDoctor(hospitalId, doctorId) {
     try {
       const res = await run('DELETE FROM doctors WHERE hospital_id = ? AND id = ?', [hospitalId, doctorId]);
-      syncMemoryCache();
+      syncTable('doctors');
       return res.changes > 0;
     } catch (err) {
       console.error('[DoctorService.deleteDoctor SQLite Error]', err);
       return false;
     }
   }
+
 }
 
 module.exports = new DoctorService();

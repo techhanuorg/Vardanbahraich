@@ -129,37 +129,33 @@ export default function DoctorsPage() {
     e.preventDefault();
     if (!formData.name.trim()) return;
 
-    try {
-      if (editingDoc) {
-        // Update existing doctor
-        await api.put(`/doctors/${editingDoc.id}`, formData);
-        setDoctors(doctors.map(d => d.id === editingDoc.id ? { ...d, ...formData } : d));
-      } else {
-        // Create new doctor
-        const res = await api.post('/doctors', formData);
-        const newObj = res.data?.data || { id: 'doc_' + Date.now(), ...formData, status: 'active' };
-        setDoctors([newObj, ...doctors]);
-      }
-    } catch (err) {
-      // Local fallback sync
-      if (editingDoc) {
-        setDoctors(doctors.map(d => d.id === editingDoc.id ? { ...d, ...formData } : d));
-      } else {
-        setDoctors([{ id: 'doc_' + Date.now(), ...formData, status: 'active' }, ...doctors]);
-      }
-    }
-
+    // ⚡ INSTANT OPTIMISTIC UPDATE: Close modal immediately (0ms)
     setShowAddModal(false);
+
+    if (editingDoc) {
+      // Instantly update state
+      const updated = { ...editingDoc, ...formData };
+      setDoctors(prev => prev.map(d => d.id === editingDoc.id ? updated : d));
+      api.put(`/doctors/${editingDoc.id}`, formData).catch(err => console.warn(err));
+    } else {
+      // Instantly prepend new doctor card
+      const tempId = 'doc_' + Date.now();
+      const newObj = { id: tempId, ...formData, status: 'active' };
+      setDoctors(prev => [newObj, ...prev]);
+      api.post('/doctors', formData).then(res => {
+        if (res.data?.data?.id) {
+          setDoctors(prev => prev.map(d => d.id === tempId ? res.data.data : d));
+        }
+      }).catch(err => console.warn(err));
+    }
   };
 
   const handleDeleteDoctor = async (id) => {
-    try {
-      await api.delete(`/doctors/${id}`);
-      setDoctors(doctors.filter(d => d.id !== id));
-    } catch (err) {
-      setDoctors(doctors.filter(d => d.id !== id));
-    }
+    // ⚡ INSTANT OPTIMISTIC UPDATE: Remove card immediately in 0ms!
+    setDoctors(prev => prev.filter(d => d.id !== id));
     setDeletingDocId(null);
+
+    api.delete(`/doctors/${id}`).catch(err => console.warn(err));
   };
 
   const toggleDoctorStatus = async (id) => {
@@ -167,13 +163,12 @@ export default function DoctorsPage() {
     if (!target) return;
     const newStatus = target.status === 'active' ? 'inactive' : 'active';
     
-    try {
-      await api.put(`/doctors/${id}`, { status: newStatus });
-      setDoctors(doctors.map(d => d.id === id ? { ...d, status: newStatus } : d));
-    } catch (err) {
-      setDoctors(doctors.map(d => d.id === id ? { ...d, status: newStatus } : d));
-    }
+    // ⚡ INSTANT OPTIMISTIC UPDATE: Toggle badge immediately in 0ms!
+    setDoctors(prev => prev.map(d => d.id === id ? { ...d, status: newStatus } : d));
+
+    api.put(`/doctors/${id}`, { status: newStatus }).catch(err => console.warn(err));
   };
+
 
   return (
     <div className="space-y-4">

@@ -73,25 +73,13 @@ function safeJsonParse(val, fallback) {
 }
 
 /**
- * Synchronize SQLite records into mockDb
+ * Targeted asynchronous synchronization of a single SQLite table into mockDb
  */
-function syncMemoryCache() {
-  const tableNames = [
-    'hospitals', 'users', 'departments', 'doctors', 'patients', 'appointments',
-    'wards', 'beds', 'bed_allocations', 'emergency_cases', 'bills', 'payments',
-    'lab_tests', 'lab_orders', 'radiology_orders', 'expenses', 'staff', 'faqs',
-    'followups', 'human_handoffs', 'messages', 'audit_logs'
-  ];
-
-  tableNames.forEach((tableName) => {
+function syncTable(tableName) {
+  setImmediate(() => {
     sqliteDb.all(`SELECT * FROM ${tableName}`, [], (err, rows) => {
-      if (err) {
-        // Table might not exist yet or failed
-        return;
-      }
-      if (!rows) rows = [];
+      if (err || !rows) return;
 
-      // Special field hydration for doctors, hospitals, etc.
       if (tableName === 'doctors') {
         mockDb.doctors = rows.map((doc) => ({
           ...doc,
@@ -116,8 +104,32 @@ function syncMemoryCache() {
   });
 }
 
-// Initial sync on startup
-syncMemoryCache();
+const ALL_SYNC_TABLES = [
+  'hospitals', 'users', 'departments', 'doctors', 'patients', 'appointments',
+  'wards', 'beds', 'bed_allocations', 'emergency_cases', 'bills', 'payments',
+  'lab_tests', 'lab_orders', 'radiology_orders', 'expenses', 'staff', 'faqs',
+  'followups', 'human_handoffs', 'messages', 'audit_logs'
+];
+
+let fullSyncTimer = null;
+/**
+ * Synchronize SQLite records into mockDb (targeted or debounced)
+ */
+function syncMemoryCache(specificTable = null) {
+  if (specificTable) {
+    return syncTable(specificTable);
+  }
+
+  if (fullSyncTimer) return;
+  fullSyncTimer = setTimeout(() => {
+    fullSyncTimer = null;
+    ALL_SYNC_TABLES.forEach((tbl) => syncTable(tbl));
+  }, 300);
+}
+
+// Initial full sync on startup
+ALL_SYNC_TABLES.forEach((tbl) => syncTable(tbl));
+
 
 /**
  * Helper to ensure database operations never hang indefinitely
@@ -223,5 +235,7 @@ module.exports = {
   isSqliteConnected: () => true,
   mockDb,
   syncMemoryCache,
+  syncTable,
   safeJsonParse
 };
+

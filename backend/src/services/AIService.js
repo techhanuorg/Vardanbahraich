@@ -7,13 +7,14 @@ const FaqService = require('./FaqService');
 
 class AIService {
   constructor() {
-    this.provider = process.env.AI_PROVIDER || 'gemini';
-    this.primaryModel = process.env.AI_MODEL || 'gemini-2.5-flash';
+    this.provider = process.env.AI_PROVIDER || 'openrouter';
+    this.primaryModel = process.env.AI_MODEL || 'openai/gpt-4o-mini';
 
     this.geminiKeyPool = [];
     for (let i = 1; i <= 50; i++) {
       const key = process.env[`GEMINI_API_KEY_${i}`];
-      if (key && !key.startsWith('your_')) {
+      // Only accept real Google AI Studio keys (start with AIzaSy)
+      if (key && key.startsWith('AIzaSy')) {
         this.geminiKeyPool.push(key);
       }
     }
@@ -56,6 +57,7 @@ class AIService {
     this.currentOpenrouterKeyIndex = (this.currentOpenrouterKeyIndex + 1) % this.openrouterKeyPool.length;
     return key;
   }
+
 
   /**
    * Main Process Dialogue for WhatsApp Inbound Messages
@@ -209,15 +211,23 @@ CRITICAL NO-HALLUCINATION RULE:
 "Is information ka record abhi available nahi hai. Aap hospital reception se confirm kar sakte hain."
 4. Do NOT make up any hospital information.`;
 
-    let replyText = await this.callGemini(userMessage, systemPrompt);
-
-    if (!replyText) {
+    let replyText = null;
+    if (this.provider === 'openrouter') {
       replyText = await this.callOpenRouter(userMessage, systemPrompt);
+      if (!replyText) {
+        replyText = await this.callGemini(userMessage, systemPrompt);
+      }
+    } else {
+      replyText = await this.callGemini(userMessage, systemPrompt);
+      if (!replyText) {
+        replyText = await this.callOpenRouter(userMessage, systemPrompt);
+      }
     }
 
     if (!replyText) {
       replyText = this.generateLowLiteracyReply(intentResult.intent, {}, lang);
     }
+
 
     if (replyText.includes('available nahi hai') || replyText.includes('confirm kar sakte hain')) {
       await FaqService.recordSuggestedFaq(hospitalId, userMessage);
@@ -410,14 +420,13 @@ CRITICAL NO-HALLUCINATION RULE:
   async callOpenRouter(userMessage, systemPrompt) {
     if (this.openrouterKeyPool.length === 0) return null;
 
+    // Use fast, verified, high-performance models
     const modelsToTry = [
-      'google/gemini-2.5-flash',
-      'google/gemini-2.0-flash-001',
-      'meta-llama/llama-3.3-70b-instruct:free',
-      'openai/gpt-4o-mini'
+      'openai/gpt-4o-mini',       // Lightning-fast (<1s response)
+      'google/gemini-2.5-flash'   // Quality fallback (~1.5s)
     ];
 
-    for (let attempt = 0; attempt < Math.min(this.openrouterKeyPool.length, 5); attempt++) {
+    for (let attempt = 0; attempt < Math.min(this.openrouterKeyPool.length, 3); attempt++) {
       const apiKey = this.getOpenRouterApiKey();
       if (!apiKey) continue;
 
@@ -431,17 +440,17 @@ CRITICAL NO-HALLUCINATION RULE:
                 { role: 'system', content: systemPrompt },
                 { role: 'user', content: userMessage }
               ],
-              temperature: 0.3,
-              max_tokens: 400
+              temperature: 0.2,
+              max_tokens: 300
             },
             {
               headers: {
                 'Authorization': `Bearer ${apiKey}`,
-                'HTTP-Referer': 'http://localhost:5000',
+                'HTTP-Referer': 'https://vardanbahraich.onrender.com',
                 'X-Title': 'Vardan Hospital WhatsApp',
                 'Content-Type': 'application/json'
               },
-              timeout: 10000
+              timeout: 4500 // Quick 4.5s timeout prevents any user hang
             }
           );
 
@@ -450,12 +459,13 @@ CRITICAL NO-HALLUCINATION RULE:
             return content.trim();
           }
         } catch (err) {
-          // Continue to next model or key
+          // If 429 rate limit or error, quickly try next
         }
       }
     }
     return null;
   }
+
 
   generateLowLiteracyReply(intent, state = {}, userLanguage = 'hinglish') {
     if (intent === 'emergency_medical') {

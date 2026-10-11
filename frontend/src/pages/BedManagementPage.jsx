@@ -62,7 +62,18 @@ export default function BedManagementPage() {
     e.preventDefault();
     if (!targetBed || !patientName.trim()) return;
 
-    setSubmitting(true);
+    // ⚡ INSTANT OPTIMISTIC UPDATE: Close modal and mark bed occupied immediately (0ms)
+    setShowAllocateModal(false);
+    const prevBeds = [...beds];
+    const allocatedBed = {
+      ...targetBed,
+      status: 'occupied',
+      patient_name: patientName.trim(),
+      patient_phone: patientPhone.trim(),
+      allocated_at: new Date().toISOString()
+    };
+    setBeds(prev => prev.map(b => b.id === targetBed.id ? allocatedBed : b));
+
     try {
       await api.post('/beds/allocate', {
         bed_id: targetBed.id,
@@ -71,25 +82,27 @@ export default function BedManagementPage() {
         notes: notes.trim(),
         expected_discharge: expectedDischarge || null
       });
-      setShowAllocateModal(false);
-      fetchData();
     } catch (err) {
+      setBeds(prevBeds);
       alert(err.response?.data?.message || 'Failed to allocate bed');
-    } finally {
-      setSubmitting(false);
     }
   };
 
   const handleDischarge = async (bed) => {
     if (!window.confirm(`Discharge patient ${bed.patient_name || 'from this bed'} and mark Bed ${bed.bed_number} as available?`)) return;
 
+    // ⚡ INSTANT OPTIMISTIC UPDATE: Mark bed available immediately (0ms)
+    const prevBeds = [...beds];
+    setBeds(prev => prev.map(b => b.id === bed.id ? { ...b, status: 'available', patient_name: null, patient_phone: null, allocated_at: null } : b));
+
     try {
       await api.post(`/beds/${bed.id}/discharge`);
-      fetchData();
     } catch (err) {
+      setBeds(prevBeds);
       alert(err.response?.data?.message || 'Failed to discharge bed');
     }
   };
+
 
   return (
     <div className="space-y-4">
