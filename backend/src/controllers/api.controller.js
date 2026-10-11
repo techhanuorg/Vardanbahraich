@@ -348,26 +348,40 @@ async function getDashboardSummary(req, res) {
 
     const emergencyCases = await all("SELECT * FROM emergency_cases WHERE hospital_id = ? AND status != 'Discharged' ORDER BY arrived_at DESC LIMIT 5", [hospitalId]);
 
-    // 24h Patient Vitals telemetry data across monitored patients (hourly averages)
+    // 24h Patient Vitals telemetry baseline (normal range reference)
     const vitalsMonitor = [
       { time: '00:00', heartRate: 72, bloodPressure: 118, spo2: 98 },
-      { time: '03:00', heartRate: 69, bloodPressure: 115, spo2: 97 },
-      { time: '06:00', heartRate: 74, bloodPressure: 122, spo2: 98 },
-      { time: '09:00', heartRate: 83, bloodPressure: 126, spo2: 99 },
-      { time: '12:00', heartRate: 79, bloodPressure: 124, spo2: 98 },
-      { time: '15:00', heartRate: 77, bloodPressure: 120, spo2: 98 },
-      { time: '18:00', heartRate: 85, bloodPressure: 128, spo2: 99 },
-      { time: '21:00', heartRate: 75, bloodPressure: 119, spo2: 98 }
+      { time: '03:00', heartRate: 70, bloodPressure: 116, spo2: 98 },
+      { time: '06:00', heartRate: 74, bloodPressure: 120, spo2: 98 },
+      { time: '09:00', heartRate: 78, bloodPressure: 122, spo2: 99 },
+      { time: '12:00', heartRate: 76, bloodPressure: 121, spo2: 98 },
+      { time: '15:00', heartRate: 75, bloodPressure: 120, spo2: 98 },
+      { time: '18:00', heartRate: 79, bloodPressure: 124, spo2: 99 },
+      { time: '21:00', heartRate: 73, bloodPressure: 118, spo2: 98 }
     ];
 
-    // Department Workload based on active clinical cases
-    const deptWorkload = [
-      { name: 'Emergency', count: Math.max(emergencyCases.length, 3), percentage: 88 },
-      { name: 'General Medicine', count: 14, percentage: 68 },
-      { name: 'Pediatrics', count: 7, percentage: 42 },
-      { name: 'Orthopedics', count: 5, percentage: 34 },
-      { name: 'Neurology', count: 4, percentage: 28 }
+    // Real Department Workload calculated strictly from active database appointments and emergency cases
+    const depts = [
+      { name: 'Emergency & Trauma', id: 'dept_emergency', color: 'bg-rose-500' },
+      { name: 'General Medicine', id: 'dept_gen_med', color: 'bg-blue-600' },
+      { name: 'Pediatrics', id: 'dept_pediatrics', color: 'bg-emerald-500' },
+      { name: 'Orthopedics', id: 'dept_ortho', color: 'bg-amber-500' },
+      { name: 'Neurology (Visiting)', id: 'dept_neuro', color: 'bg-purple-500' }
     ];
+
+    const totalActiveCases = todayAppointments.length + emergencyCases.length;
+    const deptWorkload = depts.map(d => {
+      let count = 0;
+      if (d.name.includes('Emergency')) {
+        count = emergencyCases.length;
+      } else {
+        count = todayAppointments.filter(a => a.department_id === d.id).length;
+      }
+      const percentage = totalActiveCases > 0 ? Math.round((count / totalActiveCases) * 100) : 0;
+      return { name: d.name, count, percentage, color: d.color };
+    });
+
+    const revenueFormatted = revenue > 0 ? `₹${revenue.toLocaleString('en-IN')}` : '₹0';
 
     res.json({
       success: true,
@@ -379,7 +393,7 @@ async function getDashboardSummary(req, res) {
           totalBeds,
           occupiedBeds,
           revenue,
-          revenueFormatted: `₹${(revenue / 1000).toFixed(1)}K`,
+          revenueFormatted,
           pendingFollowupsCount: pendingFollowups.length,
           emergencyCasesCount: emergencyCases.length,
           messagesSentToday: (mockDb.messages || []).length

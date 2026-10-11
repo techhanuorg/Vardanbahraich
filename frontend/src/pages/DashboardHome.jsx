@@ -43,34 +43,34 @@ export default function DashboardHome() {
   }, []);
 
   const metrics = summary?.metrics || {
-    totalPatients: 18,
-    todayAppointmentsCount: 2,
-    bedOccupancyRate: 27,
+    totalPatients: 0,
+    todayAppointmentsCount: 0,
+    bedOccupancyRate: 0,
     totalBeds: 22,
-    occupiedBeds: 6,
-    revenue: 64500,
-    revenueFormatted: '₹64.5K',
-    pendingFollowupsCount: 1,
-    emergencyCasesCount: 3,
-    messagesSentToday: 4
+    occupiedBeds: 0,
+    revenue: 0,
+    revenueFormatted: '₹0',
+    pendingFollowupsCount: 0,
+    emergencyCasesCount: 0,
+    messagesSentToday: 0
   };
 
   const todayAppointments = summary?.todayAppointments || [];
   const upcomingAppointments = summary?.upcomingAppointments || todayAppointments.slice(0, 5);
   const wards = summary?.wards || [
-    { id: 'ward_icu', name: 'ICU (Intensive Care Unit)', total_beds: 4, occupied_beds: 2, occupancy_percent: 50 },
-    { id: 'ward_gen_male', name: 'General Ward - Male', total_beds: 6, occupied_beds: 2, occupancy_percent: 33 },
-    { id: 'ward_gen_female', name: 'General Ward - Female', total_beds: 6, occupied_beds: 1, occupancy_percent: 17 },
-    { id: 'ward_emergency', name: 'Emergency & Casualty', total_beds: 4, occupied_beds: 1, occupancy_percent: 25 },
+    { id: 'ward_icu', name: 'ICU (Intensive Care Unit)', total_beds: 4, occupied_beds: 0, occupancy_percent: 0 },
+    { id: 'ward_gen_male', name: 'General Ward - Male', total_beds: 6, occupied_beds: 0, occupancy_percent: 0 },
+    { id: 'ward_gen_female', name: 'General Ward - Female', total_beds: 6, occupied_beds: 0, occupancy_percent: 0 },
+    { id: 'ward_emergency', name: 'Emergency & Casualty', total_beds: 4, occupied_beds: 0, occupancy_percent: 0 },
     { id: 'ward_deluxe', name: 'Deluxe Private Rooms', total_beds: 2, occupied_beds: 0, occupancy_percent: 0 }
   ];
 
   const deptWorkload = summary?.deptWorkload || [
-    { name: 'Emergency & Trauma', count: 3, percentage: 88, color: 'bg-rose-500' },
-    { name: 'General Medicine', count: 14, percentage: 68, color: 'bg-blue-600' },
-    { name: 'Pediatrics', count: 7, percentage: 42, color: 'bg-emerald-500' },
-    { name: 'Orthopedics', count: 5, percentage: 34, color: 'bg-amber-500' },
-    { name: 'Neurology (Visiting)', count: 4, percentage: 28, color: 'bg-purple-500' }
+    { name: 'Emergency & Trauma', count: 0, percentage: 0, color: 'bg-rose-500' },
+    { name: 'General Medicine', count: 0, percentage: 0, color: 'bg-blue-600' },
+    { name: 'Pediatrics', count: 0, percentage: 0, color: 'bg-emerald-500' },
+    { name: 'Orthopedics', count: 0, percentage: 0, color: 'bg-amber-500' },
+    { name: 'Neurology (Visiting)', count: 0, percentage: 0, color: 'bg-purple-500' }
   ];
 
   const vitalsSeries = summary?.vitalsMonitor || [
@@ -155,7 +155,7 @@ export default function DashboardHome() {
             <p className="text-3xl font-extrabold text-[#111827] mt-1">{metrics.totalPatients}</p>
             <div className="flex items-center gap-1 text-[11px] text-emerald-600 font-semibold mt-1">
               <TrendingUp className="w-3 h-3" />
-              <span>+4.5% vs yesterday</span>
+              <span>{metrics.totalPatients > 0 ? `${metrics.totalPatients} registered` : 'Active database (0)'}</span>
             </div>
           </div>
           <div className="p-3 bg-blue-50 text-blue-600 rounded-xl border border-blue-100 shadow-2xs">
@@ -170,7 +170,7 @@ export default function DashboardHome() {
             <p className="text-3xl font-extrabold text-[#111827] mt-1">{metrics.todayAppointmentsCount}</p>
             <div className="flex items-center gap-1 text-[11px] text-blue-600 font-semibold mt-1">
               <Calendar className="w-3 h-3" />
-              <span>Confirmed for today</span>
+              <span>{metrics.todayAppointmentsCount > 0 ? `${metrics.todayAppointmentsCount} scheduled` : 'No appointments scheduled'}</span>
             </div>
           </div>
           <div className="p-3 bg-emerald-50 text-emerald-600 rounded-xl border border-emerald-100 shadow-2xs">
@@ -204,8 +204,8 @@ export default function DashboardHome() {
             <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Revenue</p>
             <p className="text-3xl font-extrabold text-[#111827] mt-1">{metrics.revenueFormatted}</p>
             <div className="flex items-center gap-1 text-[11px] text-purple-600 font-semibold mt-1">
-              <TrendingUp className="w-3 h-3" />
-              <span>+12.4% this week</span>
+              <IndianRupee className="w-3 h-3" />
+              <span>{metrics.revenue > 0 ? `${metrics.revenueFormatted} collected` : 'Clean ledger (₹0)'}</span>
             </div>
           </div>
           <div className="p-3 bg-purple-50 text-purple-600 rounded-xl border border-purple-100 shadow-2xs">
