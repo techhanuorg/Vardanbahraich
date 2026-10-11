@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { Plus, Edit, Trash2, Calendar, Check, AlertCircle, Phone, Stethoscope, Clock, ShieldAlert } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { Plus, Edit, Trash2, Calendar, Check, AlertCircle, Phone, Stethoscope, Clock, ShieldAlert, Camera, Upload, Image, RefreshCw } from 'lucide-react';
 import api from '../services/api';
 
 const DEFAULT_AVATARS = [
@@ -59,6 +59,9 @@ export default function DoctorsPage() {
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingDoc, setEditingDoc] = useState(null);
   const [deletingDocId, setDeletingDocId] = useState(null);
+  const [cardTargetDoc, setCardTargetDoc] = useState(null);
+  const fileInputRef = useRef(null);
+  const cardFileInputRef = useRef(null);
 
   const [formData, setFormData] = useState({
     name: '',
@@ -72,6 +75,68 @@ export default function DoctorsPage() {
     available_days: 'Mon - Sat',
     available_time: '09:00 AM - 05:00 PM'
   });
+
+  // Client-side lightweight photo compression (resizes to max 400x400 JPEG ~25KB)
+  const compressImageFile = (file, callback) => {
+    if (!file || !file.type.startsWith('image/')) {
+      alert('Please select a valid image file (JPG, PNG, WebP).');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const img = new window.Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        const maxDim = 400;
+        let width = img.width;
+        let height = img.height;
+
+        if (width > height) {
+          if (width > maxDim) {
+            height = Math.round((height * maxDim) / width);
+            width = maxDim;
+          }
+        } else {
+          if (height > maxDim) {
+            width = Math.round((width * maxDim) / height);
+            height = maxDim;
+          }
+        }
+
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, width, height);
+
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+        callback(dataUrl);
+      };
+      img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleModalPhotoSelect = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    compressImageFile(file, (dataUrl) => {
+      setFormData(prev => ({ ...prev, photo_url: dataUrl }));
+    });
+  };
+
+  const handleCardPhotoSelect = (e) => {
+    const file = e.target.files?.[0];
+    if (!file || !cardTargetDoc) return;
+    compressImageFile(file, (dataUrl) => {
+      // Optimistically update card
+      setDoctors(prev => prev.map(d => d.id === cardTargetDoc.id ? { ...d, photo_url: dataUrl } : d));
+      api.put(`/doctors/${cardTargetDoc.id}`, { photo_url: dataUrl }).catch(err => {
+        console.error('Failed to update doctor photo:', err);
+        loadDoctors();
+      });
+      setCardTargetDoc(null);
+    });
+  };
 
   const loadDoctors = async () => {
     try {
@@ -208,20 +273,43 @@ export default function DoctorsPage() {
         </button>
       </div>
 
+      {/* Hidden file input for direct 1-click card photo update */}
+      <input 
+        type="file" 
+        ref={cardFileInputRef} 
+        accept="image/*" 
+        onChange={handleCardPhotoSelect} 
+        className="hidden" 
+      />
+
       {/* Doctors Grid Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {doctors.map((d) => (
           <div key={d.id} className="admin-card flex flex-col justify-between space-y-3 hover:border-blue-300 transition-colors">
             {/* Top Doctor Info & Photo */}
             <div className="flex items-start space-x-3">
-              <img 
-                src={d.photo_url || DEFAULT_AVATARS[0]} 
-                alt={d.name}
-                className="w-16 h-16 rounded-md object-cover border border-gray-200 shadow-2xs shrink-0"
-                onError={(e) => {
-                  e.target.src = DEFAULT_AVATARS[0];
-                }}
-              />
+              <div className="relative group shrink-0">
+                <img 
+                  src={d.photo_url || DEFAULT_AVATARS[0]} 
+                  alt={d.name}
+                  className="w-16 h-16 rounded-md object-cover border border-gray-200 shadow-2xs"
+                  onError={(e) => {
+                    e.target.src = DEFAULT_AVATARS[0];
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCardTargetDoc(d);
+                    cardFileInputRef.current?.click();
+                  }}
+                  className="absolute inset-0 bg-black/50 text-white rounded-md flex flex-col items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                  title="Click to Upload Doctor Photo"
+                >
+                  <Camera className="w-4 h-4" />
+                  <span className="text-[9px] font-bold mt-0.5">Change</span>
+                </button>
+              </div>
 
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-1">
@@ -314,22 +402,85 @@ export default function DoctorsPage() {
                 />
               </div>
 
-              <div>
-                <label className="font-semibold text-gray-700 mb-1 block">Doctor Photo URL / Avatar</label>
-                <div className="flex items-center space-x-2">
-                  <input 
-                    type="url" 
-                    value={formData.photo_url} 
-                    onChange={(e) => setFormData({ ...formData, photo_url: e.target.value })} 
-                    className="admin-input" 
-                    placeholder="https://example.com/doctor-photo.jpg"
-                  />
-                  <img 
-                    src={formData.photo_url} 
-                    alt="Preview" 
-                    className="w-8 h-8 rounded border border-gray-200 object-cover shrink-0" 
-                    onError={(e) => { e.target.src = DEFAULT_AVATARS[0]; }}
-                  />
+              {/* Doctor Photo Upload, Device File Picker & Avatar Palette */}
+              <div className="bg-gray-50 border border-gray-200 rounded-md p-3 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <label className="font-semibold text-gray-700 flex items-center gap-1.5">
+                    <Camera className="w-3.5 h-3.5 text-blue-600" />
+                    Doctor Photo / Profile Picture
+                  </label>
+                  <span className="text-[10px] text-gray-500 font-medium">Device Gallery / Camera / File</span>
+                </div>
+
+                <div className="flex items-center space-x-3.5">
+                  <div className="relative shrink-0">
+                    <img 
+                      src={formData.photo_url || DEFAULT_AVATARS[0]} 
+                      alt="Doctor Preview" 
+                      className="w-16 h-16 rounded-full border-2 border-blue-600 object-cover shadow-sm bg-white"
+                      onError={(e) => { e.target.src = DEFAULT_AVATARS[0]; }}
+                    />
+                  </div>
+
+                  <div className="flex-1 space-y-2">
+                    <input 
+                      type="file" 
+                      ref={fileInputRef} 
+                      accept="image/*" 
+                      onChange={handleModalPhotoSelect} 
+                      className="hidden" 
+                    />
+                    
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button 
+                        type="button" 
+                        onClick={() => fileInputRef.current?.click()}
+                        className="btn-primary py-1.5 px-3 text-xs inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
+                      >
+                        <Upload className="w-3.5 h-3.5" /> Upload Photo from Device
+                      </button>
+
+                      {formData.photo_url && (
+                        <button 
+                          type="button" 
+                          onClick={() => setFormData({ ...formData, photo_url: DEFAULT_AVATARS[0] })}
+                          className="btn-secondary py-1.5 px-2.5 text-xs text-gray-500 hover:text-gray-700 cursor-pointer"
+                        >
+                          Reset
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <input 
+                        type="text" 
+                        value={formData.photo_url} 
+                        onChange={(e) => setFormData({ ...formData, photo_url: e.target.value })} 
+                        className="admin-input py-1 text-xs" 
+                        placeholder="Or paste direct image URL (https://...)"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Quick Presets */}
+                <div className="pt-2 border-t border-gray-200 flex items-center justify-between">
+                  <span className="text-[11px] text-gray-500 font-medium">Quick Avatars:</span>
+                  <div className="flex items-center gap-2">
+                    {DEFAULT_AVATARS.map((avatar, idx) => (
+                      <button
+                        type="button"
+                        key={idx}
+                        onClick={() => setFormData({ ...formData, photo_url: avatar })}
+                        className={`w-7 h-7 rounded-full border-2 overflow-hidden transition-all cursor-pointer ${
+                          formData.photo_url === avatar ? 'border-blue-600 ring-2 ring-blue-300 scale-105' : 'border-gray-200 opacity-60 hover:opacity-100'
+                        }`}
+                        title={`Select Avatar ${idx + 1}`}
+                      >
+                        <img src={avatar} alt={`Avatar ${idx + 1}`} className="w-full h-full object-cover" />
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
 

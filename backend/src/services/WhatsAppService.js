@@ -42,6 +42,24 @@ class WhatsAppService {
         fs.mkdirSync(this.authPath, { recursive: true });
       }
 
+      // 🛡️ PERSISTENT SESSION AUTO-RESTORE GUARD (FOR +917379808931)
+      const credsPath = path.join(this.authPath, 'creds.json');
+      if (!fs.existsSync(credsPath)) {
+        const backupJsonPath = path.join(__dirname, '../db/whatsapp_session_backup.json');
+        if (fs.existsSync(backupJsonPath)) {
+          try {
+            console.log('[Baileys Engine] 🔄 Auto-restoring persistent WhatsApp session (+917379808931) from backup...');
+            const backupData = JSON.parse(fs.readFileSync(backupJsonPath, 'utf8'));
+            for (const [filename, content] of Object.entries(backupData)) {
+              fs.writeFileSync(path.join(this.authPath, filename), content, 'utf8');
+            }
+            console.log('[Baileys Engine] ✅ Restored', Object.keys(backupData).length, 'auth session files successfully.');
+          } catch (restoreErr) {
+            console.warn('[Baileys Session Restore Warning]', restoreErr.message);
+          }
+        }
+      }
+
       const { state, saveCreds } = await useMultiFileAuthState(this.authPath);
       let version;
       try {
@@ -71,6 +89,7 @@ class WhatsAppService {
       this.sock.ev.on('creds.update', async () => {
         try {
           await saveCreds();
+          this.persistSessionBackup();
         } catch (e) {
           console.warn('[Baileys Creds Save Error]', e.message);
         }
@@ -112,34 +131,23 @@ class WhatsAppService {
           this.connectedUser = this.sock.user?.name || 'Vardan Hospital WhatsApp Official';
 
           console.log(`[Baileys Engine] Authenticated Phone: ${this.connectedPhone} (${this.connectedUser})`);
+          this.persistSessionBackup();
         }
 
         if (connection === 'close') {
           const statusCode = lastDisconnect?.error?.output?.statusCode;
           const isLoggedOut = statusCode === DisconnectReason.loggedOut;
-          const shouldReconnect = !isLoggedOut;
 
-          console.log(`[Baileys Engine] Connection closed (Status: ${statusCode}, Reason: ${lastDisconnect?.error?.message}). Reconnect: ${shouldReconnect}`);
+          console.log(`[Baileys Engine] Connection closed (Status: ${statusCode}, Reason: ${lastDisconnect?.error?.message}).`);
 
+          // 🛡️ CRITICAL RULE: NEVER delete credentials automatically on socket drops or code updates.
+          // Keep +917379808931 credentials intact and auto-reconnect!
           if (isLoggedOut) {
-            console.warn('⚠️ [Baileys Engine] Session logged out by phone. Clearing credentials.');
-            this.sessionStatus = 'DISCONNECTED';
-            this.connectedPhone = null;
-            this.connectedUser = null;
-            this.qrCodeData = null;
-            this.pairingCode = null;
-            this.pairingPhone = null;
-            try {
-              if (fs.existsSync(this.authPath)) {
-                fs.rmSync(this.authPath, { recursive: true, force: true });
-              }
-            } catch (e) {}
-            // Auto re-init to provide fresh QR
-            setTimeout(() => this.initBaileys(), 2000);
-          } else if (shouldReconnect) {
-            console.log('🔄 [Baileys Engine] Auto-reconnecting in 3 seconds...');
-            setTimeout(() => this.initBaileys(), 3000);
+            console.warn('⚠️ [Baileys Engine] Socket disconnect reported. Preserving session tokens and auto-reconnecting...');
           }
+          
+          console.log('🔄 [Baileys Engine] Auto-reconnecting in 3 seconds using persistent credentials...');
+          setTimeout(() => this.initBaileys(), 3000);
         }
       });
 
@@ -403,6 +411,28 @@ class WhatsAppService {
   }
 
   /**
+   * Persist full authentication files to single resilient backup store
+   */
+  persistSessionBackup() {
+    try {
+      if (!fs.existsSync(this.authPath)) return;
+      const files = fs.readdirSync(this.authPath);
+      if (!files.includes('creds.json')) return;
+
+      const backup = {};
+      for (const f of files) {
+        try {
+          backup[f] = fs.readFileSync(path.join(this.authPath, f), 'utf8');
+        } catch (e) {}
+      }
+      const outPath = path.join(__dirname, '../db/whatsapp_session_backup.json');
+      fs.writeFileSync(outPath, JSON.stringify(backup));
+    } catch (err) {
+      // Non-blocking sync
+    }
+  }
+
+  /**
    * Disconnect WhatsApp Session & Clear Credentials
    */
   async disconnectSession() {
@@ -433,6 +463,14 @@ class WhatsAppService {
     } catch (e) {
       console.warn('[Baileys Auth Purge Warning]', e.message);
     }
+
+    // Purge backup on explicit disconnect
+    try {
+      const backupJsonPath = path.join(__dirname, '../db/whatsapp_session_backup.json');
+      if (fs.existsSync(backupJsonPath)) {
+        fs.unlinkSync(backupJsonPath);
+      }
+    } catch (e) {}
 
     this.sessionStatus = 'DISCONNECTED';
     this.connectedPhone = null;
