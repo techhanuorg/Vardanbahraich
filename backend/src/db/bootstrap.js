@@ -268,6 +268,49 @@ async function bootstrapDatabase() {
       await ensureColumn('beds', 'allocated_at', 'TEXT');
       await ensureColumn('beds', 'expected_discharge', 'TEXT');
       await ensureColumn('beds', 'notes', 'TEXT');
+
+      // Ensure all columns exist for patients
+      await ensureColumn('patients', 'patient_code', 'TEXT');
+      await ensureColumn('patients', 'alternate_phone', 'TEXT');
+      await ensureColumn('patients', 'preferred_language', "TEXT DEFAULT 'hi'");
+      await ensureColumn('patients', 'consent_status', "TEXT DEFAULT 'opted_in'");
+      await ensureColumn('patients', 'notes', 'TEXT');
+
+      // Ensure all columns exist for bills
+      await ensureColumn('bills', 'bill_no', 'TEXT');
+      await ensureColumn('bills', 'bill_type', "TEXT DEFAULT 'OPD Consultation'");
+      await ensureColumn('bills', 'balance_amount', 'REAL DEFAULT 0');
+      await ensureColumn('bills', 'payment_status', "TEXT DEFAULT 'paid'");
+      await ensureColumn('bills', 'payment_mode', "TEXT DEFAULT 'Cash'");
+      await ensureColumn('bills', 'items_json', "TEXT DEFAULT '[]'");
+
+      // Ensure all columns exist for appointments
+      await ensureColumn('appointments', 'token_number', "TEXT DEFAULT 'TOKEN #01'");
+      await ensureColumn('appointments', 'doctor_name', 'TEXT');
+      await ensureColumn('appointments', 'patient_name', 'TEXT');
+      await ensureColumn('appointments', 'department_id', "TEXT DEFAULT 'dept_genmed'");
+      await ensureColumn('appointments', 'cancel_reason', 'TEXT');
+
+      // Ensure all columns exist for emergency cases
+      await ensureColumn('emergency_cases', 'case_code', 'TEXT');
+      await ensureColumn('emergency_cases', 'age', 'INTEGER');
+      await ensureColumn('emergency_cases', 'gender', "TEXT DEFAULT 'Male'");
+      await ensureColumn('emergency_cases', 'triage_priority', "TEXT DEFAULT 'Moderate'");
+      await ensureColumn('emergency_cases', 'symptoms', 'TEXT');
+      await ensureColumn('emergency_cases', 'attending_doctor', 'TEXT');
+      await ensureColumn('emergency_cases', 'vitals', 'TEXT');
+      await ensureColumn('emergency_cases', 'arrived_at', 'TEXT');
+      await ensureColumn('emergency_cases', 'notes', 'TEXT');
+
+      // Ensure all columns exist for followups
+      await ensureColumn('followups', 'patient_name', 'TEXT');
+      await ensureColumn('followups', 'phone', 'TEXT');
+      await ensureColumn('followups', 'doctor_id', 'TEXT');
+      await ensureColumn('followups', 'appointment_id', 'TEXT');
+      await ensureColumn('followups', 'start_date', 'TEXT');
+      await ensureColumn('followups', 'duration_days', 'INTEGER DEFAULT 7');
+      await ensureColumn('followups', 'followup_date', 'TEXT');
+      await ensureColumn('followups', 'reason', 'TEXT');
     } catch (colErr) {
       console.warn('Column self-healing note:', colErr.message);
     }
@@ -502,6 +545,15 @@ async function bootstrapDatabase() {
           );
         }
       }
+    }
+
+    // 5. Restore Persistent Patient & Operational Backup (guarantees patients/bills/cases are NEVER lost)
+    try {
+      const { restorePersistentBackup, savePersistentBackup } = require('./persistent_backup');
+      await restorePersistentBackup();
+      await savePersistentBackup();
+    } catch (bkErr) {
+      console.warn('Persistent backup restoration warning:', bkErr.message);
     }
 
     // Checkpoint SQLite WAL

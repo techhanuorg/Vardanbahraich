@@ -42,6 +42,16 @@ export default function PatientsPage() {
     }
   };
 
+  const handleDeletePatient = async (id, name) => {
+    if (!window.confirm(`Are you sure you want to delete patient "${name}"? This patient will only be removed because you manually confirmed.`)) return;
+    try {
+      await api.delete(`/patients/${id}`);
+      fetchPatients();
+    } catch (err) {
+      alert('Failed to delete patient: ' + (err.response?.data?.message || err.message));
+    }
+  };
+
   const filtered = patients.filter(p => {
     const matchesSearch = (p.name || '').toLowerCase().includes(searchTerm.toLowerCase()) || (p.phone || '').includes(searchTerm);
     const matchesGender = genderFilter === 'All' || (p.gender || '').toLowerCase() === genderFilter.toLowerCase();
@@ -135,10 +145,18 @@ export default function PatientsPage() {
                     <td>
                       <span className="badge badge-success">Active</span>
                     </td>
-                    <td className="text-right space-x-2">
+                    <td className="text-right space-x-2 whitespace-nowrap">
                       <Link to={`/patients/${p.id}`} className="text-blue-600 hover:text-blue-800 font-semibold text-xs inline-flex items-center gap-0.5">
                         <Eye className="w-3 h-3" /> Profile
                       </Link>
+                      <button 
+                        type="button"
+                        onClick={() => handleDeletePatient(p.id, p.name)}
+                        className="text-rose-600 hover:text-rose-800 font-semibold text-xs ml-2 cursor-pointer hover:underline"
+                        title="Delete patient manually"
+                      >
+                        Delete
+                      </button>
                     </td>
                   </tr>
                 ))}

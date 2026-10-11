@@ -33,6 +33,7 @@ router.get('/health', controller.getSystemHealth);
 router.get('/patients', controller.listPatients);
 router.post('/patients', controller.createPatient);
 router.get('/patients/:id', controller.getPatientProfile);
+router.delete('/patients/:id', controller.deletePatient);
 
 // Doctors
 router.get('/doctors', controller.listDoctors);

@@ -89,6 +89,12 @@ class PatientService {
       syncMemoryCache();
 
       const created = await get('SELECT * FROM patients WHERE id = ?', [patientId]);
+      try {
+        const GoogleSheetsService = require('./GoogleSheetsService');
+        GoogleSheetsService.syncPatient(created).catch(() => {});
+        const { scheduleSavePersistentBackup } = require('../db/persistent_backup');
+        scheduleSavePersistentBackup();
+      } catch (bkErr) {}
       return { created: true, isDuplicate: false, patient: created };
     } catch (e) {
       console.error('[PatientService.createPatient SQLite Error]', e.message);
@@ -201,6 +207,19 @@ class PatientService {
       const patient = mockDb.patients.find(p => p.hospital_id === hospitalId && (p.id === patientId || p.patient_code === patientId));
       if (!patient) return null;
       return { patient, appointments: [], followups: [], timeline: [] };
+    }
+  }
+
+  async deletePatient(hospitalId, patientId) {
+    try {
+      await run('DELETE FROM patients WHERE hospital_id = ? AND (id = ? OR patient_code = ?)', [hospitalId, patientId, patientId]);
+      syncMemoryCache();
+      const { savePersistentBackup } = require('../db/persistent_backup');
+      await savePersistentBackup();
+      return true;
+    } catch (e) {
+      console.warn('[PatientService.deletePatient Error]', e.message);
+      return false;
     }
   }
 }

@@ -137,7 +137,7 @@ export default function CampaignsPage() {
         <div className="admin-card">
           <p className="text-gray-500 font-semibold uppercase tracking-wider text-[11px]">Total Messages Sent</p>
           <p className="text-2xl font-bold text-gray-900 mt-1">{totalSent}</p>
-          <p className="text-emerald-600 font-medium mt-0.5">Delivered via WhatsApp Engine</p>
+          <p className="text-emerald-600 font-medium mt-0.5">Delivered via WhatsApp Official</p>
         </div>
         <div className="admin-card">
           <p className="text-gray-500 font-semibold uppercase tracking-wider text-[11px]">Total Broadcasts</p>
@@ -291,7 +291,7 @@ export default function CampaignsPage() {
               <h3 className="font-bold text-gray-900 text-sm">Confirm Broadcast Dispatch</h3>
             </div>
             <p className="text-xs text-gray-600">
-              This action will send bulk WhatsApp messages to registered patients via Vardan Hospital WhatsApp Engine. Do you wish to proceed?
+              This action will send bulk WhatsApp messages to registered patients via Vardan Hospital WhatsApp Official. Do you wish to proceed?
             </p>
             <div className="flex justify-end space-x-2 border-t border-gray-200 pt-3">
               <button onClick={() => setDispatchConfirmId(null)} className="btn-secondary">Cancel</button>

@@ -24,7 +24,7 @@ export default function SuperAdminPage() {
 
   const handlePinSubmit = (e) => {
     e.preventDefault();
-    if (pinInput === '2026' || pinInput === '9999' || pinInput === 'admin') {
+    if (pinInput === '7379') {
       setIsAuthenticated(true);
       setErrorMsg('');
       fetchAuditLogs();
@@ -89,7 +89,7 @@ export default function SuperAdminPage() {
               placeholder="••••"
               autoFocus
             />
-            <p className="text-[11px] text-gray-400 mt-1">(Default Security PIN: <code className="font-mono text-gray-700">2026</code>)</p>
+            <p className="text-[11px] text-gray-400 mt-1">(Default Security PIN: <code className="font-mono text-gray-700">7379</code>)</p>
           </div>
 
           <button type="submit" className="btn-primary w-full justify-center py-2 text-xs">
@@ -134,9 +134,9 @@ export default function SuperAdminPage() {
           </p>
         </div>
         <div className="admin-card">
-          <p className="text-xs text-gray-500 font-semibold uppercase tracking-wider">WhatsApp Engine</p>
+          <p className="text-xs text-gray-500 font-semibold uppercase tracking-wider">WhatsApp Status</p>
           <p className="text-lg font-bold text-emerald-700 mt-1 flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-600"></span> Baileys v7.0 Active
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-600"></span> Live Connection Active
           </p>
         </div>
         <div className="admin-card">

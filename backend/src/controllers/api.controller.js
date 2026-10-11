@@ -2,6 +2,7 @@ const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const { JWT_SECRET } = require('../middleware/auth.middleware');
 const { mockDb, query, get, all, run, syncMemoryCache, safeJsonParse } = require('../db');
+const { scheduleSavePersistentBackup } = require('../db/persistent_backup');
 const PatientService = require('../services/PatientService');
 const DoctorService = require('../services/DoctorService');
 const AppointmentService = require('../services/AppointmentService');
@@ -134,6 +135,17 @@ async function getPatientProfile(req, res) {
   res.json({ success: true, data: profile });
 }
 
+async function deletePatient(req, res) {
+  try {
+    const success = await PatientService.deletePatient(req.hospitalId, req.params.id);
+    if (!success) return res.status(404).json({ success: false, message: 'Patient not found' });
+    await AuditService.logAction(req.hospitalId, { userId: req.user?.id, action: 'PATIENT_DELETE', resource: 'patients', resourceId: req.params.id });
+    res.json({ success: true, message: 'Patient deleted successfully' });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+}
+
 // --- DOCTOR CONTROLLERS ---
 async function listDoctors(req, res) {
   const doctors = await DoctorService.listDoctors(req.hospitalId, req.query);
@@ -206,6 +218,7 @@ async function bookAppointment(req, res) {
     } catch (err) {
       console.warn('[Admin BookAppointment Sync Error]', err.message);
     }
+    scheduleSavePersistentBackup();
 
     res.status(201).json({ success: true, data: apt, message: 'Appointment booked successfully' });
   } catch (err) {
@@ -229,6 +242,10 @@ async function listFollowups(req, res) {
 
 async function createFollowup(req, res) {
   const fol = await FollowupService.scheduleFollowup(req.hospitalId, req.body);
+  try {
+    GoogleSheetsService.syncFollowup(fol).catch(() => {});
+    scheduleSavePersistentBackup();
+  } catch (e) {}
   res.status(201).json({ success: true, data: fol, message: 'Follow-up scheduled' });
 }
 
@@ -734,6 +751,19 @@ async function allocateBed(req, res) {
     await run(`UPDATE wards SET occupied_beds = (SELECT count(*) FROM beds WHERE ward_id = ? AND status = 'occupied') WHERE id = ?`, [bed.ward_id, bed.ward_id]);
     syncMemoryCache();
 
+    try {
+      GoogleSheetsService.syncIpd({
+        bed_number: bed.bed_number,
+        ward_name: bed.ward_name,
+        bed_type: bed.bed_type,
+        patient_name,
+        patient_phone,
+        notes,
+        expected_discharge
+      }).catch(() => {});
+      scheduleSavePersistentBackup();
+    } catch (e) {}
+
     res.json({ success: true, message: `Bed ${bed.bed_number} successfully allocated to ${patient_name}` });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
@@ -759,6 +789,7 @@ async function dischargeBed(req, res) {
 
     await run(`UPDATE wards SET occupied_beds = (SELECT count(*) FROM beds WHERE ward_id = ? AND status = 'occupied') WHERE id = ?`, [bed.ward_id, bed.ward_id]);
     syncMemoryCache();
+    scheduleSavePersistentBackup();
 
     res.json({ success: true, message: `Patient discharged from Bed ${bed.bed_number}` });
   } catch (err) {
@@ -931,6 +962,10 @@ async function createEmergencyCase(req, res) {
     syncMemoryCache();
 
     const created = await get('SELECT * FROM emergency_cases WHERE id = ?', [caseId]);
+    try {
+      GoogleSheetsService.syncEpd(created).catch(() => {});
+      scheduleSavePersistentBackup();
+    } catch (e) {}
     res.status(201).json({ success: true, data: created, message: 'Emergency case registered successfully' });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
@@ -1000,6 +1035,11 @@ async function createBill(req, res) {
     syncMemoryCache();
 
     const created = await get('SELECT * FROM bills WHERE id = ?', [billId]);
+    try {
+      GoogleSheetsService.syncBill(created).catch(() => {});
+      scheduleSavePersistentBackup();
+    } catch (e) {}
+
     res.status(201).json({ success: true, data: { ...created, items }, message: 'Invoice created successfully' });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
@@ -1030,6 +1070,11 @@ async function recordPayment(req, res) {
     syncMemoryCache();
 
     const updated = await get('SELECT * FROM bills WHERE id = ?', [id]);
+    try {
+      GoogleSheetsService.syncBill(updated).catch(() => {});
+      scheduleSavePersistentBackup();
+    } catch (e) {}
+
     res.json({ success: true, data: updated, message: 'Payment recorded successfully' });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
@@ -1291,6 +1336,7 @@ module.exports = {
   listPatients,
   createPatient,
   getPatientProfile,
+  deletePatient,
   listDoctors,
   createDoctor,
   updateDoctor,

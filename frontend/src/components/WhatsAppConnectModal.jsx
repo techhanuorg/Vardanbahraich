@@ -214,10 +214,6 @@ export default function WhatsAppConnectModal({ isOpen, onClose }) {
                   <span className="font-semibold text-slate-900">Hospital Profile:</span>{' '}
                   <span>{session.sessionName || 'Vardan Hospital WhatsApp Official'}</span>
                 </p>
-                <p>
-                  <span className="font-semibold text-slate-900">Engine:</span>{' '}
-                  <span>{session.deviceModel || 'WhatsApp Web Baileys Engine'}</span>
-                </p>
                 {session.connectedAt && (
                   <p>
                     <span className="font-semibold text-slate-900">Connected Since:</span>{' '}
