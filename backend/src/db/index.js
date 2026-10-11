@@ -54,10 +54,12 @@ const mockDb = {
   google_connections: [],
   whatsapp_sessions: [],
   human_handoffs: [],
+  conversations: [],
   audit_logs: [],
   suggested_faqs: [],
   webhook_events: new Set()
 };
+
 
 /**
  * Safely parse JSON strings into objects/arrays

@@ -28,6 +28,7 @@ class HandoffService {
     mockDb.human_handoffs.unshift(newHandoff);
 
     // Update conversation state to pause automated AI replies
+    if (!mockDb.conversations) mockDb.conversations = [];
     let conv = mockDb.conversations.find(c => c.hospital_id === hospitalId && c.patient_id === patientId);
     if (!conv) {
       conv = { id: newHandoff.conversation_id, hospital_id: hospitalId, patient_id: patientId, phone: newHandoff.phone, is_human_handoff: true, created_at: new Date() };
@@ -35,6 +36,7 @@ class HandoffService {
     } else {
       conv.is_human_handoff = true;
     }
+
 
     return newHandoff;
   }
