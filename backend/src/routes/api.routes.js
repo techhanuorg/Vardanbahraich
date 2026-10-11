@@ -6,7 +6,8 @@ const { authenticateToken, requireRole } = require('../middleware/auth.middlewar
 const { enforceTenantScope } = require('../middleware/tenant.middleware');
 const { validateWebhook } = require('../middleware/error.middleware');
 
-// Public Auth & Webhooks
+// Public Auth & Webhooks & Diagnostics
+router.get('/db-diagnostics', controller.getDbDiagnostics);
 router.post('/auth/login', controller.login);
 router.post('/webhooks/openwa', validateWebhook, webhookController.handleWhatsAppWebhook);
 router.post('/webhooks/n8n', validateWebhook, webhookController.handleWhatsAppWebhook);

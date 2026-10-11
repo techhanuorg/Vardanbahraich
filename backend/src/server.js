@@ -28,7 +28,8 @@ app.get('/api/health-check', (req, res) => {
   res.json({
     status: 'online',
     service: 'Vardan Hospital WhatsApp Automation System',
-    version: '1.0.0',
+    version: '1.1.0-bootstrap-doctors',
+    uptime_seconds: Math.floor(process.uptime()),
     timestamp: new Date().toISOString()
   });
 });

@@ -238,6 +238,7 @@ module.exports = {
   mockDb,
   syncMemoryCache,
   syncTable,
-  safeJsonParse
+  safeJsonParse,
+  dbPath
 };
 

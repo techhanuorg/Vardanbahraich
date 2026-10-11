@@ -1082,6 +1082,106 @@ module.exports = {
   createExpense,
   deleteExpense,
   listStaff,
+async function getDbDiagnostics(req, res) {
+  try {
+    const { get, all, run, dbPath } = require('../db');
+    const tables = await all("SELECT name FROM sqlite_master WHERE type='table'");
+    const docRows = await all("SELECT id, name, hospital_id, status FROM doctors");
+    const hospRows = await all("SELECT id, name, status FROM hospitals");
+    const deptRows = await all("SELECT id, name, hospital_id FROM departments");
+    let insertTest = 'OK';
+    try {
+      await run("INSERT INTO doctors (id, hospital_id, department_id, name, specialization, consultation_fee, status) VALUES ('doc_diag_test', 'hosp_techhanu_001', 'dept_genmed', 'Diag Test', 'General', 100, 'active')");
+      await run("DELETE FROM doctors WHERE id = 'doc_diag_test'");
+    } catch (e) {
+      insertTest = 'INSERT ERROR: ' + e.message;
+    }
+    res.json({
+      success: true,
+      dbPath,
+      cwd: process.cwd(),
+      tables: tables.map(t => t.name),
+      hospitalCount: hospRows.length,
+      hospitals: hospRows,
+      departmentCount: deptRows.length,
+      departments: deptRows,
+      doctorCount: docRows.length,
+      doctors: docRows,
+      insertTest
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message, stack: err.stack });
+  }
+}
+
+module.exports = {
+  getDbDiagnostics,
+  login,
+  getWhatsAppStatus,
+  generateWhatsAppQR,
+  generateWhatsAppPairingCode,
+  connectWhatsAppSession,
+  disconnectWhatsAppSession,
+  listPatients,
+  createPatient,
+  getPatientProfile,
+  listDoctors,
+  createDoctor,
+  updateDoctor,
+  deleteDoctor,
+  getAvailableSlots,
+  listAppointments,
+  bookAppointment,
+  updateAppointmentStatus,
+  listFollowups,
+  createFollowup,
+  updateFollowup,
+  requestPrescriptionFollowup,
+  triggerFollowupReminder,
+  previewImport,
+  confirmImport,
+  getGoogleConnection,
+  syncGoogleSheets,
+  listCampaigns,
+  createCampaign,
+  dispatchCampaign,
+  getHandoffQueue,
+  resolveHandoff,
+  getSystemHealth,
+  getDashboardSummary,
+  getReportsSummary,
+  listHospitals,
+  getAuditLogs,
+  testWhatsAppChat,
+  listFaqs,
+  createFaq,
+  updateFaq,
+  deleteFaq,
+  listSuggestedFaqs,
+  approveSuggestedFaq,
+  rejectSuggestedFaq,
+  listWards,
+  listBeds,
+  allocateBed,
+  dischargeBed,
+  listEmergencyCases,
+  createEmergencyCase,
+  updateEmergencyCase,
+  listBills,
+  createBill,
+  recordPayment,
+  listPayments,
+  listLabTests,
+  listLabOrders,
+  createLabOrder,
+  updateLabOrder,
+  listRadiologyOrders,
+  createRadiologyOrder,
+  updateRadiologyOrder,
+  listExpenses,
+  createExpense,
+  deleteExpense,
+  listStaff,
   createStaff,
   updateStaff,
   deleteStaff
