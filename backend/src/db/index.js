@@ -23,6 +23,7 @@ const sqliteDb = new sqlite3.Database(dbPath, (err) => {
 // Configure SQLite for high performance and integrity
 sqliteDb.run('PRAGMA foreign_keys = ON;');
 sqliteDb.run('PRAGMA journal_mode = WAL;');
+sqliteDb.run('PRAGMA busy_timeout = 5000;');
 
 // In-Memory Data Store (Synchronized with SQLite)
 const mockDb = {
@@ -119,10 +120,21 @@ function syncMemoryCache() {
 syncMemoryCache();
 
 /**
+ * Helper to ensure database operations never hang indefinitely
+ */
+function withTimeout(promise, ms = 4000) {
+  let timer;
+  const timeoutPromise = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`Database operation timed out after ${ms}ms`)), ms);
+  });
+  return Promise.race([promise, timeoutPromise]).finally(() => clearTimeout(timer));
+}
+
+/**
  * Execute a query with support for both PostgreSQL ($1, $2) and SQLite (?) placeholders
  */
 function query(sql, params = []) {
-  return new Promise((resolve, reject) => {
+  return withTimeout(new Promise((resolve, reject) => {
     const normalizedSql = sql.replace(/\$\d+/g, '?');
     const trimmed = normalizedSql.trim().toUpperCase();
     const isReturning = /\bRETURNING\b/i.test(normalizedSql);
@@ -138,47 +150,48 @@ function query(sql, params = []) {
         resolve({ rows: [], rowCount: this.changes, lastID: this.lastID });
       });
     }
-  });
+  }));
 }
 
 /**
  * Fetch a single row
  */
 function get(sql, params = []) {
-  return new Promise((resolve, reject) => {
+  return withTimeout(new Promise((resolve, reject) => {
     const normalizedSql = sql.replace(/\$\d+/g, '?');
     sqliteDb.get(normalizedSql, params, (err, row) => {
       if (err) return reject(err);
       resolve(row || null);
     });
-  });
+  }));
 }
 
 /**
  * Fetch all matching rows
  */
 function all(sql, params = []) {
-  return new Promise((resolve, reject) => {
+  return withTimeout(new Promise((resolve, reject) => {
     const normalizedSql = sql.replace(/\$\d+/g, '?');
     sqliteDb.all(normalizedSql, params, (err, rows) => {
       if (err) return reject(err);
       resolve(rows || []);
     });
-  });
+  }));
 }
 
 /**
  * Execute INSERT/UPDATE/DELETE statement
  */
 function run(sql, params = []) {
-  return new Promise((resolve, reject) => {
+  return withTimeout(new Promise((resolve, reject) => {
     const normalizedSql = sql.replace(/\$\d+/g, '?');
     sqliteDb.run(normalizedSql, params, function (err) {
       if (err) return reject(err);
       resolve({ lastID: this.lastID, changes: this.changes });
     });
-  });
+  }));
 }
+
 
 /**
  * Atomic transaction wrapper
