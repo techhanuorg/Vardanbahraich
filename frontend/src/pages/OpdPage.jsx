@@ -59,10 +59,6 @@ export default function OpdPage() {
 
       const docList = Array.isArray(docRes.data?.data) ? docRes.data.data : [];
       setDoctors(docList);
-      if (docList.length > 0 && !regDoctorId) {
-        setRegDoctorId(docList[0].id);
-        setRegFee(docList[0].consultation_fee || 400);
-      }
 
       const patList = Array.isArray(patRes.data?.data) 
         ? patRes.data.data 
@@ -91,10 +87,8 @@ export default function OpdPage() {
     setManualAge('');
     setManualGender('Male');
     setRegPatientId(patients.length > 0 ? patients[0].id : '');
-    if (doctors.length > 0) {
-      setRegDoctorId(doctors[0].id);
-      setRegFee(doctors[0].consultation_fee || 400);
-    }
+    setRegDoctorId('');
+    setRegFee(400);
     setRegPaymentMode('Cash');
     setRegChiefComplaint('');
     setRegSendWhatsApp(true);
@@ -103,12 +97,20 @@ export default function OpdPage() {
 
   const handleDoctorChange = (docId) => {
     setRegDoctorId(docId);
+    if (!docId) {
+      setRegFee(400);
+      return;
+    }
     const doc = doctors.find(d => d.id === docId);
     if (doc) setRegFee(doc.consultation_fee || 400);
   };
 
   const handleRegisterSubmit = async (e) => {
     e.preventDefault();
+    if (!regDoctorId) {
+      alert('Kripya Consulting Doctor select karein.');
+      return;
+    }
     setRegSubmitting(true);
 
     try {
@@ -151,7 +153,7 @@ export default function OpdPage() {
         patientId: finalPatientId,
         patientName: finalPatientName,
         patientPhone: finalPhone,
-        doctorId: regDoctorId || (doctors[0]?.id || 'doc_amit_sharma'),
+        doctorId: regDoctorId,
         appointmentDate: todayStr,
         appointmentTime: nowTime + ':00',
         bookingSource: 'reception_opd',
@@ -620,13 +622,15 @@ export default function OpdPage() {
               <div>
                 <label className="font-semibold text-gray-700 block mb-1">Consulting Doctor *</label>
                 <select
+                  required
                   value={regDoctorId}
                   onChange={(e) => handleDoctorChange(e.target.value)}
                   className="border border-gray-300 rounded px-2.5 py-1.5 text-xs bg-white w-full font-medium"
                 >
+                  <option value="">-- Select Doctor --</option>
                   {doctors.map(d => (
                     <option key={d.id} value={d.id}>
-                      {d.name} ({d.specialization || 'General'}) • Fee: ₹{d.consultation_fee || 400}
+                      {d.name} ({d.specialization || d.department || 'General'}) • Fee: ₹{d.consultation_fee || 400}
                     </option>
                   ))}
                 </select>

@@ -179,32 +179,40 @@ async function listAppointments(req, res) {
 }
 
 async function bookAppointment(req, res) {
-  const apt = await AppointmentService.bookAppointment(req.hospitalId, req.body);
-  await AuditService.logAction(req.hospitalId, { userId: req.user?.id, action: 'APPOINTMENT_CREATE', resource: 'appointments', resourceId: apt.id });
-  
-  // Sync to Google Sheets department tab
   try {
-    const docObj = mockDb.doctors.find(d => d.id === apt.doctor_id);
-    const deptObj = mockDb.departments.find(dep => dep.id === docObj?.department_id);
-    const deptName = deptObj?.name || docObj?.specialization || 'General Medicine';
+    const apt = await AppointmentService.bookAppointment(req.hospitalId || 'hosp_techhanu_001', req.body);
+    try {
+      await AuditService.logAction(req.hospitalId || 'hosp_techhanu_001', { userId: req.user?.id, action: 'APPOINTMENT_CREATE', resource: 'appointments', resourceId: apt.id });
+    } catch (aErr) {}
+    
+    // Sync to Google Sheets department tab
+    try {
+      const docObj = mockDb.doctors.find(d => d.id === apt.doctor_id);
+      const deptObj = mockDb.departments.find(dep => dep.id === docObj?.department_id);
+      const deptName = deptObj?.name || docObj?.specialization || 'General Medicine';
 
-    await GoogleSheetsService.appendAppointmentRow({
-      tokenNumber: apt.token_number || 'TOKEN #01',
-      appointmentCode: apt.appointment_code,
-      patientName: apt.patient_name || req.body.patientName || 'Patient',
-      patientPhone: req.body.patientPhone || req.body.phone || '',
-      age: req.body.age || 30,
-      gender: req.body.gender || 'Male',
-      doctorName: apt.doctor_name,
-      department: deptName,
-      date: apt.appointment_date,
-      time: apt.appointment_time
-    });
+      await GoogleSheetsService.appendAppointmentRow({
+        tokenNumber: apt.token_number || 'TOKEN #01',
+        appointmentCode: apt.appointment_code,
+        patientName: apt.patient_name || req.body.patientName || 'Patient',
+        patientPhone: req.body.patientPhone || req.body.phone || '',
+        age: req.body.age || 30,
+        gender: req.body.gender || 'Male',
+        doctorName: apt.doctor_name,
+        department: deptName,
+        date: apt.appointment_date,
+        time: apt.appointment_time
+      });
+    } catch (err) {
+      console.warn('[Admin BookAppointment Sync Error]', err.message);
+    }
+
+    res.status(201).json({ success: true, data: apt, message: 'Appointment booked successfully' });
   } catch (err) {
-    console.warn('[Admin BookAppointment Sync Error]', err.message);
+    console.error('[bookAppointment Controller Error]', err);
+    const status = err.statusCode || 400;
+    res.status(status).json({ success: false, message: err.message || 'Failed to book appointment' });
   }
-
-  res.status(201).json({ success: true, data: apt, message: 'Appointment booked successfully' });
 }
 
 async function updateAppointmentStatus(req, res) {

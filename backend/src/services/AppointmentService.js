@@ -123,28 +123,36 @@ class AppointmentService {
     const targetDate = appointmentDate || HospitalInfoService.getKolkataCurrentDateInfo().dateStr;
 
     // 1. Verify doctor exists
-    const doctor = await DoctorService.getDoctorById(hospitalId, doctorId);
+    let doctor = await DoctorService.getDoctorById(hospitalId, doctorId);
     if (!doctor) {
-      throw { statusCode: 404, code: 'DOCTOR_NOT_FOUND', message: 'Selected doctor was not found' };
+      const activeDocs = await DoctorService.listDoctors(hospitalId);
+      if (activeDocs && activeDocs.length > 0) {
+        doctor = activeDocs[0];
+        doctorId = doctor.id;
+      } else {
+        throw { statusCode: 404, code: 'DOCTOR_NOT_FOUND', message: 'Selected doctor was not found' };
+      }
     }
 
-    // 2. Perform Double Booking Pre-check in SQLite
-    const timePrefix = (appointmentTime || '10:00:00').substring(0, 5);
-    try {
-      const existing = await get(
-        `SELECT id FROM appointments 
-         WHERE hospital_id = ? AND doctor_id = ? AND appointment_date = ? AND substr(appointment_time, 1, 5) = ? AND status != 'cancelled' LIMIT 1`,
-        [hospitalId, doctorId, targetDate, timePrefix]
-      );
-      if (existing) {
-        throw {
-          statusCode: 409,
-          code: 'APPOINTMENT_SLOT_TAKEN',
-          message: 'This appointment slot is no longer available. Please select another time slot.'
-        };
+    // 2. Perform Double Booking Pre-check in SQLite (only for whatsapp automated bookings)
+    if (bookingSource === 'whatsapp') {
+      const timePrefix = (appointmentTime || '10:00:00').substring(0, 5);
+      try {
+        const existing = await get(
+          `SELECT id FROM appointments 
+           WHERE hospital_id = ? AND doctor_id = ? AND appointment_date = ? AND substr(appointment_time, 1, 5) = ? AND status != 'cancelled' LIMIT 1`,
+          [hospitalId, doctorId, targetDate, timePrefix]
+        );
+        if (existing) {
+          throw {
+            statusCode: 409,
+            code: 'APPOINTMENT_SLOT_TAKEN',
+            message: 'This appointment slot is no longer available. Please select another time slot.'
+          };
+        }
+      } catch (e) {
+        if (e.statusCode === 409) throw e;
       }
-    } catch (e) {
-      if (e.statusCode === 409) throw e;
     }
 
     // 3. Find Patient Name

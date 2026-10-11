@@ -10,6 +10,7 @@ export default function AppointmentsPage() {
   const [timeFilter, setTimeFilter] = useState('All');
   const [doctorFilter, setDoctorFilter] = useState('All');
   const [showAddModal, setShowAddModal] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [newApt, setNewApt] = useState({
     patientName: '',
     phone: '',
@@ -17,7 +18,7 @@ export default function AppointmentsPage() {
     gender: 'Male',
     doctorId: '',
     appointmentDate: new Date().toISOString().split('T')[0],
-    appointmentTime: '11:30:00'
+    appointmentTime: '11:00:00'
   });
 
   const fetchAppointments = async () => {
@@ -44,21 +45,42 @@ export default function AppointmentsPage() {
 
   const handleAddApt = async (e) => {
     e.preventDefault();
-    if (!newApt.patientName) return;
+    if (!newApt.patientName.trim()) {
+      alert('Kripya Patient ka Naam likhein.');
+      return;
+    }
+    if (!newApt.doctorId) {
+      alert('Kripya Doctor select karein.');
+      return;
+    }
+    setSubmitting(true);
     try {
       await api.post('/appointments', {
-        doctorId: newApt.doctorId || (doctors[0]?.id || 'doc_amit_sharma'),
-        patientName: newApt.patientName,
-        phone: newApt.phone,
-        age: newApt.age,
-        gender: newApt.gender,
+        doctorId: newApt.doctorId,
+        patientName: newApt.patientName.trim(),
+        patientPhone: newApt.phone.trim(),
+        phone: newApt.phone.trim(),
+        age: Number(newApt.age) || 30,
+        gender: newApt.gender || 'Male',
         appointmentDate: newApt.appointmentDate,
-        appointmentTime: newApt.appointmentTime
+        appointmentTime: newApt.appointmentTime || '11:00:00',
+        bookingSource: 'manual'
       });
-      fetchAppointments();
+      await fetchAppointments();
       setShowAddModal(false);
+      setNewApt({
+        patientName: '',
+        phone: '',
+        age: 30,
+        gender: 'Male',
+        doctorId: '',
+        appointmentDate: new Date().toISOString().split('T')[0],
+        appointmentTime: '11:00:00'
+      });
     } catch (err) {
-      console.error('Failed to book appointment:', err);
+      alert('Appointment book karne me error: ' + (err.response?.data?.message || err.message));
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -187,14 +209,18 @@ export default function AppointmentsPage() {
                   />
                 </div>
                 <div>
-                  <label className="font-semibold text-gray-700 mb-1 block">Doctor</label>
+                  <label className="font-semibold text-gray-700 mb-1 block">Doctor *</label>
                   <select 
+                    required
                     value={newApt.doctorId} 
                     onChange={(e) => setNewApt({ ...newApt, doctorId: e.target.value })} 
-                    className="admin-input"
+                    className="admin-input font-medium"
                   >
+                    <option value="">-- Select Doctor --</option>
                     {doctors.map(d => (
-                      <option key={d.id} value={d.id}>{d.name}</option>
+                      <option key={d.id} value={d.id}>
+                        {d.name} ({d.specialization || d.department || 'General'})
+                      </option>
                     ))}
                   </select>
                 </div>
@@ -223,7 +249,9 @@ export default function AppointmentsPage() {
 
               <div className="pt-3 flex justify-end space-x-2 border-t border-gray-200">
                 <button type="button" onClick={() => setShowAddModal(false)} className="btn-secondary">Cancel</button>
-                <button type="submit" className="btn-primary">Book Appointment</button>
+                <button type="submit" disabled={submitting} className="btn-primary">
+                  {submitting ? 'Booking Appointment...' : 'Book Appointment'}
+                </button>
               </div>
             </form>
           </div>
