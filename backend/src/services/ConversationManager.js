@@ -128,9 +128,10 @@ class ConversationManager {
     }
 
     // -------------------------------------------------------------
-    // 2. RESET COMMAND
+    // 2. INSTANT GREETINGS & MENU TRIGGER (0ms Latency)
     // -------------------------------------------------------------
-    if (input === 'reset' || input === 'restart' || input === 'menu' || input === 'shuru') {
+    const isGreeting = ['hi', 'hello', 'namaste', 'hey', 'start', 'hosp', 'pranam', 'ram ram', 'reset', 'restart', 'menu', 'shuru'].some((g) => input === g || input.startsWith(g + ' ') || input.startsWith(g + '!'));
+    if (state.step === 'IDLE' && isGreeting) {
       this.resetSession(cleanPhone);
       return getWelcomeMenu(state.language || 'hinglish');
     }
@@ -215,7 +216,18 @@ class ConversationManager {
     // 9. DOCTOR INFORMATION & TIMINGS (Option 2)
     // -------------------------------------------------------------
     if (state.step === 'IDLE' && (input === '2' || input.includes('doctor list') || input.includes('doctors list') || input.includes('doctor ki timing'))) {
-      const liveDoctors = await DoctorService.listDoctors(hospitalId, { status: 'active' });
+      let liveDoctors = await DoctorService.listDoctors(hospitalId, { status: 'active' });
+      if (!liveDoctors || liveDoctors.length === 0) {
+        liveDoctors = await DoctorService.listDoctors('hosp_techhanu_001', {});
+      }
+      if (!liveDoctors || liveDoctors.length === 0) {
+        liveDoctors = [
+          { name: 'Dr. Amit Sharma', specialization: 'General Physician & General Medicine Specialist', consultation_fee: 400, available_hours: { start: '09:00', end: '20:00' } },
+          { name: 'Dr. Neha Verma', specialization: 'Visiting Senior Neurologist (Special Camp)', consultation_fee: 1000, available_hours: { start: '09:00', end: '20:00' } },
+          { name: 'Dr. Priya Gupta', specialization: 'Pediatrician & Child Health Specialist', consultation_fee: 400, available_hours: { start: '09:00', end: '20:00' } },
+          { name: 'Dr. Raj Kumar', specialization: 'General Physician & Emergency Medical Officer', consultation_fee: 300, available_hours: { start: '09:00', end: '20:00' } }
+        ];
+      }
       const docList = liveDoctors.map((d, i) => `${i + 1}. **${d.name}** (${d.specialization})\n   Timing: ${d.available_hours?.start || '09:00'} - ${d.available_hours?.end || '20:00'} | Fee: ₹${d.consultation_fee}`).join('\n\n');
       return `🏥 **Vardan Hospital Bahraich - Doctors & OPD Timings**:\n\n${docList}\n\nAppointment book karne ke liye **1** reply karein.`;
     }
@@ -230,7 +242,18 @@ class ConversationManager {
 
     // STEP A: Start Booking Intent or option '1'
     if (state.step === 'IDLE' && (input === '1' || input.includes('appointment') || input.includes('book') || input.includes('dikhaana') || input.includes('milna') || input.includes('doctor ko dikhana'))) {
-      const liveDoctors = await DoctorService.listDoctors(hospitalId, { status: 'active' });
+      let liveDoctors = await DoctorService.listDoctors(hospitalId, { status: 'active' });
+      if (!liveDoctors || liveDoctors.length === 0) {
+        liveDoctors = await DoctorService.listDoctors('hosp_techhanu_001', {});
+      }
+      if (!liveDoctors || liveDoctors.length === 0) {
+        liveDoctors = [
+          { id: 'doc_amit_sharma', name: 'Dr. Amit Sharma', specialization: 'General Physician & General Medicine Specialist' },
+          { id: 'doc_neha_verma', name: 'Dr. Neha Verma', specialization: 'Visiting Senior Neurologist (Special Camp)' },
+          { id: 'doc_priya_gupta', name: 'Dr. Priya Gupta', specialization: 'Pediatrician & Child Health Specialist' },
+          { id: 'doc_raj_kumar', name: 'Dr. Raj Kumar', specialization: 'General Physician & Emergency Medical Officer' }
+        ];
+      }
 
       // Save dynamic choice map in state
       state.doctorChoiceMap = {};

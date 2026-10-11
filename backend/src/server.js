@@ -87,6 +87,14 @@ app.listen(PORT, () => {
   console.log(`📩 Webhook Endpoint:  http://localhost:${PORT}/api/webhooks/openwa`);
   console.log(`====================================================`);
 
+  // Database Bootstrap & Self-Healing Integrity Check
+  try {
+    const { bootstrapDatabase } = require('./db/bootstrap');
+    bootstrapDatabase();
+  } catch (err) {
+    console.error('Failed to run database bootstrap:', err.message);
+  }
+
   // Start Appointment Reminder Scheduler
   try {
     const ReminderScheduler = require('./services/ReminderScheduler');

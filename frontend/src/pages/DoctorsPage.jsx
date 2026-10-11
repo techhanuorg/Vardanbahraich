@@ -132,21 +132,36 @@ export default function DoctorsPage() {
     // ⚡ INSTANT OPTIMISTIC UPDATE: Close modal immediately (0ms)
     setShowAddModal(false);
 
+    const payload = {
+      ...formData,
+      department_id: formData.department?.toLowerCase().includes('neuro') ? 'dept_neuro' :
+                     formData.department?.toLowerCase().includes('ped') ? 'dept_pedia' :
+                     formData.department?.toLowerCase().includes('emerg') ? 'dept_emergency' : 'dept_genmed',
+      languages: typeof formData.languages === 'string' ? formData.languages.split(',').map(s => s.trim()) : formData.languages
+    };
+
     if (editingDoc) {
       // Instantly update state
       const updated = { ...editingDoc, ...formData };
       setDoctors(prev => prev.map(d => d.id === editingDoc.id ? updated : d));
-      api.put(`/doctors/${editingDoc.id}`, formData).catch(err => console.warn(err));
+      api.put(`/doctors/${editingDoc.id}`, payload).catch(err => {
+        console.error('Failed to update doctor:', err);
+        loadDoctors();
+      });
     } else {
       // Instantly prepend new doctor card
       const tempId = 'doc_' + Date.now();
       const newObj = { id: tempId, ...formData, status: 'active' };
       setDoctors(prev => [newObj, ...prev]);
-      api.post('/doctors', formData).then(res => {
+      api.post('/doctors', payload).then(res => {
         if (res.data?.data?.id) {
           setDoctors(prev => prev.map(d => d.id === tempId ? res.data.data : d));
         }
-      }).catch(err => console.warn(err));
+      }).catch(err => {
+        console.error('Failed to save doctor to backend:', err);
+        setDoctors(prev => prev.filter(d => d.id !== tempId));
+        alert('Server warning: Doctor could not be saved to database: ' + (err.response?.data?.message || err.message));
+      });
     }
   };
 
@@ -155,7 +170,10 @@ export default function DoctorsPage() {
     setDoctors(prev => prev.filter(d => d.id !== id));
     setDeletingDocId(null);
 
-    api.delete(`/doctors/${id}`).catch(err => console.warn(err));
+    api.delete(`/doctors/${id}`).catch(err => {
+      console.error('Failed to delete doctor:', err);
+      loadDoctors();
+    });
   };
 
   const toggleDoctorStatus = async (id) => {
@@ -166,7 +184,10 @@ export default function DoctorsPage() {
     // ⚡ INSTANT OPTIMISTIC UPDATE: Toggle badge immediately in 0ms!
     setDoctors(prev => prev.map(d => d.id === id ? { ...d, status: newStatus } : d));
 
-    api.put(`/doctors/${id}`, { status: newStatus }).catch(err => console.warn(err));
+    api.put(`/doctors/${id}`, { status: newStatus }).catch(err => {
+      console.error('Failed to update doctor status:', err);
+      loadDoctors();
+    });
   };
 
 
