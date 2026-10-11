@@ -179,6 +179,12 @@ class WhatsAppService {
 
           console.log(`[Baileys Inbound WhatsApp Message from ${targetJid} (${senderPhone})]: ${messageText}`);
 
+          // Immediate WhatsApp UX: Mark read & show typing indicator instantly
+          if (this.sock && this.sessionStatus === 'CONNECTED') {
+            this.sock.readMessages([msg.key]).catch(() => {});
+            this.sock.sendPresenceUpdate('composing', targetJid).catch(() => {});
+          }
+
           // Save Inbound Message to Live Store
           const inboundMsgObj = {
             id: 'msg_in_' + Date.now() + Math.random().toString(36).substr(2, 4),
@@ -198,6 +204,9 @@ class WhatsAppService {
             if (replyText) {
               console.log(`[Baileys Auto Reply -> ${targetJid}]: ${replyText}`);
               await this.sendText(targetJid, replyText);
+              if (this.sock && this.sessionStatus === 'CONNECTED') {
+                this.sock.sendPresenceUpdate('paused', targetJid).catch(() => {});
+              }
 
               // Save Outbound AI Reply to Live Store
               const outboundMsgObj = {

@@ -8,7 +8,8 @@ const FaqService = require('./FaqService');
 class AIService {
   constructor() {
     this.provider = process.env.AI_PROVIDER || 'openrouter';
-    this.primaryModel = process.env.AI_MODEL || 'openai/gpt-4o-mini';
+    this.primaryModel = process.env.AI_MODEL || 'meta-llama/llama-3.1-8b-instruct';
+    this.responseCache = new Map();
 
     this.geminiKeyPool = [];
     for (let i = 1; i <= 50; i++) {
@@ -212,20 +213,33 @@ CRITICAL NO-HALLUCINATION RULE:
 4. Do NOT make up any hospital information.`;
 
     let replyText = null;
-    if (this.provider === 'openrouter') {
-      replyText = await this.callOpenRouter(userMessage, systemPrompt);
-      if (!replyText) {
-        replyText = await this.callGemini(userMessage, systemPrompt);
-      }
-    } else {
-      replyText = await this.callGemini(userMessage, systemPrompt);
-      if (!replyText) {
-        replyText = await this.callOpenRouter(userMessage, systemPrompt);
-      }
+    const cacheKey = `${lang}_${input}`;
+    if (this.responseCache.has(cacheKey)) {
+      replyText = this.responseCache.get(cacheKey);
     }
 
     if (!replyText) {
-      replyText = this.generateLowLiteracyReply(intentResult.intent, {}, lang);
+      if (this.geminiKeyPool.length > 0 && this.provider === 'gemini') {
+        replyText = await this.callGemini(userMessage, systemPrompt);
+      }
+      if (!replyText) {
+        replyText = await this.callOpenRouter(userMessage, systemPrompt);
+      }
+      if (!replyText && this.geminiKeyPool.length > 0) {
+        replyText = await this.callGemini(userMessage, systemPrompt);
+      }
+
+      if (!replyText) {
+        replyText = this.generateLowLiteracyReply(intentResult.intent, {}, lang);
+      }
+
+      if (replyText) {
+        this.responseCache.set(cacheKey, replyText);
+        if (this.responseCache.size > 200) {
+          const firstKey = this.responseCache.keys().next().value;
+          this.responseCache.delete(firstKey);
+        }
+      }
     }
 
 
@@ -420,10 +434,10 @@ CRITICAL NO-HALLUCINATION RULE:
   async callOpenRouter(userMessage, systemPrompt) {
     if (this.openrouterKeyPool.length === 0) return null;
 
-    // Use fast, verified, high-performance models
+    // Use fast, verified, high-performance models (Llama 3.1 8B is ~700ms, GPT-4o-mini is ~1.5s)
     const modelsToTry = [
-      'openai/gpt-4o-mini',       // Lightning-fast (<1s response)
-      'google/gemini-2.5-flash'   // Quality fallback (~1.5s)
+      'meta-llama/llama-3.1-8b-instruct',
+      'openai/gpt-4o-mini'
     ];
 
     for (let attempt = 0; attempt < Math.min(this.openrouterKeyPool.length, 3); attempt++) {
@@ -441,7 +455,7 @@ CRITICAL NO-HALLUCINATION RULE:
                 { role: 'user', content: userMessage }
               ],
               temperature: 0.2,
-              max_tokens: 300
+              max_tokens: 160
             },
             {
               headers: {
@@ -450,7 +464,7 @@ CRITICAL NO-HALLUCINATION RULE:
                 'X-Title': 'Vardan Hospital WhatsApp',
                 'Content-Type': 'application/json'
               },
-              timeout: 4500 // Quick 4.5s timeout prevents any user hang
+              timeout: 3500 // Quick 3.5s timeout prevents any user hang
             }
           );
 
@@ -459,7 +473,7 @@ CRITICAL NO-HALLUCINATION RULE:
             return content.trim();
           }
         } catch (err) {
-          // If 429 rate limit or error, quickly try next
+          // If error, quickly try next
         }
       }
     }
