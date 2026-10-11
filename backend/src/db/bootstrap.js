@@ -272,10 +272,13 @@ async function bootstrapDatabase() {
     if (!deptRows || deptRows.length === 0) {
       console.log('🌱 [Database Bootstrap] Seeding default hospital departments...');
       const depts = [
-        ['dept_genmed', 'hosp_techhanu_001', 'General Medicine', 'Primary Care, Fever & General Physician OPD', 'Dr. Amit Sharma'],
-        ['dept_neuro', 'hosp_techhanu_001', 'Neurology', 'Brain & Nerve Care Visiting Specialist Camps', 'Dr. Neha Verma'],
-        ['dept_emergency', 'hosp_techhanu_001', 'Emergency Care', '24x7 Critical Care & Accident Response', 'Dr. Raj Kumar'],
-        ['dept_pedia', 'hosp_techhanu_001', 'Pediatrics', 'Child Health, Newborn Care & Immunization', 'Dr. Priya Gupta']
+        ['dept_genmed', 'hosp_techhanu_001', 'General Medicine & Fever Clinic', 'Primary Care, Fever & General Physician OPD', 'Dr. Naseeb Ali'],
+        ['dept_neuro', 'hosp_techhanu_001', 'Neurology', 'Brain & Nerve Care Visiting Specialist (KGMU)', 'Dr. Atul Kumar Pandey'],
+        ['dept_uro', 'hosp_techhanu_001', 'Urology & Renal Transplant', 'Kidney Stone, Prostate & Uro Surgery', 'Dr. Praveen Kumar Jha'],
+        ['dept_ortho', 'hosp_techhanu_001', 'Orthopedics & Joint Replacement', 'Bones, Joint & Spine Care Specialist', 'Dr. M. S. Siddiqui'],
+        ['dept_surgery', 'hosp_techhanu_001', 'Laparoscopic Surgery', 'Minimally Invasive General & Laparoscopic Surgery', 'Dr. Afzal Ansari'],
+        ['dept_emergency', 'hosp_techhanu_001', 'Emergency & Critical Care', '24x7 Critical Care & Accident Response', 'Dr. Pramod Tiwari'],
+        ['dept_pedia', 'hosp_techhanu_001', 'Pediatrics', 'Child Health, Newborn Care & Immunization', 'Specialist On Call']
       ];
       for (const d of depts) {
         await run(
@@ -286,75 +289,125 @@ async function bootstrapDatabase() {
       }
     }
 
-    // 3. Ensure official doctors exist
+    // 3. Ensure official real Vardan Hospital doctors exist (purging legacy dummy doctors)
+    await run("DELETE FROM doctors WHERE id IN ('doc_amit_sharma', 'doc_neha_verma', 'doc_raj_kumar', 'doc_priya_gupta')");
+
     const docCountRow = await get('SELECT count(*) as cnt FROM doctors WHERE hospital_id = ?', ['hosp_techhanu_001']);
     const docCount = docCountRow ? docCountRow.cnt : 0;
 
     if (docCount === 0) {
-      console.log('🌱 [Database Bootstrap] Seeding 4 official Vardan Hospital doctors...');
+      console.log('🌱 [Database Bootstrap] Seeding 7 official real Vardan Hospital doctors...');
       const officialDoctors = [
         {
-          id: 'doc_amit_sharma',
+          id: 'doc_praveen_jha',
           hospital_id: 'hosp_techhanu_001',
-          department_id: 'dept_genmed',
-          name: 'Dr. Amit Sharma',
-          photo_url: 'https://images.unsplash.com/photo-1622253692010-333f2da6031d?w=400&auto=format&fit=crop&q=80',
-          specialization: 'General Physician & General Medicine Specialist',
-          qualification: 'MBBS, MD',
+          department_id: 'dept_uro',
+          name: 'Dr. Praveen Kumar Jha',
+          photo_url: '/doctors/dr_praveen_jha.jpg',
+          specialization: 'Senior Urologist & Renal Transplant Specialist',
+          qualification: 'MBBS, MS (General Surgery), MCh (Urology & Renal Transplant)',
+          experience_years: 14,
+          languages: JSON.stringify(['Hindi', 'English']),
+          consultation_fee: 500.00,
+          bio: 'वरिष्ठ यूरोलॉजिस्ट एवं रीनल ट्रांसप्लांट विशेषज्ञ। गुर्दे की पथरी, प्रोस्टेट बढ़ना (BPH), UTI, लेप्रोस्कोपिक यूरोलॉजी सर्जरी, एवं पुरुष बांझपन उपचार।',
+          available_days: JSON.stringify(['Sunday']),
+          available_hours: JSON.stringify({ start: '09:00', end: '14:00', slot_duration_mins: 20 }),
+          status: 'active'
+        },
+        {
+          id: 'doc_ms_siddiqui',
+          hospital_id: 'hosp_techhanu_001',
+          department_id: 'dept_ortho',
+          name: 'Dr. M. S. Siddiqui',
+          photo_url: '/doctors/dr_ms_siddiqui.jpg',
+          specialization: 'Orthopedic & Joint Replacement Surgeon',
+          qualification: 'MBBS, DNB (ORTHO)',
           experience_years: 12,
           languages: JSON.stringify(['Hindi', 'English']),
-          consultation_fee: 400.00,
-          bio: 'Expert in General Medicine, infectious diseases, hypertension, and diabetes management.',
-          available_days: JSON.stringify(['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']),
-          available_hours: JSON.stringify({ start: '09:00', end: '20:00', slot_duration_mins: 20 }),
+          consultation_fee: 500.00,
+          bio: 'हड्डी एवं जोड़ रोग विशेषज्ञ। जोड़ों का दर्द, रीढ़ की हड्डी, स्पोर्ट्स इंजरी, जोड़ प्रत्यारोपण (Joint Replacement) एवं फिजियोथेरेपी।',
+          available_days: JSON.stringify(['Sunday']),
+          available_hours: JSON.stringify({ start: '12:00', end: '17:00', slot_duration_mins: 20 }),
           status: 'active'
         },
         {
-          id: 'doc_neha_verma',
+          id: 'doc_naseeb_ali',
           hospital_id: 'hosp_techhanu_001',
-          department_id: 'dept_neuro',
-          name: 'Dr. Neha Verma',
-          photo_url: 'https://images.unsplash.com/photo-1594824813566-88855ce7896c?w=400&auto=format&fit=crop&q=80',
-          specialization: 'Visiting Senior Neurologist (Special Camp)',
-          qualification: 'MBBS, MD, DM',
-          experience_years: 15,
-          languages: JSON.stringify(['Hindi', 'English']),
-          consultation_fee: 1000.00,
-          bio: 'Visiting neuro specialist for epilepsy, stroke rehabilitation, headaches, and nerve disorders.',
-          available_days: JSON.stringify(['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']),
-          available_hours: JSON.stringify({ start: '09:00', end: '20:00', slot_duration_mins: 20 }),
-          status: 'active'
-        },
-        {
-          id: 'doc_raj_kumar',
-          hospital_id: 'hosp_techhanu_001',
-          department_id: 'dept_emergency',
-          name: 'Dr. Raj Kumar',
-          photo_url: 'https://images.unsplash.com/photo-1537368910025-700350fe46c7?w=400&auto=format&fit=crop&q=80',
-          specialization: 'General Physician & Emergency Medical Officer',
+          department_id: 'dept_genmed',
+          name: 'Dr. Naseeb Ali',
+          photo_url: '/doctors/dr_naseeb_ali.jpg',
+          specialization: 'General Physician & Fever Clinic Specialist',
           qualification: 'MBBS',
           experience_years: 8,
           languages: JSON.stringify(['Hindi', 'English']),
           consultation_fee: 300.00,
-          bio: 'Emergency Medical Officer in charge of 24x7 trauma, critical care, and primary acute interventions.',
+          bio: 'जनरल फिजिशियन एवं फीवर क्लीनिक। तेज बुखार, डेंगू, मलेरिया, टाइफाइड, सिर दर्द, कमजोरी एवं सामान्य रोगों की जांच व उचित उपचार।',
           available_days: JSON.stringify(['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']),
           available_hours: JSON.stringify({ start: '09:00', end: '20:00', slot_duration_mins: 20 }),
           status: 'active'
         },
         {
-          id: 'doc_priya_gupta',
+          id: 'doc_atul_pandey',
           hospital_id: 'hosp_techhanu_001',
-          department_id: 'dept_pedia',
-          name: 'Dr. Priya Gupta',
-          photo_url: 'https://images.unsplash.com/photo-1559839734-2b71ea197ec2?w=400&auto=format&fit=crop&q=80',
-          specialization: 'Pediatrician & Child Health Specialist',
-          qualification: 'MBBS, DCH, MD',
+          department_id: 'dept_neuro',
+          name: 'Dr. Atul Kumar Pandey',
+          photo_url: '/doctors/dr_atul_pandey.jpg',
+          specialization: 'Consultant Neurologist (KGMU)',
+          qualification: 'MBBS, MD (Medicine), DM (Neurology, KGMU)',
+          experience_years: 15,
+          languages: JSON.stringify(['Hindi', 'English']),
+          consultation_fee: 800.00,
+          bio: 'वरिष्ठ न्यूरोलॉजिस्ट (Ex-Asst. Prof. KGMU Lucknow)। सिरदर्द, माइग्रेन, चक्कर आना, मिर्गी/दौरे, नसों की कमजोरी, स्ट्रोक/लकवा एवं रीढ़ रोग।',
+          available_days: JSON.stringify(['Sunday']),
+          available_hours: JSON.stringify({ start: '10:00', end: '16:00', slot_duration_mins: 20 }),
+          status: 'active'
+        },
+        {
+          id: 'doc_afzal_ansari',
+          hospital_id: 'hosp_techhanu_001',
+          department_id: 'dept_surgery',
+          name: 'Dr. Afzal Ansari',
+          photo_url: 'https://images.unsplash.com/photo-1622253692010-333f2da6031d?w=400&auto=format&fit=crop&q=80',
+          specialization: 'Consultant Laparoscopic Surgeon',
+          qualification: 'MBBS, MS (General Surgery)',
+          experience_years: 11,
+          languages: JSON.stringify(['Hindi', 'English']),
+          consultation_fee: 500.00,
+          bio: 'लेप्रोस्कोपिक एवं जनरल सर्जन। पित्त की थैली की पथरी, अपेंडिक्स, हार्निया, एवं दूरबीन विधि से अत्याधुनिक सर्जरी (प्रतिदिन दोपहर 1 से 3)।',
+          available_days: JSON.stringify(['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']),
+          available_hours: JSON.stringify({ start: '13:00', end: '15:00', slot_duration_mins: 20 }),
+          status: 'active'
+        },
+        {
+          id: 'doc_abid_ansari',
+          hospital_id: 'hosp_techhanu_001',
+          department_id: 'dept_genmed',
+          name: 'Dr. Abid Ansari',
+          photo_url: 'https://images.unsplash.com/photo-1537368910025-700350fe46c7?w=400&auto=format&fit=crop&q=80',
+          specialization: 'Consultant Physician (General Medicine)',
+          qualification: 'MBBS, MD (Medicine)',
           experience_years: 10,
           languages: JSON.stringify(['Hindi', 'English']),
           consultation_fee: 400.00,
-          bio: 'Comprehensive child healthcare, neonatal care, growth monitoring, and routine immunizations.',
+          bio: 'जनरल मेडिसिन विशेषज्ञ। गंभीर आंतरिक रोग, डायबिटीज, हाई ब्लड प्रेशर, एवं क्रॉनिक इन्फेक्शन विशेषज्ञ (उपलब्धता: ऑन कॉल / कॉन कॉल)।',
           available_days: JSON.stringify(['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']),
-          available_hours: JSON.stringify({ start: '09:00', end: '20:00', slot_duration_mins: 20 }),
+          available_hours: JSON.stringify({ start: '10:00', end: '18:00', slot_duration_mins: 20 }),
+          status: 'active'
+        },
+        {
+          id: 'doc_pramod_tiwari',
+          hospital_id: 'hosp_techhanu_001',
+          department_id: 'dept_emergency',
+          name: 'Dr. Pramod Tiwari',
+          photo_url: 'https://images.unsplash.com/photo-1612349317150-e413f6a5b16d?w=400&auto=format&fit=crop&q=80',
+          specialization: 'Consultant Physician & Critical Care',
+          qualification: 'MBBS, MD',
+          experience_years: 12,
+          languages: JSON.stringify(['Hindi', 'English']),
+          consultation_fee: 400.00,
+          bio: 'कंसल्टेंट फिजिशियन एवं क्रिटिकल केयर विशेषज्ञ। आपातकालीन चिकित्सा, हृदय एवं फेफड़ों की गंभीर बीमारियों के विशेषज्ञ (उपलब्धता: ऑन कॉल)।',
+          available_days: JSON.stringify(['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']),
+          available_hours: JSON.stringify({ start: '10:00', end: '19:00', slot_duration_mins: 20 }),
           status: 'active'
         }
       ];

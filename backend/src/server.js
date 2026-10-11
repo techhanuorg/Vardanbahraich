@@ -37,6 +37,12 @@ app.get('/api/health-check', (req, res) => {
 // Register API Routes
 app.use('/api', apiRoutes);
 
+// Static Doctor Assets (Portraits & Posters)
+const doctorsStaticPath = path.join(__dirname, '../public/doctors');
+if (fs.existsSync(doctorsStaticPath)) {
+  app.use('/doctors', express.static(doctorsStaticPath));
+}
+
 // Serve Frontend Static Build in Production / Render
 const frontendDistPath = path.join(__dirname, '../../frontend/dist');
 if (fs.existsSync(frontendDistPath)) {
