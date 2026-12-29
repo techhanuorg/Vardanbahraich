@@ -25,11 +25,12 @@ function loginRateLimiter(req, res, next) {
   next();
 }
 
-// Public Auth & Webhooks & Diagnostics
+// Public Auth, Webhooks, Diagnostics & Support Redirect
 router.get('/db-diagnostics', controller.getDbDiagnostics);
 router.post('/auth/login', loginRateLimiter, controller.login);
 router.post('/webhooks/openwa', validateWebhook, webhookController.handleWhatsAppWebhook);
 router.post('/webhooks/n8n', validateWebhook, webhookController.handleWhatsAppWebhook);
+router.get('/helpdesk/whatsapp-redirect', controller.redirectSupportWhatsApp);
 
 // Protected API Routes (Authenticated + Tenant Scoped)
 router.use(authenticateToken);

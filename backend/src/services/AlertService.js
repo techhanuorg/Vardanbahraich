@@ -53,6 +53,37 @@ class AlertService {
     };
   }
 
+  getPublicSupportInfo() {
+    return {
+      whatsappConfigured: true,
+      whatsappRedirectPath: '/api/helpdesk/whatsapp-redirect',
+      email: this.supportEmail,
+      mailtoUrl: `mailto:${this.supportEmail}`,
+      hospitalName: 'Vardan Hospital, Bahraich'
+    };
+  }
+
+  getWhatsAppRedirectUrl({ module, subject, description, priority, name, phone } = {}) {
+    const cleanMod = String(module || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 80);
+    const cleanSub = String(subject || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 150);
+    const cleanDesc = String(description || '').trim().slice(0, 800);
+    const cleanPrio = String(priority || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 20);
+    const cleanName = String(name || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 80);
+    const cleanPhone = String(phone || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 30);
+
+    const lines = ['Vardan Hospital Support Request'];
+    if (cleanMod) lines.push(`Module: ${cleanMod}`);
+    if (cleanPrio) lines.push(`Priority: ${cleanPrio}`);
+    if (cleanName || cleanPhone) lines.push(`From: ${[cleanName, cleanPhone].filter(Boolean).join(' | ')}`);
+    if (cleanSub) lines.push(`Subject: ${cleanSub}`);
+    if (cleanDesc) lines.push(`Details: ${cleanDesc}`);
+    if (!cleanSub && !cleanDesc) {
+      lines.push('Hello, I need technical assistance with Vardan Hospital System.');
+    }
+
+    return `https://wa.me/${this.supportPhone}?text=${encodeURIComponent(lines.join('\n'))}`;
+  }
+
   getRecentAlerts(limit = 20) {
     return this.recentAlerts.slice(0, limit);
   }
@@ -84,7 +115,8 @@ class AlertService {
     const lines = [
       `🚨 *VARDAN HOSPITAL ALERT (${severity})*`,
       ``,
-      `• *Jagah / Module:* ${module} (${location})`,
+      `• *Module:* ${module}`,
+      `• *Location:* ${location}`,
       `• *Problem:* ${errorMsg}`,
       `• *Time:* ${timeIST}`
     ];
@@ -99,7 +131,6 @@ class AlertService {
       }
     }
 
-    lines.push(``, `📩 Support: ${this.supportPhoneDisplay} | ${this.supportEmail}`);
     return lines.join('\n');
   }
 
@@ -207,16 +238,14 @@ class AlertService {
         metadata: {
           severity,
           message: record.message,
-          deliveryStatus: record.deliveryStatus,
-          supportPhone: this.supportPhoneDisplay
+          deliveryStatus: record.deliveryStatus
         }
       });
     } catch (e) {}
 
     return {
       success: true,
-      ...record,
-      support: this.getSupportInfo()
+      ...record
     };
   }
 }

@@ -1467,10 +1467,19 @@ async function getHelpDeskInfo(req, res) {
     res.json({
       success: true,
       data: {
-        ...AlertService.getSupportInfo(),
+        ...AlertService.getPublicSupportInfo(),
         recentAlerts: AlertService.getRecentAlerts(20)
       }
     });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+async function redirectSupportWhatsApp(req, res) {
+  try {
+    const redirectUrl = AlertService.getWhatsAppRedirectUrl(req.query || {});
+    res.redirect(302, redirectUrl);
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
   }
@@ -1484,9 +1493,9 @@ async function reportHelpDeskIssue(req, res) {
     }
 
     const result = await AlertService.notifyProblem({
-      module: (moduleName && String(moduleName).trim()) || 'User Help Desk',
-      location: 'HelpDeskPage -> Manual Issue Report',
-      severity: priority === 'high' ? 'CRITICAL' : 'SUPPORT',
+      module: (moduleName && String(moduleName).trim()) || 'Help Desk',
+      location: 'Support Ticket',
+      severity: priority === 'high' || priority === 'urgent' ? 'CRITICAL' : 'SUPPORT',
       error: `${String(subject).trim()}: ${String(description).trim()}`,
       details: {
         reporter: reporterName ? String(reporterName).trim() : 'Hospital Staff',
@@ -1500,12 +1509,20 @@ async function reportHelpDeskIssue(req, res) {
 
     res.status(201).json({
       success: true,
-      data: result,
+      data: {
+        id: result.id,
+        module: result.module,
+        location: result.location,
+        severity: result.severity,
+        message: result.message,
+        timeIST: result.timeIST,
+        deliveredViaWhatsApp: result.deliveredViaWhatsApp,
+        queued: result.queued,
+        deliveryStatus: result.deliveryStatus
+      },
       message: result.deliveredViaWhatsApp
-        ? `Problem report WhatsApp (${result.support.whatsappDisplay}) par bhej diya gaya hai.`
-        : result.queued
-        ? `WhatsApp abhi offline hai — report queue me save ho gaya hai aur connect hote hi ${result.support.whatsappDisplay} par chala jayega.`
-        : 'Issue report save ho gaya hai. Aap direct WhatsApp ya Email button se bhi bhej sakte hain.'
+        ? 'Support ticket submitted and forwarded to our technical team.'
+        : 'Support ticket submitted. You can also send details directly via WhatsApp or Email.'
     });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
@@ -1515,10 +1532,10 @@ async function reportHelpDeskIssue(req, res) {
 async function sendTestAlert(req, res) {
   try {
     const result = await AlertService.notifyProblem({
-      module: 'Help Desk Check',
-      location: 'HelpDeskPage -> Test WhatsApp Alert',
+      module: 'Help Desk',
+      location: 'Diagnostics Check',
       severity: 'INFO',
-      error: 'Test alert: Vardan Hospital backend alert system active hai.',
+      error: 'Support alert channel verification.',
       details: { triggeredBy: req.user?.email || 'Hospital Staff' },
       hospitalId: req.hospitalId || 'hosp_techhanu_001',
       force: true,
@@ -1527,10 +1544,14 @@ async function sendTestAlert(req, res) {
 
     res.json({
       success: true,
-      data: result,
+      data: {
+        id: result.id,
+        deliveredViaWhatsApp: result.deliveredViaWhatsApp,
+        deliveryStatus: result.deliveryStatus
+      },
       message: result.deliveredViaWhatsApp
-        ? `Test alert ${result.support.whatsappDisplay} par bhej diya gaya hai!`
-        : 'WhatsApp abhi connected nahi hai — pehle WhatsApp Connect se QR scan karein, ya direct WhatsApp button use karein.'
+        ? 'Test notification delivered to technical support.'
+        : 'WhatsApp channel is currently disconnected.'
     });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
@@ -1624,6 +1645,7 @@ module.exports = {
   updateStaff,
   deleteStaff,
   getHelpDeskInfo,
+  redirectSupportWhatsApp,
   reportHelpDeskIssue,
   sendTestAlert
 };
