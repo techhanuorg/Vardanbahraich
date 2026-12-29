@@ -609,6 +609,157 @@ Summarize clearly in concise Hinglish (Roman Hindi):
     return null;
   }
 
+  /**
+   * Extract structured Prescription OCR (medicines, dosage, course duration, follow-up days) from a photo or caption
+   */
+  async extractPrescriptionFromImage(imageBufferOrBase64 = null, mimeType = 'image/jpeg', caption = '') {
+    const base64Data = imageBufferOrBase64
+      ? (Buffer.isBuffer(imageBufferOrBase64)
+          ? imageBufferOrBase64.toString('base64')
+          : String(imageBufferOrBase64).replace(/^data:image\/\w+;base64,/, ''))
+      : null;
+    const safeMime = mimeType && mimeType.startsWith('image/') ? mimeType : 'image/jpeg';
+
+    const ocrPrompt = `You are a clinical OCR parser for Vardan Hospital Bahraich.
+Extract ONLY readable information from this medical prescription image${caption ? ` and note: "${caption}"` : ''}.
+Respond ONLY with valid JSON matching this schema (no markdown fences):
+{
+  "patientName": "",
+  "diagnosis": "",
+  "medicines": [
+    { "name": "", "dosage": "", "frequency": "", "durationDays": 5, "instructions": "" }
+  ],
+  "labTests": "",
+  "advice": "",
+  "followupDays": 7,
+  "summary": ""
+}`;
+
+    let rawJsonText = null;
+    if (base64Data && this.groqKeyPool.length > 0) {
+      for (let attempt = 0; attempt < Math.min(this.groqKeyPool.length, 3); attempt++) {
+        const apiKey = this.getGroqApiKey();
+        if (!apiKey) continue;
+        try {
+          const res = await axios.post(
+            'https://api.groq.com/openai/v1/chat/completions',
+            {
+              model: this.groqVisionModel,
+              messages: [
+                {
+                  role: 'user',
+                  content: [
+                    { type: 'text', text: ocrPrompt },
+                    { type: 'image_url', image_url: { url: `data:${safeMime};base64,${base64Data}` } }
+                  ]
+                }
+              ],
+              temperature: 0.1,
+              max_tokens: 700
+            },
+            {
+              headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+              timeout: 14000
+            }
+          );
+          rawJsonText = res.data?.choices?.[0]?.message?.content;
+          if (rawJsonText) break;
+        } catch (err) {}
+      }
+    }
+
+    if (!rawJsonText && base64Data && this.geminiKeyPool.length > 0) {
+      const apiKey = this.getGeminiApiKey();
+      if (apiKey) {
+        try {
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`;
+          const res = await axios.post(
+            url,
+            {
+              contents: [
+                {
+                  role: 'user',
+                  parts: [
+                    { text: ocrPrompt },
+                    { inline_data: { mime_type: safeMime, data: base64Data } }
+                  ]
+                }
+              ]
+            },
+            { headers: { 'Content-Type': 'application/json' }, timeout: 14000 }
+          );
+          rawJsonText = res.data?.candidates?.[0]?.content?.parts?.[0]?.text;
+        } catch (err) {}
+      }
+    }
+
+    if (rawJsonText) {
+      try {
+        const cleaned = rawJsonText.replace(/```json|```/gi, '').trim();
+        const jsonMatch = cleaned.match(/\{[\s\S]*\}/);
+        const parsed = JSON.parse(jsonMatch ? jsonMatch[0] : cleaned);
+        const medicines = Array.isArray(parsed.medicines)
+          ? parsed.medicines
+              .filter((m) => m && m.name)
+              .map((m) => ({
+                name: String(m.name).trim(),
+                dosage: String(m.dosage || '1 tab').trim(),
+                frequency: String(m.frequency || '1-0-1').trim(),
+                durationDays: Math.max(1, parseInt(m.durationDays || 5, 10) || 5),
+                instructions: String(m.instructions || 'After food').trim()
+              }))
+          : [];
+        const maxMedDays = medicines.reduce((mx, m) => Math.max(mx, m.durationDays), 0);
+        const followupDays = parseInt(parsed.followupDays || maxMedDays || 7, 10) || 7;
+        return {
+          success: true,
+          ocrProvider: 'ai_vision',
+          patientName: parsed.patientName || '',
+          diagnosis: parsed.diagnosis || '',
+          medicines,
+          labTests: parsed.labTests || '',
+          advice: parsed.advice || '',
+          followupDays,
+          summary: parsed.summary || `Extracted ${medicines.length} medicine(s); follow-up recommended in ${followupDays} day(s).`
+        };
+      } catch (parseErr) {}
+    }
+
+    // Deterministic fallback parser from caption/notes when AI Vision API key is unavailable
+    const text = String(caption || '').trim();
+    const daysMatch = text.match(/(\d{1,2})\s*(?:days?|din|d)\b/i);
+    const followupDays = daysMatch ? Math.max(1, parseInt(daysMatch[1], 10)) : 5;
+    const medTokens = text
+      ? text
+          .split(/[,;\n]+/)
+          .map((t) => t.trim())
+          .filter((t) => t.length >= 2)
+          .slice(0, 8)
+      : [];
+    const medicines = medTokens.map((line) => ({
+      name: line.replace(/\s*\d{1,2}\s*(?:days?|din)\b/gi, '').trim() || line,
+      dosage: '1 tab',
+      frequency: '1-0-1',
+      durationDays: followupDays,
+      instructions: 'As prescribed'
+    }));
+
+    return {
+      success: true,
+      ocrProvider: 'fallback_parser',
+      patientName: '',
+      diagnosis: '',
+      medicines,
+      labTests: '',
+      advice: 'Follow doctor instructions and complete full course.',
+      followupDays,
+      summary:
+        medicines.length > 0
+          ? `Parsed ${medicines.length} medicine item(s) with ${followupDays}-day follow-up.`
+          : 'Prescription image uploaded. Review medicines and confirm follow-up duration.'
+    };
+  }
+
   async callGemini(userMessage, systemPrompt) {
     if (this.geminiKeyPool.length === 0) return null;
 

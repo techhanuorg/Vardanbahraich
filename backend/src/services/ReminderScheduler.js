@@ -28,6 +28,10 @@ class ReminderScheduler {
             }).catch(() => {});
           } catch (e) {}
         });
+        try {
+          const BackupService = require('./BackupService');
+          BackupService.runDailyNightBackupIfDue('hosp_techhanu_001').catch(() => {});
+        } catch (bkErr) {}
       };
       runSafely();
       this.intervalId = setInterval(runSafely, intervalMs);

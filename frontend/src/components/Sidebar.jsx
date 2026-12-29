@@ -4,19 +4,21 @@ import {
   LayoutDashboard, Users, UserCheck, Calendar, Clock,
   Send, Upload, FileBarChart, Settings, HelpCircle, LifeBuoy,
   BedDouble, Activity, CreditCard, FlaskConical, Receipt, UserCog,
-  Stethoscope, AlertTriangle, MessageSquare, ChevronDown, X
+  Stethoscope, AlertTriangle, MessageSquare, ChevronDown, X, Pill, LogOut
 } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { canAccessPath } from '../utils/rbac';
 
 export default function Sidebar({ mobileOpen = false, onClose }) {
   const location = useLocation();
+  const { user, role, roleLabel, logout } = useAuth();
 
-  // Hospital Core Departments (OPD, IPD, EPD)
   const groupDepartments = [
     {
       name: 'OPD (Outpatient)',
       label: (
         <>
-          <abbr title="Outpatient Department" className="no-underline">OPD</abbr> (Outpatient)
+          <abbr title="Outpatient Department" className="no-underline">OPD</abbr> (Outpatient &amp; Rx)
         </>
       ),
       path: '/opd',
@@ -42,32 +44,29 @@ export default function Sidebar({ mobileOpen = false, onClose }) {
       path: '/epd',
       icon: AlertTriangle
     }
-  ];
+  ].filter((item) => canAccessPath(role, item.path));
 
-  // Main Clinical & Patient Flow
   const groupClinical = [
     { name: 'Dashboard', path: '/', icon: LayoutDashboard },
     { name: 'Patients', path: '/patients', icon: Users },
     { name: 'Doctors', path: '/doctors', icon: UserCheck },
     { name: 'Appointments', path: '/appointments', icon: Calendar },
     { name: 'Follow-ups', path: '/followups', icon: Clock }
-  ];
+  ].filter((item) => canAccessPath(role, item.path));
 
-  // Inpatient, Casualty & Diagnostics
   const groupInpatient = [
     { name: 'Bed Management', path: '/beds', icon: BedDouble },
     { name: 'Emergency / Casualty', path: '/emergency', icon: Activity },
-    { name: 'Lab & Radiology', path: '/lab-radiology', icon: FlaskConical }
-  ];
+    { name: 'Lab & Radiology', path: '/lab-radiology', icon: FlaskConical },
+    { name: 'Pharmacy & Store', path: '/pharmacy', icon: Pill }
+  ].filter((item) => canAccessPath(role, item.path));
 
-  // Billing, Accounts & Staff
   const groupAccounts = [
     { name: 'Billing & Invoices', path: '/billing', icon: CreditCard },
     { name: 'Hospital Expenses', path: '/expenses', icon: Receipt },
     { name: 'Staff & Roster', path: '/staff', icon: UserCog }
-  ];
+  ].filter((item) => canAccessPath(role, item.path));
 
-  // Marketing, Tools & System
   const groupTools = [
     { name: 'WhatsApp Inbox', path: '/messages', icon: MessageSquare },
     { name: 'Campaigns', path: '/campaigns', icon: Send },
@@ -82,10 +81,10 @@ export default function Sidebar({ mobileOpen = false, onClose }) {
       icon: HelpCircle
     },
     { name: 'Imports', path: '/imports', icon: Upload },
-    { name: 'Reports', path: '/reports', icon: FileBarChart },
-    { name: 'Settings', path: '/settings', icon: Settings },
+    { name: 'Reports & DPDP', path: '/reports', icon: FileBarChart },
+    { name: 'Settings & Backups', path: '/settings', icon: Settings },
     { name: 'Help Desk', path: '/help-desk', icon: LifeBuoy }
-  ];
+  ].filter((item) => canAccessPath(role, item.path));
 
   const isPathInGroup = (items) =>
     items.some((item) =>
@@ -95,8 +94,8 @@ export default function Sidebar({ mobileOpen = false, onClose }) {
     );
 
   const [openGroups, setOpenGroups] = useState(() => ({
-    clinical: isPathInGroup(groupClinical),
-    inpatient: isPathInGroup(groupInpatient),
+    clinical: isPathInGroup(groupClinical) || role === 'DOCTOR',
+    inpatient: isPathInGroup(groupInpatient) || role === 'LAB_TECH' || role === 'PHARMACIST',
     accounts: isPathInGroup(groupAccounts),
     operations: isPathInGroup(groupTools)
   }));
@@ -146,10 +145,10 @@ export default function Sidebar({ mobileOpen = false, onClose }) {
 
   const collapsibleSections = [
     { key: 'clinical', title: 'Clinical Care', items: groupClinical },
-    { key: 'inpatient', title: 'Inpatient & Diagnostics', items: groupInpatient },
+    { key: 'inpatient', title: 'Inpatient, Lab & Pharmacy', items: groupInpatient },
     { key: 'accounts', title: 'Accounts & Staff', items: groupAccounts },
-    { key: 'operations', title: 'Operations', items: groupTools }
-  ];
+    { key: 'operations', title: 'Operations & Compliance', items: groupTools }
+  ].filter((sec) => sec.items.length > 0);
 
   return (
     <>
@@ -187,27 +186,28 @@ export default function Sidebar({ mobileOpen = false, onClose }) {
 
         {/* Navigation List */}
         <nav aria-label="Hospital navigation" className="flex-1 overflow-y-auto p-3 space-y-3">
-          {/* Core Hospital Departments (OPD, IPD, EPD) */}
-          <div>
-            <p className="text-xs leading-unitless font-bold text-blue-800 uppercase tracking-wider px-3 mb-1.5 flex items-center justify-between gap-1">
-              <span>Hospital Departments</span>
-              <abbr
-                title="Core Hospital Departments"
-                className="no-underline text-xs leading-unitless bg-blue-100 text-blue-800 px-1.5 py-0.5 rounded font-bold"
-              >
-                CORE
-              </abbr>
-            </p>
-            <div className="space-y-1">
-              {groupDepartments.map((item) => renderNavLink(item, true))}
+          {groupDepartments.length > 0 && (
+            <div>
+              <p className="text-xs leading-unitless font-bold text-blue-800 uppercase tracking-wider px-3 mb-1.5 flex items-center justify-between gap-1">
+                <span>Hospital Departments</span>
+                <abbr
+                  title="Core Hospital Departments"
+                  className="no-underline text-xs leading-unitless bg-blue-100 text-blue-800 px-1.5 py-0.5 rounded font-bold"
+                >
+                  CORE
+                </abbr>
+              </p>
+              <div className="space-y-1">
+                {groupDepartments.map((item) => renderNavLink(item, true))}
+              </div>
             </div>
-          </div>
+          )}
 
-          {collapsibleSections.map((section) => {
+          {collapsibleSections.map((section, idx) => {
             const isOpen = openGroups[section.key];
             return (
               <React.Fragment key={section.key}>
-                <hr className="border-t border-gray-200 my-2" />
+                {(idx > 0 || groupDepartments.length > 0) && <hr className="border-t border-gray-200 my-2" />}
                 <div>
                   <button
                     type="button"
@@ -232,17 +232,26 @@ export default function Sidebar({ mobileOpen = false, onClose }) {
           })}
         </nav>
 
-        {/* Sidebar Footer User Info */}
-        <div className="p-3 bg-white border-t border-gray-200 flex items-center justify-between shrink-0">
+        {/* Sidebar Footer User Info & Quick Logout */}
+        <div className="p-3 bg-white border-t border-gray-200 flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center space-x-2.5 min-w-0">
-            <div className="w-8 h-8 bg-blue-700 text-white font-bold rounded-full flex items-center justify-center text-xs shrink-0 shadow-sm">
-              A
+            <div className="w-8 h-8 bg-blue-700 text-white font-bold rounded-full flex items-center justify-center text-xs shrink-0 shadow-sm uppercase">
+              {(user?.name || user?.email || 'V')[0]}
             </div>
             <div className="min-w-0">
-              <p className="text-xs font-bold text-gray-900 leading-unitless">Admin</p>
-              <p className="text-xs text-gray-700 leading-unitless truncate">Hospital Staff</p>
+              <p className="text-xs font-bold text-gray-900 leading-unitless truncate">{user?.name || user?.email || 'Admin'}</p>
+              <p className="text-xs text-gray-700 leading-unitless truncate">{roleLabel}</p>
             </div>
           </div>
+          <button
+            type="button"
+            onClick={logout}
+            title="Log out"
+            aria-label="Log out"
+            className="p-1.5 rounded text-rose-700 hover:bg-rose-50 border border-rose-200 shrink-0 cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
         </div>
       </aside>
     </>

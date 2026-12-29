@@ -209,3 +209,107 @@ a:hover {
   color: #1d4ed8;
   border: 1px solid #bfdbfe;
 }
+
+/* ======================================================
+   NIGHT DUTY DARK MODE THEME (html.dark)
+   ====================================================== */
+html.dark {
+  color-scheme: dark;
+  --bg-main: #0f172a;
+  --bg-card: #1e293b;
+  --bg-sidebar: #111827;
+  --border-color: #334155;
+  --text-main: #f1f5f9;
+  --text-muted: #94a3b8;
+}
+
+html.dark body {
+  background-color: #0f172a;
+  color: #f1f5f9;
+}
+
+html.dark .admin-card {
+  background-color: #1e293b;
+  border-color: #334155;
+  color: #f1f5f9;
+}
+
+html.dark .admin-input,
+html.dark select.admin-input,
+html.dark textarea.admin-input {
+  background-color: #0f172a;
+  border-color: #475569;
+  color: #f1f5f9;
+}
+
+html.dark .btn-secondary,
+html.dark .wp-button-secondary {
+  background-color: #1e293b;
+  color: #e2e8f0;
+  border-color: #475569;
+}
+
+html.dark .btn-secondary:hover,
+html.dark .wp-button-secondary:hover {
+  background-color: #334155;
+}
+
+html.dark .admin-table th {
+  background-color: #0f172a;
+  color: #cbd5e1;
+  border-bottom-color: #334155;
+}
+
+html.dark .admin-table td {
+  color: #e2e8f0;
+  border-bottom-color: #334155;
+}
+
+html.dark .admin-table tr:hover td {
+  background-color: #273549;
+}
+
+html.dark .bg-white {
+  background-color: #1e293b !important;
+}
+
+html.dark .bg-gray-50,
+html.dark .bg-\[\#f8fafc\],
+html.dark .bg-\[\#f9fafb\] {
+  background-color: #0f172a !important;
+}
+
+html.dark .bg-gray-100 {
+  background-color: #334155 !important;
+}
+
+html.dark .border-gray-200,
+html.dark .border-gray-300,
+html.dark .border-\[\#e5e7eb\] {
+  border-color: #334155 !important;
+}
+
+html.dark .text-gray-900,
+html.dark .text-gray-800,
+html.dark .text-slate-900,
+html.dark .text-\[\#111827\] {
+  color: #f1f5f9 !important;
+}
+
+html.dark .text-gray-700,
+html.dark .text-gray-600,
+html.dark .text-slate-700,
+html.dark .text-\[\#4b5563\],
+html.dark .text-\[\#6b7280\] {
+  color: #cbd5e1 !important;
+}
+
+html.dark .bg-blue-50 {
+  background-color: rgba(37, 99, 235, 0.18) !important;
+}
+
+html.dark .text-blue-800,
+html.dark .text-blue-700 {
+  color: #93c5fd !important;
+}
+

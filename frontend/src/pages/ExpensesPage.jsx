@@ -1,9 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { Wallet, Plus, RefreshCw, Trash2, Tag, Calendar, UserCheck } from 'lucide-react';
+import { Wallet, Plus, RefreshCw, Trash2, Tag, Calendar, UserCheck, Lock } from 'lucide-react';
 import api from '../services/api';
 import { getISTDateString } from '../utils/istDate';
+import { useAuth } from '../context/AuthContext';
 
 export default function ExpensesPage() {
+  const { canAction } = useAuth();
+  const canDeleteExpense = canAction('delete_expense');
   const [expenses, setExpenses] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showAddModal, setShowAddModal] = useState(false);
@@ -241,13 +244,19 @@ export default function ExpensesPage() {
                       {new Date(e.expense_date || e.created_at).toLocaleDateString()}
                     </td>
                     <td className="py-2.5 px-3 text-right">
-                      <button 
-                        onClick={() => handleDelete(e)}
-                        className="text-gray-400 hover:text-red-600 p-1 rounded transition-colors"
-                        title="Delete voucher"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      {canDeleteExpense ? (
+                        <button 
+                          onClick={() => handleDelete(e)}
+                          className="text-gray-400 hover:text-red-600 p-1 rounded transition-colors"
+                          title="Delete voucher"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-[11px] text-gray-500" title="Only Hospital Admin can delete vouchers">
+                          <Lock className="w-3 h-3" /> Locked
+                        </span>
+                      )}
                     </td>
                   </tr>
                 ))

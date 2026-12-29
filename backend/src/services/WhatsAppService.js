@@ -318,6 +318,13 @@ class WhatsAppService {
                 details: { statusCode },
                 allowQueue: true
               }).catch(() => {});
+              const PushNotificationService = require('./PushNotificationService');
+              PushNotificationService.notifyHospital('hosp_techhanu_001', {
+                title: 'WhatsApp Disconnected',
+                body: 'Linked WhatsApp phone logged out. Tap to open WhatsApp Connect and re-link.',
+                url: '/messages',
+                tag: 'wa-disconnect'
+              }).catch(() => {});
             } catch (e) {}
             await this.clearAuthState();
             this.sessionStatus = 'DISCONNECTED';
@@ -462,9 +469,27 @@ class WhatsAppService {
                   { logger: pino({ level: 'silent' }), reuploadRequest: this.sock.updateMediaMessage }
                 );
                 const mime = msg.message.imageMessage.mimetype || 'image/jpeg';
-                const analysis = await AIService.analyzeImageBuffer(imgBuffer, mime, captionText);
-                const imgReply =
-                  analysis ||
+                const ocrData = await AIService.extractPrescriptionFromImage(imgBuffer, mime, captionText);
+                let imgReply = await AIService.analyzeImageBuffer(imgBuffer, mime, captionText);
+
+                if (ocrData?.medicines?.length > 0 && ocrData.followupDays > 0) {
+                  try {
+                    const FollowupService = require('./FollowupService');
+                    const fol = await FollowupService.scheduleFollowup(hospitalId, {
+                      patientId: patient?.id || null,
+                      patientName: patient?.name || ocrData.patientName || 'WhatsApp Patient',
+                      patientPhone: cleanPhone,
+                      durationDays: ocrData.followupDays,
+                      reason: ocrData.diagnosis ? `Rx OCR: ${ocrData.diagnosis}` : 'Prescription Photo OCR Follow-up',
+                      notes: ocrData.medicines.map((m) => `${m.name} (${m.durationDays}d)`).join(', '),
+                      sendWhatsAppRequest: false
+                    });
+                    imgReply = `${imgReply || ocrData.summary}\n\n📅 *Auto Follow-up Scheduled:* ${fol.followup_date} (${ocrData.followupDays} din baad aapko reminder mil jayega).`;
+                  } catch (folErr) {}
+                }
+
+                imgReply =
+                  imgReply ||
                   '📸 Aapki photo Vardan Hospital desk par prapt hui hai. Kripya follow-up schedule ke liye din likhein (e.g. "7 din baad") ya reception +91 83181 41915 par sampark karein.';
 
                 await this.sendText(targetJid, imgReply, {
@@ -1146,6 +1171,25 @@ class WhatsAppService {
           });
         }
 
+        // Optional Hindi Voice Note Summary for low-literacy patients
+        const hospSettings = mockDb.hospitals.find((h) => h.id === hospitalId)?.settings || {};
+        const shouldSendVoice = Boolean(options.withVoiceNote || (options.isAutoReply && hospSettings.voice_reply_enabled));
+        if (shouldSendVoice && !options.isAudioMessage) {
+          try {
+            const TTSService = require('./TTSService');
+            const tts = await TTSService.synthesizeHindiMp3(text);
+            if (tts.success && tts.buffer) {
+              await this.sendAudio(jid, tts.buffer, {
+                hospitalId,
+                patientId: options.patientId || null,
+                ptt: true,
+                summaryText: tts.summaryText,
+                persist: false
+              });
+            }
+          } catch (ttsErr) {}
+        }
+
         return { success: true, messageId, status: 'sent' };
       } else {
         let queueId = null;
@@ -1181,6 +1225,58 @@ class WhatsAppService {
           }).catch(() => {});
         }
       } catch (e) {}
+      return { success: false, status: 'failed', error: err.message };
+    }
+  }
+
+  /**
+   * Send WhatsApp Voice Note (PTT Audio)
+   */
+  async sendAudio(recipient, audioBuffer, options = {}) {
+    const hospitalId = options.hospitalId || 'hosp_techhanu_001';
+    if (!audioBuffer || !Buffer.isBuffer(audioBuffer)) {
+      return { success: false, status: 'invalid_audio', error: 'Audio buffer is required' };
+    }
+    try {
+      let jid = String(recipient || '').trim().replace(/^\+/, '');
+      let cleanPhone = jid.split('@')[0].split(':')[0].replace(/[^\d]/g, '');
+      if (!jid.includes('@')) {
+        const norm = normalizePhoneNumber(jid);
+        cleanPhone = norm.valid ? norm.normalized : cleanPhone;
+        jid = `${cleanPhone}@s.whatsapp.net`;
+      } else {
+        const norm = normalizePhoneNumber(cleanPhone);
+        if (norm.valid) cleanPhone = norm.normalized;
+      }
+
+      if (this.sock && this.sessionStatus === 'CONNECTED') {
+        const result = await this.sock.sendMessage(jid, {
+          audio: audioBuffer,
+          mimetype: options.mimeType || 'audio/mpeg',
+          ptt: options.ptt !== false
+        });
+        const messageId = result?.key?.id || 'aud_' + Date.now();
+        this.trackSentMessageId(messageId);
+
+        if (options.persist !== false) {
+          await this.recordMessage({
+            hospitalId,
+            patientId: options.patientId || null,
+            senderPhone: '+' + cleanPhone,
+            recipientPhone: '+' + cleanPhone,
+            direction: 'outbound',
+            messageType: 'audio',
+            messageText: `[Hindi Voice Note] ${options.summaryText || 'Audio summary sent'}`,
+            waMessageId: messageId,
+            status: 'sent'
+          });
+        }
+        return { success: true, messageId, status: 'sent' };
+      }
+
+      return { success: false, status: 'disconnected', error: 'WhatsApp not connected for audio note' };
+    } catch (err) {
+      console.warn('[WhatsAppService.sendAudio Warning]', err.message);
       return { success: false, status: 'failed', error: err.message };
     }
   }

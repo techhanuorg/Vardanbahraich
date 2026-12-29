@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState } from 'react';
 import api from '../services/api';
+import { ROLES, getRoleLabel, canAccessPath, canPerformAction } from '../utils/rbac';
 
 const AuthContext = createContext();
 
@@ -14,7 +15,6 @@ export function AuthProvider({ children }) {
         return null;
       }
       const parsed = JSON.parse(saved);
-      // Clear legacy pre-change demo sessions so updated credentials are enforced
       if (!parsed || parsed.email === 'admin@techhanuhospital.com' || parsed.email === 'superadmin@techhanu.com') {
         localStorage.removeItem('techhanu_user');
         localStorage.removeItem('techhanu_token');
@@ -45,7 +45,7 @@ export function AuthProvider({ children }) {
         localStorage.setItem('techhanu_hospital_id', loggedUser.hospital_id || 'hosp_techhanu_001');
         setUser(loggedUser);
         setActiveHospitalId(loggedUser.hospital_id || 'hosp_techhanu_001');
-        return { success: true };
+        return { success: true, user: loggedUser };
       }
       return { success: false, message: res.data?.message || 'Invalid username or password' };
     } catch (e) {
@@ -72,12 +72,29 @@ export function AuthProvider({ children }) {
     const token = localStorage.getItem('techhanu_token');
     return {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      'x-hospital-id': activeHospitalId || localStorage.getItem('techhanu_hospital_id') || 'hosp_techhanu_001'
+      'x-hospital-id': activeHospitalId || localStorage.getItem('techhanu_hospital_id') || 'hosp_techhanu_001',
+      ...(user?.role ? { 'x-user-role': user.role } : {}),
+      ...(user?.doctor_id ? { 'x-doctor-id': user.doctor_id } : {})
     };
   };
 
+  const role = user?.role || ROLES.HOSPITAL_ADMIN;
+
   return (
-    <AuthContext.Provider value={{ user, activeHospitalId, login, logout, switchHospitalContext, authHeader }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        role,
+        roleLabel: getRoleLabel(role),
+        activeHospitalId,
+        login,
+        logout,
+        switchHospitalContext,
+        authHeader,
+        canAccess: (path) => canAccessPath(role, path),
+        canAction: (actionKey) => canPerformAction(role, actionKey)
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

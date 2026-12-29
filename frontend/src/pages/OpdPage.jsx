@@ -2,15 +2,21 @@ import React, { useState, useEffect } from 'react';
 import { 
   Stethoscope, Clock, Users, CheckCircle2, AlertCircle, Plus, 
   RefreshCw, Phone, UserPlus, Send, FileText, ChevronRight,
-  Search, Calendar, IndianRupee, Sparkles
+  Search, Calendar, IndianRupee, Sparkles, Printer, Camera, Volume2, ShoppingCart, Trash2
 } from 'lucide-react';
 import api from '../services/api';
 import { getISTDateString } from '../utils/istDate';
+import { printPrescriptionPdf } from '../utils/pdfPrint';
+import { useAuth } from '../context/AuthContext';
+
+const EMPTY_MED = { name: '', dosage: '1 tab', frequency: '1-0-1', durationDays: 5, instructions: 'Khane ke baad' };
 
 export default function OpdPage() {
+  const { user, role, canAction } = useAuth();
   const [appointments, setAppointments] = useState([]);
   const [doctors, setDoctors] = useState([]);
   const [patients, setPatients] = useState([]);
+  const [prescriptions, setPrescriptions] = useState([]);
   const [loading, setLoading] = useState(true);
 
   // Filters
@@ -39,6 +45,15 @@ export default function OpdPage() {
   const [rxMedicines, setRxMedicines] = useState('');
   const [rxAdvice, setRxAdvice] = useState('');
   const [rxFollowupDays, setRxFollowupDays] = useState(7);
+  const [rxMedRows, setRxMedRows] = useState([
+    { name: 'Tab Paracetamol 650mg', dosage: '1 tab', frequency: '1-0-1', durationDays: 5, instructions: 'Khane ke baad' },
+    { name: 'Cap Pantocid 40mg', dosage: '1 cap', frequency: '1-0-0', durationDays: 5, instructions: 'Khali pet' }
+  ]);
+  const [rxLabTests, setRxLabTests] = useState('');
+  const [rxSendWhatsApp, setRxSendWhatsApp] = useState(true);
+  const [rxIncludeVoice, setRxIncludeVoice] = useState(false);
+  const [ocrLoading, setOcrLoading] = useState(false);
+  const [rxPatientOverride, setRxPatientOverride] = useState({ name: '', phone: '' });
   const [rxSubmitting, setRxSubmitting] = useState(false);
 
   const todayStr = getISTDateString(0);
@@ -46,10 +61,11 @@ export default function OpdPage() {
   const fetchData = async (showLoading = false) => {
     if (showLoading) setLoading(true);
     try {
-      const [aptRes, docRes, patRes] = await Promise.all([
+      const [aptRes, docRes, patRes, rxRes] = await Promise.all([
         api.get(`/appointments?date=${todayStr}`),
         api.get('/doctors'),
-        api.get('/patients')
+        api.get('/patients'),
+        api.get('/prescriptions').catch(() => ({ data: { data: [] } }))
       ]);
 
       if (aptRes.data?.data && Array.isArray(aptRes.data.data)) {
@@ -65,6 +81,7 @@ export default function OpdPage() {
         ? patRes.data.data 
         : (Array.isArray(patRes.data?.data?.patients) ? patRes.data.data.patients : []);
       setPatients(patList);
+      setPrescriptions(Array.isArray(rxRes.data?.data) ? rxRes.data.data : []);
     } catch (err) {
       console.warn('Failed to load OPD data:', err.message);
     } finally {
@@ -192,12 +209,61 @@ export default function OpdPage() {
     }
   };
 
-  const handleOpenRxModal = (apt) => {
-    setActiveConsultation(apt);
+  const handleOpenRxModal = (apt = null) => {
+    setActiveConsultation(
+      apt || {
+        id: null,
+        patient_id: null,
+        patient_name: '',
+        patient_phone: '',
+        doctor_id: user?.doctor_id || doctors[0]?.id || '',
+        doctor_name: doctors.find((d) => d.id === user?.doctor_id)?.name || doctors[0]?.name || 'Consultant Doctor',
+        token_number: 'OCR/Direct'
+      }
+    );
+    setRxPatientOverride({ name: apt?.patient_name || '', phone: apt?.patient_phone || '' });
     setRxDiagnosis('');
-    setRxMedicines('1. Tab Paracetamol 650mg TDS\n2. Tab Pantocid 40mg OD (Khali Pet)\n3. Syp Multivitamin 10ml HS');
-    setRxAdvice('Pani zyada piyein, aaram karein, thanda khana na khayein.');
-    setRxFollowupDays(7);
+    setRxMedRows([
+      { name: 'Tab Paracetamol 650mg', dosage: '1 tab', frequency: '1-0-1', durationDays: 5, instructions: 'Khane ke baad' },
+      { name: 'Cap Pantocid 40mg', dosage: '1 cap', frequency: '1-0-0', durationDays: 5, instructions: 'Khali pet' }
+    ]);
+    setRxLabTests('');
+    setRxAdvice('Pani zyada piyein, aaram karein, poora course samapt karein.');
+    setRxFollowupDays(5);
+    setRxSendWhatsApp(true);
+    setRxIncludeVoice(false);
+  };
+
+  const handleOcrFileUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setOcrLoading(true);
+    try {
+      const formData = new FormData();
+      formData.append('image', file);
+      const res = await api.post('/prescriptions/ocr', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' }
+      });
+      const ocr = res.data?.data?.ocr;
+      if (ocr) {
+        if (ocr.patientName && !rxPatientOverride.name) {
+          setRxPatientOverride((prev) => ({ ...prev, name: ocr.patientName }));
+        }
+        if (ocr.diagnosis) setRxDiagnosis(ocr.diagnosis);
+        if (Array.isArray(ocr.medicines) && ocr.medicines.length > 0) {
+          setRxMedRows(ocr.medicines.map((m) => ({ ...EMPTY_MED, ...m })));
+        }
+        if (ocr.labTests) setRxLabTests(ocr.labTests);
+        if (ocr.advice) setRxAdvice(ocr.advice);
+        if (ocr.followupDays) setRxFollowupDays(ocr.followupDays);
+        alert(`OCR Extracted ${ocr.medicines?.length || 0} medicines cleanly (${ocr.ocrProvider})! Review & save below.`);
+      }
+    } catch (err) {
+      alert(err.response?.data?.message || 'OCR extraction failed');
+    } finally {
+      setOcrLoading(false);
+      e.target.value = '';
+    }
   };
 
   const handleSaveRx = async (e) => {
@@ -206,28 +272,63 @@ export default function OpdPage() {
     setRxSubmitting(true);
 
     try {
-      // 1. Mark appointment as completed (triggers automated prescription request on WhatsApp)
-      await api.put(`/appointments/${activeConsultation.id}/status`, { status: 'completed' });
+      const validMeds = rxMedRows.filter((m) => m.name && m.name.trim());
+      const docName =
+        activeConsultation.doctor_name ||
+        doctors.find((d) => d.id === activeConsultation.doctor_id)?.name ||
+        'Consultant Doctor';
 
-      // 2. Schedule follow-up record automatically
-      try {
-        await api.post('/followups', {
-          patientId: activeConsultation.patient_id,
-          patientName: activeConsultation.patient_name,
-          doctorId: activeConsultation.doctor_id,
-          durationDays: Number(rxFollowupDays) || 7,
-          reason: rxDiagnosis ? `Rx: ${rxDiagnosis}` : 'Doctor Visit Follow-up',
-          notes: `Prescribed: ${rxMedicines.substring(0, 100)}...`,
-          sendWhatsAppRequest: true
-        });
-      } catch (fErr) {}
+      const res = await api.post('/prescriptions', {
+        patientId: activeConsultation.patient_id || null,
+        patientName: rxPatientOverride.name || activeConsultation.patient_name || 'Patient',
+        patientPhone: rxPatientOverride.phone || activeConsultation.patient_phone || '',
+        doctorId: activeConsultation.doctor_id || user?.doctor_id || null,
+        doctorName: docName,
+        appointmentId: activeConsultation.id || null,
+        diagnosis: rxDiagnosis,
+        medicines: validMeds,
+        labTests: rxLabTests,
+        advice: rxAdvice,
+        followupDays: Number(rxFollowupDays) || 5,
+        sendWhatsApp: rxSendWhatsApp,
+        includeVoiceNote: rxIncludeVoice
+      });
+
+      if (activeConsultation.id) {
+        await api.put(`/appointments/${activeConsultation.id}/status`, { status: 'completed' }).catch(() => {});
+      }
+
+      if (res.data?.data && !res.data?.queuedOffline) {
+        printPrescriptionPdf(res.data.data);
+      } else if (res.data?.queuedOffline) {
+        alert(res.data.message);
+      }
 
       setActiveConsultation(null);
       fetchData(false);
     } catch (err) {
-      alert('Error saving prescription: ' + err.message);
+      alert('Error saving prescription: ' + (err.response?.data?.message || err.message));
     } finally {
       setRxSubmitting(false);
+    }
+  };
+
+  const handleSendRxWhatsApp = async (rx, withVoice) => {
+    try {
+      const res = await api.post(`/prescriptions/${rx.id}/send-whatsapp`, { includeVoiceNote: withVoice });
+      alert(res.data?.message || 'Digital Prescription sent!');
+      fetchData(false);
+    } catch (err) {
+      alert(err.response?.data?.message || 'WhatsApp delivery failed');
+    }
+  };
+
+  const handleSendRxToPharmacy = async (rx) => {
+    try {
+      const res = await api.post(`/pharmacy/sales/from-rx/${rx.id}`, { paymentMode: 'Cash' });
+      alert(res.data?.message || 'Dispensed from Pharmacy!');
+    } catch (err) {
+      alert(err.response?.data?.message || 'No matching stock items in Pharmacy');
     }
   };
 
@@ -268,7 +369,17 @@ export default function OpdPage() {
           </p>
         </div>
 
-        <div className="flex items-center space-x-2 mt-2 sm:mt-0">
+        <div className="flex flex-wrap items-center gap-2 mt-2 sm:mt-0">
+          {canAction('write_rx') && (
+            <button
+              type="button"
+              onClick={() => handleOpenRxModal(null)}
+              className="btn-secondary text-xs flex items-center space-x-1.5 py-1.5 px-3"
+            >
+              <Camera className="w-3.5 h-3.5 text-emerald-700" />
+              <span>Write / Scan Paper Rx (OCR)</span>
+            </button>
+          )}
           <button 
             type="button"
             onClick={handleOpenRegisterModal} 
@@ -508,6 +619,68 @@ export default function OpdPage() {
         </div>
       </div>
 
+      {/* Recent Digital Prescriptions (Rx) + Branded PDF + Pharmacy Handoff */}
+      <div className="admin-card space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 pb-2">
+          <div>
+            <h3 className="font-bold text-sm text-gray-900 flex items-center gap-1.5">
+              <FileText className="w-4 h-4 text-blue-700" />
+              Digital Prescriptions (Rx) Archive {role === 'DOCTOR' ? '(My Patients Only)' : ''}
+            </h3>
+            <p className="text-xs text-gray-600">Structured Rx builder with 1-click PDF print, WhatsApp + Hindi Voice Note delivery &amp; Pharmacy billing.</p>
+          </div>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="admin-table text-xs">
+            <thead>
+              <tr>
+                <th>Rx Code</th>
+                <th>Patient</th>
+                <th>Doctor</th>
+                <th>Diagnosis</th>
+                <th>Medicines</th>
+                <th>Follow-up</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {prescriptions.length === 0 ? (
+                <tr><td colSpan={7} className="text-center py-5 text-gray-600">No Digital Prescriptions saved yet. Click "Rx Prescription" on any patient above or scan a prescription photo!</td></tr>
+              ) : prescriptions.map((rx) => (
+                <tr key={rx.id}>
+                  <td className="font-mono font-bold text-blue-800">{rx.rx_code}</td>
+                  <td>
+                    <div className="font-semibold">{rx.patient_name}</div>
+                    <div className="text-[11px] text-gray-600">{rx.patient_phone || '-'}</div>
+                  </td>
+                  <td>{rx.doctor_name}</td>
+                  <td>{rx.diagnosis || '-'}</td>
+                  <td className="max-w-xs text-[11px]">
+                    {(rx.medicines || []).map((m, i) => `${m.name} (${m.frequency})`).join(', ') || '-'}
+                  </td>
+                  <td>{rx.followup_date || `${rx.followup_days || 0}d`}</td>
+                  <td className="space-x-1.5 whitespace-nowrap">
+                    <button type="button" onClick={() => printPrescriptionPdf(rx)} className="btn-secondary py-1 px-2 text-xs">
+                      <Printer className="w-3 h-3" /> PDF
+                    </button>
+                    {rx.patient_phone && (
+                      <button type="button" onClick={() => handleSendRxWhatsApp(rx, true)} className="btn-primary py-1 px-2 text-xs">
+                        <Volume2 className="w-3 h-3" /> WA+Audio
+                      </button>
+                    )}
+                    {canAction('create_pharmacy_bill') && (
+                      <button type="button" onClick={() => handleSendRxToPharmacy(rx)} className="btn-secondary py-1 px-2 text-xs text-emerald-800">
+                        <ShoppingCart className="w-3 h-3" /> Pharmacy
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
       {/* MODAL 1: New OPD Registration */}
       {showRegisterModal && (
         <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
@@ -709,18 +882,18 @@ export default function OpdPage() {
         </div>
       )}
 
-      {/* MODAL 2: OPD Prescription & Advice */}
+      {/* MODAL 2: Structured Digital Prescription (Rx) + Photo OCR */}
       {activeConsultation && (
         <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-xl max-w-lg w-full p-5 space-y-4 shadow-2xl border border-gray-200">
+          <div className="bg-white dark:bg-slate-900 rounded-xl max-w-2xl w-full p-5 space-y-3 shadow-2xl border border-gray-200 max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b pb-2.5">
               <div>
                 <h3 className="font-bold text-gray-900 text-sm flex items-center gap-1.5">
                   <FileText className="w-4 h-4 text-blue-600" />
-                  OPD Prescription & Clinical Advice
+                  Digital Prescription (Rx) &amp; Photo OCR Builder
                 </h3>
                 <p className="text-[11px] text-gray-500">
-                  Patient: <strong className="text-gray-900">{activeConsultation.patient_name}</strong> (Token: {activeConsultation.token_number || '#1'})
+                  Token: {activeConsultation.token_number || 'Direct'} • AI photo scan auto-extracts medicines &amp; schedules follow-ups
                 </p>
               </div>
               <button 
@@ -733,56 +906,162 @@ export default function OpdPage() {
             </div>
 
             <form onSubmit={handleSaveRx} className="space-y-3 text-xs">
+              {/* OCR Photo Scan Banner */}
+              <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-lg flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-emerald-900 font-semibold">
+                  <Camera className="w-4 h-4 shrink-0" />
+                  <span>Prescription Photo OCR: Upload paper prescription photo to auto-fill medicines &amp; duration</span>
+                </div>
+                <label className="btn-primary py-1 px-3 text-xs cursor-pointer">
+                  <span>{ocrLoading ? 'Scanning OCR...' : 'Upload Rx Photo'}</span>
+                  <input type="file" accept="image/*" onChange={handleOcrFileUpload} className="hidden" disabled={ocrLoading} />
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="font-semibold text-gray-700 block mb-1">Patient Full Name *</label>
+                  <input
+                    type="text"
+                    required
+                    value={rxPatientOverride.name}
+                    onChange={(e) => setRxPatientOverride({ ...rxPatientOverride, name: e.target.value })}
+                    placeholder="Patient Name"
+                    className="admin-input text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-gray-700 block mb-1">Patient WhatsApp Phone</label>
+                  <input
+                    type="text"
+                    value={rxPatientOverride.phone}
+                    onChange={(e) => setRxPatientOverride({ ...rxPatientOverride, phone: e.target.value })}
+                    placeholder="10-digit WhatsApp number"
+                    className="admin-input text-xs"
+                  />
+                </div>
+              </div>
+
               <div>
                 <label className="font-semibold text-gray-700 block mb-1">Clinical Diagnosis *</label>
                 <input
                   type="text"
                   value={rxDiagnosis}
                   onChange={(e) => setRxDiagnosis(e.target.value)}
-                  placeholder="e.g. Acute Viral Bronchitis, Type 2 Diabetes, Migraine"
-                  className="border border-gray-300 rounded px-2.5 py-1.5 text-xs bg-white w-full font-medium"
+                  placeholder="e.g. Acute Viral Bronchitis, Type 2 Diabetes, Gastritis"
+                  className="admin-input text-xs font-medium"
                   required
                 />
               </div>
 
-              <div>
-                <label className="font-semibold text-gray-700 block mb-1">Prescribed Medicines (Rx)</label>
-                <textarea
-                  value={rxMedicines}
-                  onChange={(e) => setRxMedicines(e.target.value)}
-                  className="border border-gray-300 rounded px-2.5 py-1.5 text-xs bg-white w-full h-24 font-mono"
-                  placeholder="1. Tab Paracetamol 650mg TDS&#10;2. Tab Pantoprazole 40mg OD"
-                />
+              {/* Structured Medicines Grid */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="font-semibold text-gray-700">℞ Prescribed Medicines</label>
+                  <button
+                    type="button"
+                    onClick={() => setRxMedRows((prev) => [...prev, { ...EMPTY_MED }])}
+                    className="text-blue-700 font-bold hover:underline cursor-pointer"
+                  >
+                    + Add Medicine Row
+                  </button>
+                </div>
+                {rxMedRows.map((med, idx) => (
+                  <div key={idx} className="grid grid-cols-12 gap-1.5 items-center bg-gray-50 p-1.5 rounded border border-gray-200">
+                    <input
+                      className="col-span-4 admin-input py-1 text-xs"
+                      placeholder="Medicine name"
+                      value={med.name}
+                      onChange={(e) => setRxMedRows((prev) => prev.map((m, i) => (i === idx ? { ...m, name: e.target.value } : m)))}
+                    />
+                    <input
+                      className="col-span-2 admin-input py-1 text-xs"
+                      placeholder="1 tab"
+                      value={med.dosage}
+                      onChange={(e) => setRxMedRows((prev) => prev.map((m, i) => (i === idx ? { ...m, dosage: e.target.value } : m)))}
+                    />
+                    <input
+                      className="col-span-2 admin-input py-1 text-xs"
+                      placeholder="1-0-1"
+                      value={med.frequency}
+                      onChange={(e) => setRxMedRows((prev) => prev.map((m, i) => (i === idx ? { ...m, frequency: e.target.value } : m)))}
+                    />
+                    <input
+                      type="number"
+                      min="1"
+                      className="col-span-1 admin-input py-1 text-xs text-center"
+                      title="Duration Days"
+                      value={med.durationDays}
+                      onChange={(e) => setRxMedRows((prev) => prev.map((m, i) => (i === idx ? { ...m, durationDays: e.target.value } : m)))}
+                    />
+                    <input
+                      className="col-span-2 admin-input py-1 text-xs"
+                      placeholder="After food"
+                      value={med.instructions}
+                      onChange={(e) => setRxMedRows((prev) => prev.map((m, i) => (i === idx ? { ...m, instructions: e.target.value } : m)))}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setRxMedRows((prev) => prev.filter((_, i) => i !== idx))}
+                      className="col-span-1 text-rose-700 font-bold text-center cursor-pointer"
+                      title="Remove line"
+                    >
+                      <Trash2 className="w-3.5 h-3.5 mx-auto" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="font-semibold text-gray-700 block mb-1">Recommended Lab Tests / X-Ray</label>
+                  <input
+                    type="text"
+                    value={rxLabTests}
+                    onChange={(e) => setRxLabTests(e.target.value)}
+                    placeholder="e.g. CBC, Widal, Chest X-Ray PA"
+                    className="admin-input text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-gray-700 block mb-1">Next Follow-up Review</label>
+                  <select
+                    value={rxFollowupDays}
+                    onChange={(e) => setRxFollowupDays(e.target.value)}
+                    className="admin-input text-xs font-medium"
+                  >
+                    <option value={3}>After 3 Days</option>
+                    <option value={5}>After 5 Days</option>
+                    <option value={7}>After 7 Days (1 Week)</option>
+                    <option value={10}>After 10 Days</option>
+                    <option value={15}>After 15 Days</option>
+                    <option value={30}>After 30 Days (1 Month)</option>
+                  </select>
+                </div>
               </div>
 
               <div>
-                <label className="font-semibold text-gray-700 block mb-1">Dietary & Clinical Advice</label>
+                <label className="font-semibold text-gray-700 block mb-1">Dietary &amp; Clinical Advice</label>
                 <input
                   type="text"
                   value={rxAdvice}
                   onChange={(e) => setRxAdvice(e.target.value)}
                   placeholder="e.g. Drink warm water, avoid oily food, complete 5 days course"
-                  className="border border-gray-300 rounded px-2.5 py-1.5 text-xs bg-white w-full"
+                  className="admin-input text-xs"
                 />
               </div>
 
-              <div>
-                <label className="font-semibold text-gray-700 block mb-1">Next Follow-up Review</label>
-                <select
-                  value={rxFollowupDays}
-                  onChange={(e) => setRxFollowupDays(e.target.value)}
-                  className="border border-gray-300 rounded px-2.5 py-1.5 text-xs bg-white w-full font-medium"
-                >
-                  <option value={3}>After 3 Days</option>
-                  <option value={7}>After 7 Days (1 Week)</option>
-                  <option value={10}>After 10 Days</option>
-                  <option value={15}>After 15 Days</option>
-                  <option value={30}>After 30 Days (1 Month)</option>
-                </select>
-              </div>
-
-              <div className="p-2 bg-blue-50 rounded-lg border border-blue-100 text-[11px] text-blue-900">
-                Prescription save hone par patient ko WhatsApp par automated parcha request & reminder schedule set ho jayega.
+              <div className="flex flex-wrap gap-3 p-2.5 bg-blue-50 rounded-lg border border-blue-200 text-blue-900">
+                <label className="flex items-center gap-1.5 cursor-pointer font-semibold">
+                  <input type="checkbox" checked={rxSendWhatsApp} onChange={(e) => setRxSendWhatsApp(e.target.checked)} />
+                  <Send className="w-3.5 h-3.5" />
+                  <span>Send formatted Rx on WhatsApp</span>
+                </label>
+                <label className="flex items-center gap-1.5 cursor-pointer font-semibold text-emerald-800">
+                  <input type="checkbox" checked={rxIncludeVoice} onChange={(e) => setRxIncludeVoice(e.target.checked)} />
+                  <Volume2 className="w-3.5 h-3.5" />
+                  <span>Attach Hindi Audio Summary (TTS)</span>
+                </label>
               </div>
 
               <div className="flex justify-end space-x-2 pt-3 border-t">
@@ -796,9 +1075,10 @@ export default function OpdPage() {
                 <button
                   type="submit"
                   disabled={rxSubmitting}
-                  className="wp-button-primary text-xs flex items-center gap-1.5"
+                  className="btn-primary text-xs"
                 >
-                  {rxSubmitting ? 'Saving...' : 'Complete Visit & Issue Prescription'}
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>{rxSubmitting ? 'Saving Rx...' : 'Save Digital Rx, Print PDF & Schedule Follow-up'}</span>
                 </button>
               </div>
             </form>

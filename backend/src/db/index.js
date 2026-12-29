@@ -57,6 +57,12 @@ const mockDb = {
   faqs: [],
   suggested_faqs: [],
   followups: [],
+  prescriptions: [],
+  pharmacy_items: [],
+  pharmacy_sales: [],
+  ipd_discharges: [],
+  consent_logs: [],
+  push_subscriptions: [],
   message_templates: [],
   messages: [],
   campaigns: [],
@@ -129,8 +135,9 @@ const ALL_SYNC_TABLES = [
   'hospitals', 'users', 'departments', 'doctors', 'patients', 'appointments',
   'wards', 'beds', 'bed_allocations', 'emergency_cases', 'bills', 'payments',
   'lab_tests', 'lab_orders', 'radiology_orders', 'expenses', 'staff', 'faqs',
-  'suggested_faqs', 'followups', 'human_handoffs', 'messages', 'campaigns',
-  'campaign_recipients', 'wa_daily_usage', 'wa_outbound_queue', 'conversations', 'audit_logs'
+  'suggested_faqs', 'followups', 'prescriptions', 'pharmacy_items', 'pharmacy_sales',
+  'ipd_discharges', 'consent_logs', 'push_subscriptions', 'human_handoffs', 'messages',
+  'campaigns', 'campaign_recipients', 'wa_daily_usage', 'wa_outbound_queue', 'conversations', 'audit_logs'
 ];
 
 let fullSyncTimer = null;

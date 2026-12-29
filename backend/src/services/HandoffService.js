@@ -102,6 +102,15 @@ class HandoffService {
     }
 
     syncMemoryCache('human_handoffs');
+    try {
+      const PushNotificationService = require('./PushNotificationService');
+      PushNotificationService.notifyHospital(hospitalId, {
+        title: 'WhatsApp Human Handoff Requested',
+        body: `${resolvedPatientName} (+${resolvedPhone}): ${newHandoff.reason}`,
+        url: '/messages',
+        tag: `handoff-${newHandoff.id}`
+      }).catch(() => {});
+    } catch (e) {}
     return newHandoff;
   }
 

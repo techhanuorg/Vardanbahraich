@@ -2,9 +2,11 @@ import React, { useState, useEffect } from 'react';
 import { 
   BedDouble, Plus, RefreshCw, UserCheck, AlertCircle, CheckCircle2, 
   Activity, ArrowRightLeft, LogOut, HeartPulse, UserPlus, Users, 
-  Search, ShieldCheck, Phone, IndianRupee, Trash2, Sliders, Settings, Edit3
+  Search, ShieldCheck, Phone, IndianRupee, Trash2, Sliders, Settings, Edit3,
+  FileText, Printer, Volume2, Send
 } from 'lucide-react';
 import api from '../services/api';
+import { printDischargeSummaryPdf } from '../utils/pdfPrint';
 
 export default function IpdPage() {
   const [wards, setWards] = useState([]);
@@ -48,8 +50,16 @@ export default function IpdPage() {
   // MODAL 3: Inpatient Discharge Settlement State
   const [selectedBedForDischarge, setSelectedBedForDischarge] = useState(null);
   const [dischargeCondition, setDischargeCondition] = useState('Recovered');
+  const [dischargeFinalDiagnosis, setDischargeFinalDiagnosis] = useState('');
   const [dischargeSummary, setDischargeSummary] = useState('Patient recovered successfully and is fit for discharge.');
+  const [dischargeMedicinesText, setDischargeMedicinesText] = useState('Tab Paracetamol 650mg TDS x 5 days\nTab Pantoprazole 40mg OD x 5 days');
+  const [dischargeAdvice, setDischargeAdvice] = useState('Take rest, drink adequate fluids, attend scheduled follow-up visit.');
+  const [dischargeFollowupDate, setDischargeFollowupDate] = useState('');
+  const [dischargeSendWhatsApp, setDischargeSendWhatsApp] = useState(true);
+  const [dischargeIncludeVoice, setDischargeIncludeVoice] = useState(false);
   const [dischargeSubmitting, setDischargeSubmitting] = useState(false);
+  const [ipdDischarges, setIpdDischarges] = useState([]);
+  const [recentDischargeCreated, setRecentDischargeCreated] = useState(null);
 
   // MODAL 4: Ward & Bed Capacity Management State
   const [showWardModal, setShowWardModal] = useState(false);
@@ -272,8 +282,28 @@ export default function IpdPage() {
   const handleOpenDischargeModal = (bed) => {
     setSelectedBedForDischarge(bed);
     setDischargeCondition('Recovered');
+    setDischargeFinalDiagnosis(bed.notes || '');
     setDischargeSummary(`Patient ${bed.patient_name} responded well to inpatient clinical treatment and is discharged in stable condition.`);
+    setDischargeMedicinesText('Tab Paracetamol 650mg 1-0-1 x 5 days\nCap Pantoprazole 40mg OD x 5 days');
+    setDischargeAdvice('Take rest, maintain hydration, revisit immediately in case of fever or breathing difficulty.');
+    const nextWeek = new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0];
+    setDischargeFollowupDate(nextWeek);
+    setDischargeSendWhatsApp(Boolean(bed.patient_phone));
+    setDischargeIncludeVoice(false);
   };
+
+  const fetchDischarges = async () => {
+    try {
+      const res = await api.get('/ipd/discharges');
+      if (res.data?.success && Array.isArray(res.data.data)) {
+        setIpdDischarges(res.data.data);
+      }
+    } catch (e) {}
+  };
+
+  useEffect(() => {
+    fetchDischarges();
+  }, []);
 
   const handleConfirmDischarge = async (e) => {
     e.preventDefault();
@@ -281,8 +311,18 @@ export default function IpdPage() {
 
     setDischargeSubmitting(true);
     try {
-      // 1. Discharge bed in SQLite
-      await api.post(`/beds/${selectedBedForDischarge.id}/discharge`);
+      // 1. Discharge bed + save structured IPD Discharge Summary + auto follow-up + optional WhatsApp/TTS
+      const res = await api.post(`/beds/${selectedBedForDischarge.id}/discharge`, {
+        final_diagnosis: dischargeFinalDiagnosis,
+        hospital_course: dischargeSummary,
+        condition_at_discharge: dischargeCondition,
+        discharge_medicines: dischargeMedicinesText,
+        advice: dischargeAdvice,
+        followup_date: dischargeFollowupDate,
+        doctor_name: doctors.find((d) => d.id === selectedBedForDischarge.doctor_id)?.name || 'Attending Physician',
+        send_whatsapp: dischargeSendWhatsApp,
+        include_voice_note: dischargeIncludeVoice
+      });
 
       // 2. Automatically generate final discharge invoice
       try {
@@ -300,8 +340,12 @@ export default function IpdPage() {
         });
       } catch (bErr) {}
 
+      if (res.data?.data) {
+        setRecentDischargeCreated(res.data.data);
+      }
       setSelectedBedForDischarge(null);
       fetchData(false);
+      fetchDischarges();
     } catch (err) {
       alert('Failed to discharge patient: ' + err.message);
     } finally {
@@ -789,6 +833,74 @@ export default function IpdPage() {
         </div>
       </div>
 
+      {/* Recent IPD Discharge Summaries Archive */}
+      <div className="admin-card space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 pb-2">
+          <div>
+            <h3 className="font-bold text-sm text-gray-900 flex items-center gap-1.5">
+              <FileText className="w-4 h-4 text-indigo-700" />
+              IPD Discharge Summaries &amp; 1-Click PDF Certificates
+            </h3>
+            <p className="text-xs text-gray-600">Automatic bed release + diagnosis, hospital course, medicines &amp; follow-up record.</p>
+          </div>
+          {recentDischargeCreated && (
+            <button
+              type="button"
+              onClick={() => printDischargeSummaryPdf(recentDischargeCreated)}
+              className="btn-primary text-xs py-1.5 px-3"
+            >
+              <Printer className="w-3.5 h-3.5" /> Print Latest Summary ({recentDischargeCreated.discharge_no})
+            </button>
+          )}
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="admin-table text-xs">
+            <thead>
+              <tr>
+                <th>Discharge No</th>
+                <th>Patient</th>
+                <th>Ward / Bed</th>
+                <th>Final Diagnosis</th>
+                <th>Condition</th>
+                <th>Follow-up</th>
+                <th>PDF</th>
+              </tr>
+            </thead>
+            <tbody>
+              {ipdDischarges.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="text-center py-5 text-gray-600">
+                    No IPD discharges generated yet. Discharge an occupied bed above to create a branded PDF Discharge Summary.
+                  </td>
+                </tr>
+              ) : ipdDischarges.map((d) => (
+                <tr key={d.id}>
+                  <td className="font-mono font-bold text-indigo-700">{d.discharge_no}</td>
+                  <td>
+                    <div className="font-semibold">{d.patient_name}</div>
+                    <div className="text-[11px] text-gray-600">{d.patient_phone}</div>
+                  </td>
+                  <td>{d.ward_name || 'IPD'} • {d.bed_number}</td>
+                  <td className="max-w-xs truncate">{d.final_diagnosis || '-'}</td>
+                  <td><span className="badge badge-success">{d.condition_at_discharge}</span></td>
+                  <td>{d.followup_date || '-'}</td>
+                  <td>
+                    <button
+                      type="button"
+                      onClick={() => printDischargeSummaryPdf(d)}
+                      className="btn-secondary py-1 px-2.5 text-xs"
+                    >
+                      <Printer className="w-3.5 h-3.5" /> Print PDF
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
       {/* MODAL 1: Inpatient Admission */}
       {showAdmitModal && (
         <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
@@ -1098,14 +1210,14 @@ export default function IpdPage() {
         </div>
       )}
 
-      {/* MODAL 3: Inpatient Discharge Settlement */}
+      {/* MODAL 3: Live IPD Discharge Summary Generator & Bed Release */}
       {selectedBedForDischarge && (
         <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-xl max-w-md w-full p-5 space-y-4 shadow-2xl border border-gray-200">
+          <div className="bg-white dark:bg-slate-900 rounded-xl max-w-lg w-full p-5 space-y-3 shadow-2xl border border-gray-200 max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b pb-2">
               <h3 className="font-bold text-gray-900 text-sm flex items-center gap-1.5">
                 <LogOut className="w-4 h-4 text-rose-600" />
-                Discharge Settlement: {selectedBedForDischarge.patient_name}
+                Live Discharge Summary: {selectedBedForDischarge.patient_name}
               </h3>
               <button 
                 type="button"
@@ -1118,34 +1230,99 @@ export default function IpdPage() {
 
             <form onSubmit={handleConfirmDischarge} className="space-y-3 text-xs">
               <div className="p-2.5 bg-amber-50 rounded-lg border border-amber-200 space-y-1">
-                <p className="font-bold text-amber-900">Bed: {selectedBedForDischarge.bed_number}</p>
+                <p className="font-bold text-amber-900">Ward / Bed: {selectedBedForDischarge.ward_name} • {selectedBedForDischarge.bed_number}</p>
                 <p className="text-[11px] text-amber-800">
-                  Discharge hone par ye bed turant vacant hokar next patient admission ke liye available ho jayega.
+                  1-click discharge creates Branded PDF Summary, releases bed automatically &amp; schedules follow-up.
                 </p>
               </div>
 
-              <div>
-                <label className="font-semibold text-gray-700 block mb-1">Condition at Discharge *</label>
-                <select
-                  value={dischargeCondition}
-                  onChange={(e) => setDischargeCondition(e.target.value)}
-                  className="border border-gray-300 rounded px-2.5 py-1.5 text-xs bg-white w-full font-medium"
-                >
-                  <option value="Recovered">Recovered / Clinically Fit</option>
-                  <option value="Improved">Improved (Home Care Advised)</option>
-                  <option value="LAMA">LAMA (Left Against Medical Advice)</option>
-                  <option value="Referred">Referred to Higher Medical Center (Lucknow)</option>
-                </select>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="font-semibold text-gray-700 block mb-1">Condition at Discharge *</label>
+                  <select
+                    value={dischargeCondition}
+                    onChange={(e) => setDischargeCondition(e.target.value)}
+                    className="admin-input text-xs font-medium"
+                  >
+                    <option value="Recovered">Recovered / Clinically Fit</option>
+                    <option value="Improved">Improved (Home Care Advised)</option>
+                    <option value="LAMA">LAMA (Left Against Medical Advice)</option>
+                    <option value="Referred">Referred to Higher Center</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="font-semibold text-gray-700 block mb-1">Follow-up Review Date</label>
+                  <input
+                    type="date"
+                    value={dischargeFollowupDate}
+                    onChange={(e) => setDischargeFollowupDate(e.target.value)}
+                    className="admin-input text-xs"
+                  />
+                </div>
               </div>
 
               <div>
-                <label className="font-semibold text-gray-700 block mb-1">Discharge Summary & Home Advice</label>
+                <label className="font-semibold text-gray-700 block mb-1">Final Diagnosis *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Enteric Fever with Mild Dehydration (Resolved)"
+                  value={dischargeFinalDiagnosis}
+                  onChange={(e) => setDischargeFinalDiagnosis(e.target.value)}
+                  className="admin-input text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="font-semibold text-gray-700 block mb-1">Hospital Course &amp; Treatment Given</label>
                 <textarea
                   value={dischargeSummary}
                   onChange={(e) => setDischargeSummary(e.target.value)}
-                  className="border border-gray-300 rounded px-2.5 py-1.5 text-xs bg-white w-full h-20"
+                  className="admin-input text-xs h-16"
                 />
               </div>
+
+              <div>
+                <label className="font-semibold text-gray-700 block mb-1">Discharge Medications (one per line)</label>
+                <textarea
+                  value={dischargeMedicinesText}
+                  onChange={(e) => setDischargeMedicinesText(e.target.value)}
+                  className="admin-input text-xs h-16 font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="font-semibold text-gray-700 block mb-1">Home Care Advice &amp; Warning Signs</label>
+                <input
+                  type="text"
+                  value={dischargeAdvice}
+                  onChange={(e) => setDischargeAdvice(e.target.value)}
+                  className="admin-input text-xs"
+                />
+              </div>
+
+              {selectedBedForDischarge.patient_phone && (
+                <div className="flex flex-wrap gap-3 p-2 bg-blue-50 rounded border border-blue-200">
+                  <label className="flex items-center gap-1.5 cursor-pointer font-semibold text-blue-900">
+                    <input
+                      type="checkbox"
+                      checked={dischargeSendWhatsApp}
+                      onChange={(e) => setDischargeSendWhatsApp(e.target.checked)}
+                    />
+                    <Send className="w-3.5 h-3.5" />
+                    <span>Send Summary on WhatsApp</span>
+                  </label>
+                  <label className="flex items-center gap-1.5 cursor-pointer font-semibold text-emerald-800">
+                    <input
+                      type="checkbox"
+                      checked={dischargeIncludeVoice}
+                      onChange={(e) => setDischargeIncludeVoice(e.target.checked)}
+                    />
+                    <Volume2 className="w-3.5 h-3.5" />
+                    <span>+ Hindi Voice Note</span>
+                  </label>
+                </div>
+              )}
 
               <div className="flex justify-end space-x-2 pt-3 border-t">
                 <button
@@ -1158,9 +1335,9 @@ export default function IpdPage() {
                 <button
                   type="submit"
                   disabled={dischargeSubmitting}
-                  className="wp-button-primary text-xs flex items-center gap-1.5 bg-rose-600 hover:bg-rose-700"
+                  className="btn-danger text-xs"
                 >
-                  {dischargeSubmitting ? 'Processing...' : 'Confirm Discharge & Free Bed'}
+                  {dischargeSubmitting ? 'Generating PDF & Discharging...' : 'Confirm Discharge, Release Bed & Save Summary'}
                 </button>
               </div>
             </form>

@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'vardan-pwa-v1';
+const CACHE_VERSION = 'vardan-pwa-v2';
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const ASSET_CACHE = `${CACHE_VERSION}-assets`;
 
@@ -25,7 +25,6 @@ self.addEventListener('install', (event) => {
       )
     )
   );
-  self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
@@ -44,6 +43,69 @@ self.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'SKIP_WAITING') {
     self.skipWaiting();
   }
+});
+
+// Background Sync replay trigger for IndexedDB Offline Queue
+self.addEventListener('sync', (event) => {
+  if (event.tag === 'sync-vardan-queue') {
+    event.waitUntil(
+      self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+        clients.forEach((client) => client.postMessage({ type: 'FLUSH_OFFLINE_QUEUE' }));
+      })
+    );
+  }
+});
+
+// Web Push Notification handler (Desktop + Phone)
+self.addEventListener('push', (event) => {
+  let payload = {
+    title: 'Vardan Hospital Alert',
+    body: 'New clinical or WhatsApp update received.',
+    url: '/',
+    tag: 'vardan-alert',
+    icon: '/icons/icon-192.png',
+    badge: '/icons/favicon-32.png'
+  };
+  try {
+    if (event.data) {
+      payload = { ...payload, ...event.data.json() };
+    }
+  } catch (e) {
+    if (event.data) {
+      payload.body = event.data.text();
+    }
+  }
+
+  event.waitUntil(
+    self.registration.showNotification(payload.title, {
+      body: payload.body,
+      icon: payload.icon || '/icons/icon-192.png',
+      badge: payload.badge || '/icons/favicon-32.png',
+      tag: payload.tag || 'vardan-alert',
+      renotify: true,
+      vibrate: [200, 100, 200],
+      data: { url: payload.url || '/' }
+    })
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl = event.notification.data?.url || '/';
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
+      for (const client of windowClients) {
+        if ('focus' in client) {
+          client.navigate?.(targetUrl).catch(() => {});
+          return client.focus();
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(targetUrl);
+      }
+      return undefined;
+    })
+  );
 });
 
 self.addEventListener('fetch', (event) => {

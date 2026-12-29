@@ -8,8 +8,11 @@ import {
 } from 'lucide-react';
 import api from '../services/api';
 import { getISTDateString } from '../utils/istDate';
+import { useAuth } from '../context/AuthContext';
 
 export default function DashboardHome() {
+  const { canAction } = useAuth();
+  const showFinancialProfit = canAction('view_profit');
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
   const [hoveredVitalIdx, setHoveredVitalIdx] = useState(null);
@@ -312,45 +315,49 @@ export default function DashboardHome() {
           </div>
         </div>
 
-        {/* Metric 5: Hospital Expenses */}
-        <div className="admin-card p-3.5 flex flex-col justify-between hover:shadow-md transition-shadow border-l-4 border-l-rose-700">
-          <div className="flex items-center justify-between">
-            <h3 className="text-xs font-semibold text-gray-700 uppercase tracking-wider">Expenses</h3>
-            <div className="p-1.5 bg-rose-50 text-rose-800 rounded-lg border border-rose-100">
-              <Wallet className="w-4 h-4" aria-hidden="true" />
+        {showFinancialProfit && (
+          <>
+            {/* Metric 5: Hospital Expenses */}
+            <div className="admin-card p-3.5 flex flex-col justify-between hover:shadow-md transition-shadow border-l-4 border-l-rose-700">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-semibold text-gray-700 uppercase tracking-wider">Expenses</h3>
+                <div className="p-1.5 bg-rose-50 text-rose-800 rounded-lg border border-rose-100">
+                  <Wallet className="w-4 h-4" aria-hidden="true" />
+                </div>
+              </div>
+              <div className="mt-2">
+                <p className="text-xl font-bold text-rose-800">{metrics.expenseFormatted}</p>
+                <div className="flex items-center gap-1 text-xs text-rose-800 font-semibold mt-0.5">
+                  <span>{metrics.expense > 0 ? 'Operational Cost' : 'Zero expense'}</span>
+                </div>
+              </div>
             </div>
-          </div>
-          <div className="mt-2">
-            <p className="text-xl font-bold text-rose-800">{metrics.expenseFormatted}</p>
-            <div className="flex items-center gap-1 text-xs text-rose-800 font-semibold mt-0.5">
-              <span>{metrics.expense > 0 ? 'Operational Cost' : 'Zero expense'}</span>
-            </div>
-          </div>
-        </div>
 
-        {/* Metric 6: Net Profit */}
-        <div className={`admin-card p-3.5 flex flex-col justify-between hover:shadow-md transition-shadow border-l-4 ${
-          metrics.netProfit >= 0 ? 'border-l-emerald-700 bg-emerald-50/20' : 'border-l-rose-700 bg-rose-50/20'
-        }`}>
-          <div className="flex items-center justify-between">
-            <h3 className="text-xs font-semibold text-gray-700 uppercase tracking-wider">Net Profit</h3>
-            <div className={`p-1.5 rounded-lg border ${
-              metrics.netProfit >= 0
-                ? 'bg-emerald-50 text-emerald-800 border-emerald-100'
-                : 'bg-rose-50 text-rose-800 border-rose-100'
+            {/* Metric 6: Net Profit */}
+            <div className={`admin-card p-3.5 flex flex-col justify-between hover:shadow-md transition-shadow border-l-4 ${
+              metrics.netProfit >= 0 ? 'border-l-emerald-700 bg-emerald-50/20' : 'border-l-rose-700 bg-rose-50/20'
             }`}>
-              {metrics.netProfit >= 0 ? <TrendingUp className="w-4 h-4" aria-hidden="true" /> : <TrendingDown className="w-4 h-4" aria-hidden="true" />}
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-semibold text-gray-700 uppercase tracking-wider">Net Profit</h3>
+                <div className={`p-1.5 rounded-lg border ${
+                  metrics.netProfit >= 0
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-100'
+                    : 'bg-rose-50 text-rose-800 border-rose-100'
+                }`}>
+                  {metrics.netProfit >= 0 ? <TrendingUp className="w-4 h-4" aria-hidden="true" /> : <TrendingDown className="w-4 h-4" aria-hidden="true" />}
+                </div>
+              </div>
+              <div className="mt-2">
+                <p className={`text-xl font-bold ${metrics.netProfit >= 0 ? 'text-emerald-800' : 'text-rose-800'}`}>
+                  {metrics.netProfitFormatted}
+                </p>
+                <div className="flex items-center gap-1 text-xs font-semibold mt-0.5 text-gray-700">
+                  <span>Rev - Exp</span>
+                </div>
+              </div>
             </div>
-          </div>
-          <div className="mt-2">
-            <p className={`text-xl font-bold ${metrics.netProfit >= 0 ? 'text-emerald-800' : 'text-rose-800'}`}>
-              {metrics.netProfitFormatted}
-            </p>
-            <div className="flex items-center gap-1 text-xs font-semibold mt-0.5 text-gray-700">
-              <span>Rev - Exp</span>
-            </div>
-          </div>
-        </div>
+          </>
+        )}
       </div>
 
       {/* Middle Section: 24h Patient Vitals Monitor Multi-line Chart */}

@@ -17,7 +17,12 @@ const DEFAULT_INITIAL_DATA = {
   payments: [],
   emergency_cases: [],
   appointments: [],
-  followups: []
+  followups: [],
+  prescriptions: [],
+  pharmacy_items: [],
+  pharmacy_sales: [],
+  ipd_discharges: [],
+  consent_logs: []
 };
 
 /**
@@ -42,6 +47,11 @@ async function savePersistentBackup() {
     const appointments = await all('SELECT * FROM appointments WHERE hospital_id = ?', ['hosp_techhanu_001']);
     const emergencyCases = await all('SELECT * FROM emergency_cases WHERE hospital_id = ?', ['hosp_techhanu_001']);
     const followups = await all('SELECT * FROM followups WHERE hospital_id = ?', ['hosp_techhanu_001']);
+    const prescriptions = await all('SELECT * FROM prescriptions WHERE hospital_id = ?', ['hosp_techhanu_001']).catch(() => []);
+    const pharmacyItems = await all('SELECT * FROM pharmacy_items WHERE hospital_id = ?', ['hosp_techhanu_001']).catch(() => []);
+    const pharmacySales = await all('SELECT * FROM pharmacy_sales WHERE hospital_id = ?', ['hosp_techhanu_001']).catch(() => []);
+    const ipdDischarges = await all('SELECT * FROM ipd_discharges WHERE hospital_id = ?', ['hosp_techhanu_001']).catch(() => []);
+    const consentLogs = await all('SELECT * FROM consent_logs WHERE hospital_id = ?', ['hosp_techhanu_001']).catch(() => []);
 
     // Persist authoritative SQLite records so deletions stay deleted and new saves are kept
     const snapshot = {
@@ -52,7 +62,12 @@ async function savePersistentBackup() {
       payments,
       appointments,
       emergency_cases: emergencyCases,
-      followups
+      followups,
+      prescriptions,
+      pharmacy_items: pharmacyItems,
+      pharmacy_sales: pharmacySales,
+      ipd_discharges: ipdDischarges,
+      consent_logs: consentLogs
     };
 
     fs.writeFileSync(BACKUP_FILE, JSON.stringify(snapshot, null, 2), 'utf8');
@@ -240,6 +255,154 @@ async function restorePersistentBackup() {
             f.created_at || null
           ]
         );
+      }
+    }
+
+    // 7. Restore Prescriptions
+    if (Array.isArray(backupData.prescriptions) && backupData.prescriptions.length > 0) {
+      for (const rx of backupData.prescriptions) {
+        if (!rx.id) continue;
+        await run(
+          `INSERT OR IGNORE INTO prescriptions (id, hospital_id, rx_code, patient_id, patient_name, patient_phone, doctor_id, doctor_name, appointment_id, diagnosis, medicines_json, lab_tests, advice, followup_days, followup_date, ocr_source, whatsapp_sent, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')))`,
+          [
+            rx.id,
+            rx.hospital_id || 'hosp_techhanu_001',
+            rx.rx_code || '',
+            rx.patient_id || null,
+            rx.patient_name || '',
+            rx.patient_phone || '',
+            rx.doctor_id || null,
+            rx.doctor_name || '',
+            rx.appointment_id || null,
+            rx.diagnosis || '',
+            typeof rx.medicines_json === 'string' ? rx.medicines_json : JSON.stringify(rx.medicines_json || []),
+            rx.lab_tests || '',
+            rx.advice || '',
+            rx.followup_days || 0,
+            rx.followup_date || null,
+            rx.ocr_source || 'manual',
+            rx.whatsapp_sent || 0,
+            rx.created_at || null
+          ]
+        ).catch(() => {});
+      }
+    }
+
+    // 8. Restore Pharmacy Items
+    if (Array.isArray(backupData.pharmacy_items) && backupData.pharmacy_items.length > 0) {
+      for (const item of backupData.pharmacy_items) {
+        if (!item.id) continue;
+        await run(
+          `INSERT OR IGNORE INTO pharmacy_items (id, hospital_id, sku, name, generic_name, category, batch_no, expiry_date, stock_qty, reorder_level, mrp, sale_price, gst_percent, manufacturer, status, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), COALESCE(?, datetime('now')))`,
+          [
+            item.id,
+            item.hospital_id || 'hosp_techhanu_001',
+            item.sku || '',
+            item.name || '',
+            item.generic_name || '',
+            item.category || 'Tablet',
+            item.batch_no || '',
+            item.expiry_date || '',
+            item.stock_qty || 0,
+            item.reorder_level || 10,
+            item.mrp || 0,
+            item.sale_price || 0,
+            item.gst_percent || 5,
+            item.manufacturer || '',
+            item.status || 'active',
+            item.created_at || null,
+            item.updated_at || null
+          ]
+        ).catch(() => {});
+      }
+    }
+
+    // 9. Restore Pharmacy Sales
+    if (Array.isArray(backupData.pharmacy_sales) && backupData.pharmacy_sales.length > 0) {
+      for (const sale of backupData.pharmacy_sales) {
+        if (!sale.id) continue;
+        await run(
+          `INSERT OR IGNORE INTO pharmacy_sales (id, hospital_id, sale_no, bill_id, prescription_id, patient_id, patient_name, patient_phone, items_json, subtotal, discount_amount, gst_amount, total_amount, payment_mode, sold_by, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')))`,
+          [
+            sale.id,
+            sale.hospital_id || 'hosp_techhanu_001',
+            sale.sale_no || '',
+            sale.bill_id || null,
+            sale.prescription_id || null,
+            sale.patient_id || null,
+            sale.patient_name || '',
+            sale.patient_phone || '',
+            typeof sale.items_json === 'string' ? sale.items_json : JSON.stringify(sale.items_json || []),
+            sale.subtotal || 0,
+            sale.discount_amount || 0,
+            sale.gst_amount || 0,
+            sale.total_amount || 0,
+            sale.payment_mode || 'Cash',
+            sale.sold_by || '',
+            sale.created_at || null
+          ]
+        ).catch(() => {});
+      }
+    }
+
+    // 10. Restore IPD Discharges
+    if (Array.isArray(backupData.ipd_discharges) && backupData.ipd_discharges.length > 0) {
+      for (const d of backupData.ipd_discharges) {
+        if (!d.id) continue;
+        await run(
+          `INSERT OR IGNORE INTO ipd_discharges (id, hospital_id, discharge_no, bed_id, bed_number, ward_name, patient_id, patient_name, patient_phone, doctor_id, doctor_name, admitted_at, discharged_at, condition_at_discharge, final_diagnosis, hospital_course, discharge_medicines_json, advice, followup_date, summary_text, discharged_by, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')))`,
+          [
+            d.id,
+            d.hospital_id || 'hosp_techhanu_001',
+            d.discharge_no || '',
+            d.bed_id || null,
+            d.bed_number || '',
+            d.ward_name || '',
+            d.patient_id || null,
+            d.patient_name || '',
+            d.patient_phone || '',
+            d.doctor_id || null,
+            d.doctor_name || '',
+            d.admitted_at || null,
+            d.discharged_at || null,
+            d.condition_at_discharge || 'Recovered',
+            d.final_diagnosis || '',
+            d.hospital_course || '',
+            typeof d.discharge_medicines_json === 'string' ? d.discharge_medicines_json : JSON.stringify(d.discharge_medicines_json || []),
+            d.advice || '',
+            d.followup_date || null,
+            d.summary_text || '',
+            d.discharged_by || '',
+            d.created_at || null
+          ]
+        ).catch(() => {});
+      }
+    }
+
+    // 11. Restore DPDP Consent Logs
+    if (Array.isArray(backupData.consent_logs) && backupData.consent_logs.length > 0) {
+      for (const cl of backupData.consent_logs) {
+        if (!cl.id) continue;
+        await run(
+          `INSERT OR IGNORE INTO consent_logs (id, hospital_id, patient_id, patient_name, phone, consent_status, action, source, reason, recorded_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')))`,
+          [
+            cl.id,
+            cl.hospital_id || 'hosp_techhanu_001',
+            cl.patient_id || null,
+            cl.patient_name || '',
+            cl.phone || '',
+            cl.consent_status || 'opted_in',
+            cl.action || 'OPT_IN',
+            cl.source || 'whatsapp',
+            cl.reason || '',
+            cl.recorded_at || null
+          ]
+        ).catch(() => {});
       }
     }
 

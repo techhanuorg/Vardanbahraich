@@ -1,10 +1,15 @@
 {
   "hospital_id": "hosp_techhanu_001",
-  "last_updated": "2026-12-29T20:12:35.643Z",
+  "last_updated": "2026-12-29T20:30:15.434Z",
   "patients": [],
   "bills": [],
   "payments": [],
   "appointments": [],
   "emergency_cases": [],
-  "followups": []
+  "followups": [],
+  "prescriptions": [],
+  "pharmacy_items": [],
+  "pharmacy_sales": [],
+  "ipd_discharges": [],
+  "consent_logs": []
 }

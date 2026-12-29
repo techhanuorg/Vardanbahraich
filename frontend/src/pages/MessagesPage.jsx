@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Send, Search, User, Bot, RefreshCw, MessageSquare, ShieldAlert, CheckCircle2 } from 'lucide-react';
+import { Send, Search, User, Bot, RefreshCw, MessageSquare, ShieldAlert, CheckCircle2, Volume2 } from 'lucide-react';
 import api from '../services/api';
 
 export default function MessagesPage() {
@@ -9,6 +9,7 @@ export default function MessagesPage() {
   const [chatMessages, setChatMessages] = useState([]);
   const [inputMsg, setInputMsg] = useState('');
   const [sendMode, setSendMode] = useState('real'); // 'real' | 'simulator'
+  const [includeVoiceNote, setIncludeVoiceNote] = useState(false);
   const [searchConv, setSearchConv] = useState('');
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
@@ -112,7 +113,8 @@ export default function MessagesPage() {
         const res = await api.post('/whatsapp/send', {
           phone: activePatient.phone,
           patientId: activePatient.id,
-          text
+          text,
+          withVoiceNote: includeVoiceNote
         });
         if (res.data?.queued) {
           alert('WhatsApp abhi connected nahi hai — message queue me save ho gaya hai aur WhatsApp connect hote hi chala jayega.');
@@ -123,6 +125,29 @@ export default function MessagesPage() {
       await fetchConversationHistory(activePatient.phone);
     } catch (e) {
       console.warn('[Chat Error]', e.message);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handleSendVoiceOnly = async () => {
+    const text = inputMsg.trim();
+    if (!text || !activePatient) return;
+    setSending(true);
+    try {
+      const res = await api.post('/whatsapp/send-voice', {
+        phone: activePatient.phone,
+        patientId: activePatient.id,
+        text
+      });
+      if (res.data?.success) {
+        setInputMsg('');
+        await fetchConversationHistory(activePatient.phone);
+      } else {
+        alert(res.data?.message || 'Hindi voice note send nahi ho paya');
+      }
+    } catch (e) {
+      alert(e.response?.data?.message || 'Voice note error');
     } finally {
       setSending(false);
     }
@@ -291,7 +316,7 @@ export default function MessagesPage() {
 
               {/* Chat Input Form */}
               <div className="p-3 border-t border-slate-200 bg-white space-y-2">
-                <div className="flex items-center gap-3 text-[11px]">
+                <div className="flex flex-wrap items-center gap-3 text-[11px]">
                   <label className="flex items-center gap-1 cursor-pointer font-semibold text-slate-700">
                     <input
                       type="radio"
@@ -310,19 +335,42 @@ export default function MessagesPage() {
                     />
                     <span>Test AI Bot (Simulate Patient Msg)</span>
                   </label>
+                  {sendMode === 'real' && (
+                    <label className="flex items-center gap-1 cursor-pointer font-semibold text-emerald-700 ml-auto">
+                      <input
+                        type="checkbox"
+                        checked={includeVoiceNote}
+                        onChange={(e) => setIncludeVoiceNote(e.target.checked)}
+                      />
+                      <Volume2 className="w-3.5 h-3.5" />
+                      <span>Also send Hindi Voice Note</span>
+                    </label>
+                  )}
                 </div>
-                <form onSubmit={handleSendMessage} className="flex space-x-2">
+                <form onSubmit={handleSendMessage} className="flex flex-wrap gap-2">
                   <input
                     type="text"
                     placeholder={
                       sendMode === 'simulator'
                         ? 'Simulate patient message (e.g. "hi", "Dr Naseeb timing")...'
-                        : `Type real WhatsApp message to ${activePatient.name}...`
+                        : `Type real WhatsApp message or Hindi audio summary for ${activePatient.name}...`
                     }
                     value={inputMsg}
                     onChange={(e) => setInputMsg(e.target.value)}
-                    className="wp-input text-xs flex-1"
+                    className="wp-input text-xs flex-1 min-w-[180px]"
                   />
+                  {sendMode === 'real' && (
+                    <button
+                      type="button"
+                      disabled={sending || !inputMsg.trim()}
+                      onClick={handleSendVoiceOnly}
+                      className="btn-secondary text-xs px-3 disabled:opacity-50"
+                      title="Convert text to Hindi audio summary and send as WhatsApp voice note"
+                    >
+                      <Volume2 className="w-3.5 h-3.5 text-emerald-700" />
+                      <span>Voice Note</span>
+                    </button>
+                  )}
                   <button type="submit" disabled={sending} className="wp-button-primary text-xs px-4">
                     <Send className="w-3.5 h-3.5" />
                     <span>{sending ? 'Sending...' : 'Send'}</span>

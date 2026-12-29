@@ -1,6 +1,6 @@
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
-const { JWT_SECRET } = require('../middleware/auth.middleware');
+const { JWT_SECRET, ROLES } = require('../middleware/auth.middleware');
 const { mockDb, query, get, all, run, syncMemoryCache, safeJsonParse } = require('../db');
 const { scheduleSavePersistentBackup } = require('../db/persistent_backup');
 const PatientService = require('../services/PatientService');
@@ -18,6 +18,11 @@ const AuditService = require('../services/AuditService');
 const HealthService = require('../services/HealthService');
 const HospitalInfoService = require('../services/HospitalInfoService');
 const AlertService = require('../services/AlertService');
+const PrescriptionService = require('../services/PrescriptionService');
+const PharmacyService = require('../services/PharmacyService');
+const PushNotificationService = require('../services/PushNotificationService');
+const TTSService = require('../services/TTSService');
+const BackupService = require('../services/BackupService');
 
 // --- AUTH CONTROLLERS ---
 async function login(req, res) {
@@ -53,7 +58,7 @@ async function login(req, res) {
   }
 
   const token = jwt.sign(
-    { id: user.id, hospital_id: user.hospital_id, email: user.email, role: user.role, name: user.name },
+    { id: user.id, hospital_id: user.hospital_id, email: user.email, role: user.role, name: user.name, doctor_id: user.doctor_id || null },
     JWT_SECRET,
     { expiresIn: '24h' }
   );
@@ -67,7 +72,8 @@ async function login(req, res) {
         hospital_id: user.hospital_id,
         name: user.name,
         email: user.email,
-        role: user.role
+        role: user.role,
+        doctor_id: user.doctor_id || null
       }
     },
     message: 'Login successful'
@@ -95,14 +101,15 @@ async function listWhatsAppMessages(req, res) {
 
 async function sendWhatsAppMessage(req, res) {
   try {
-    const { phone, text, patientId = null, bypassOptOut = false } = req.body || {};
+    const { phone, text, patientId = null, bypassOptOut = false, withVoiceNote = false } = req.body || {};
     if (!phone || !text) {
       return res.status(400).json({ success: false, message: 'Phone and message text are required' });
     }
     const result = await WhatsAppService.sendText(phone, text, {
       hospitalId: req.hospitalId,
       patientId,
-      respectOptOut: !bypassOptOut
+      respectOptOut: !bypassOptOut,
+      withVoiceNote: Boolean(withVoiceNote)
     });
     await AuditService.logAction(req.hospitalId, {
       userId: req.user?.id,
@@ -114,6 +121,38 @@ async function sendWhatsAppMessage(req, res) {
       success: result.success || result.queued || false,
       queued: Boolean(result.queued),
       data: result
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+async function sendWhatsAppVoiceNote(req, res) {
+  try {
+    const { phone, text, patientId = null } = req.body || {};
+    if (!phone || !text) {
+      return res.status(400).json({ success: false, message: 'Phone and text for Hindi voice note are required' });
+    }
+    const tts = await TTSService.synthesizeHindiMp3(text);
+    if (!tts.success || !tts.buffer) {
+      return res.status(502).json({ success: false, message: tts.error || 'Could not synthesize Hindi audio' });
+    }
+    const result = await WhatsAppService.sendAudio(phone, tts.buffer, {
+      hospitalId: req.hospitalId,
+      patientId,
+      ptt: true,
+      summaryText: tts.summaryText
+    });
+    await AuditService.logAction(req.hospitalId, {
+      userId: req.user?.id,
+      action: 'WHATSAPP_VOICE_NOTE_SEND',
+      resource: 'whatsapp',
+      resourceId: phone
+    });
+    res.json({
+      success: result.success || false,
+      data: { ...result, summaryText: tts.summaryText },
+      message: result.success ? 'Hindi voice note delivered via WhatsApp' : (result.error || 'WhatsApp not connected')
     });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
@@ -267,7 +306,13 @@ async function getAvailableSlots(req, res) {
 }
 
 async function listAppointments(req, res) {
-  const appointments = await AppointmentService.listAppointments(req.hospitalId, req.query);
+  const filters = { ...req.query };
+  if (req.user?.role === ROLES.DOCTOR && req.user?.doctor_id) {
+    filters.doctorId = req.user.doctor_id;
+  } else if (req.query.doctor_id && !filters.doctorId) {
+    filters.doctorId = req.query.doctor_id;
+  }
+  const appointments = await AppointmentService.listAppointments(req.hospitalId, filters);
   res.json({ success: true, data: appointments });
 }
 
@@ -666,37 +711,50 @@ async function getDashboardSummary(req, res) {
 
 async function getReportsSummary(req, res) {
   const hospitalId = req.hospitalId || 'hosp_techhanu_001';
-  
-  // Real Patient Stats
-  const hospitalPatients = mockDb.patients.filter(p => p.hospital_id === hospitalId);
+  const kolkataDate = HospitalInfoService.getKolkataCurrentDateInfo().dateStr;
+
+  const hospitalPatients = (await all('SELECT * FROM patients WHERE hospital_id = ?', [hospitalId])) || mockDb.patients.filter(p => p.hospital_id === hospitalId);
   const totalPatients = hospitalPatients.length;
-  
+
   const now = new Date();
   const currentMonthYear = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
   const newPatientsThisMonth = hospitalPatients.filter(p => p.created_at && p.created_at.startsWith(currentMonthYear)).length;
-  
-  // Real Appointment Stats
-  const hospitalAppointments = mockDb.appointments.filter(a => a.hospital_id === hospitalId);
+
+  const hospitalAppointments = (await all('SELECT * FROM appointments WHERE hospital_id = ?', [hospitalId])) || mockDb.appointments.filter(a => a.hospital_id === hospitalId);
   const totalAppointments = hospitalAppointments.length;
-  const completedAppointments = hospitalAppointments.filter(a => a.status === 'completed' || a.status === 'confirmed').length;
+  const completedCount = hospitalAppointments.filter(a => a.status === 'completed').length;
+  const confirmedCount = hospitalAppointments.filter(a => a.status === 'confirmed').length;
+  const cancelledCount = hospitalAppointments.filter(a => a.status === 'cancelled').length;
+  const noShowCount = hospitalAppointments.filter(
+    a => a.status === 'no_show' || a.status === 'no-show' || (a.status === 'confirmed' && a.appointment_date && a.appointment_date < kolkataDate)
+  ).length;
+  const explicitNoShowCount = hospitalAppointments.filter(a => a.status === 'no_show' || a.status === 'no-show').length;
+  const completedAppointments = completedCount + confirmedCount;
   const fulfillmentRate = totalAppointments > 0 ? Math.round((completedAppointments / totalAppointments) * 100) : 100;
-  
-  // Real Follow-up Stats
-  const hospitalFollowups = mockDb.followups.filter(f => f.hospital_id === hospitalId);
+  const noShowRate = totalAppointments > 0 ? Math.round((noShowCount / totalAppointments) * 100) : 0;
+
+  // Patient Retention Analytics (patients with >=2 visits or appointments + Rx/bills)
+  const visitCounts = new Map();
+  hospitalAppointments.forEach((a) => {
+    if (a.patient_id) visitCounts.set(a.patient_id, (visitCounts.get(a.patient_id) || 0) + 1);
+  });
+  const visitedPatientsCount = visitCounts.size;
+  const returningPatientsCount = Array.from(visitCounts.values()).filter((c) => c >= 2).length;
+  const retentionRate = visitedPatientsCount > 0 ? Math.round((returningPatientsCount / visitedPatientsCount) * 100) : 0;
+
+  const hospitalFollowups = (await all('SELECT * FROM followups WHERE hospital_id = ?', [hospitalId])) || mockDb.followups.filter(f => f.hospital_id === hospitalId);
   const totalFollowups = hospitalFollowups.length;
   const completedFollowups = hospitalFollowups.filter(f => f.status === 'completed').length;
   const followupResponseRate = totalFollowups > 0 ? Math.round((completedFollowups / totalFollowups) * 100) : 100;
 
-  // Real Messages Stats
   const hospitalMessages = (mockDb.messages || []).filter(m => m.hospital_id === hospitalId);
   const totalMessages = hospitalMessages.length;
 
-  // Real Appointments by Department
-  const doctors = mockDb.doctors.filter(d => d.hospital_id === hospitalId);
+  const doctors = (await all("SELECT * FROM doctors WHERE hospital_id = ? AND COALESCE(status, 'active') = 'active'", [hospitalId])) || mockDb.doctors.filter(d => d.hospital_id === hospitalId);
   const deptCounts = {};
-  
+
   doctors.forEach(doc => {
-    const dept = doc.department || doc.specialty || 'General Medicine';
+    const dept = doc.department || doc.specialty || doc.specialization || 'General Medicine';
     if (!deptCounts[dept]) deptCounts[dept] = 0;
   });
 
@@ -708,7 +766,7 @@ async function getReportsSummary(req, res) {
 
   hospitalAppointments.forEach(app => {
     const doc = doctors.find(d => d.id === app.doctor_id);
-    const dept = doc ? (doc.department || doc.specialty || 'General Medicine') : 'General Medicine';
+    const dept = doc ? (doc.department || doc.specialty || doc.specialization || 'General Medicine') : 'General Medicine';
     deptCounts[dept] = (deptCounts[dept] || 0) + 1;
   });
 
@@ -719,7 +777,35 @@ async function getReportsSummary(req, res) {
     percent: Math.round((deptCounts[dept] / maxDeptCount) * 100)
   }));
 
-  // Real Monthly Patient Registration Trend (last 5 months)
+  // Per-Doctor Slot Utilization Analytics (daily 16-slot baseline + overall share)
+  const doctorUtilization = doctors.map((doc) => {
+    const docApps = hospitalAppointments.filter((a) => a.doctor_id === doc.id);
+    const docCompleted = docApps.filter((a) => a.status === 'completed').length;
+    const docNoShow = docApps.filter((a) => a.status === 'no_show' || a.status === 'no-show' || (a.status === 'confirmed' && a.appointment_date && a.appointment_date < kolkataDate)).length;
+    const docCancelled = docApps.filter((a) => a.status === 'cancelled').length;
+    const bookedToday = docApps.filter((a) => a.appointment_date === kolkataDate && a.status !== 'cancelled').length;
+    const todayCapacity = 16;
+    const sharePercent = totalAppointments > 0 ? Math.round((docApps.length / totalAppointments) * 100) : 0;
+    const todayUtilPercent = Math.min(100, Math.round((bookedToday / todayCapacity) * 100));
+    return {
+      id: doc.id,
+      name: doc.name,
+      specialization: doc.specialization || 'General',
+      totalBooked: docApps.length,
+      completed: docCompleted,
+      noShow: docNoShow,
+      cancelled: docCancelled,
+      bookedToday,
+      todayCapacity,
+      todayUtilPercent,
+      sharePercent
+    };
+  }).sort((a, b) => b.totalBooked - a.totalBooked);
+
+  // DPDP Consent summary
+  const consentLogs = await all('SELECT count(*) as c FROM consent_logs WHERE hospital_id = ?', [hospitalId]).catch(() => []);
+  const optedOutCount = hospitalPatients.filter((p) => p.consent_status === 'opted_out').length;
+
   const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const monthlyTrend = [];
 
@@ -735,14 +821,29 @@ async function getReportsSummary(req, res) {
     success: true,
     data: {
       totalAppointments,
+      completedCount,
+      confirmedCount,
+      cancelledCount,
+      noShowCount,
+      explicitNoShowCount,
+      noShowRate,
       fulfillmentRate,
       totalPatients,
       newPatientsThisMonth,
+      visitedPatientsCount,
+      returningPatientsCount,
+      retentionRate,
       totalFollowups,
       followupResponseRate,
       totalMessages,
       appointmentsByDepartment,
-      monthlyPatientRegistrationTrend: monthlyTrend
+      doctorUtilization,
+      monthlyPatientRegistrationTrend: monthlyTrend,
+      consentSummary: {
+        totalLogs: Number(consentLogs?.[0]?.c || 0),
+        optedOutPatients: optedOutCount,
+        optedInPatients: Math.max(0, totalPatients - optedOutCount)
+      }
     }
   });
 }
@@ -905,6 +1006,24 @@ async function dischargeBed(req, res) {
     const bed = await get('SELECT * FROM beds WHERE id = ? AND hospital_id = ?', [id, req.hospitalId]);
     if (!bed) return res.status(404).json({ success: false, message: 'Bed not found' });
 
+    const activeAlloc = await get(
+      `SELECT * FROM bed_allocations WHERE bed_id = ? AND status = 'active' ORDER BY admitted_at DESC LIMIT 1`,
+      [id]
+    );
+
+    const {
+      final_diagnosis = '',
+      hospital_course = '',
+      condition_at_discharge = 'Recovered & Stable',
+      discharge_medicines = [],
+      advice = '',
+      followup_date = '',
+      doctor_id = null,
+      doctor_name = '',
+      send_whatsapp = false,
+      include_voice_note = false
+    } = req.body || {};
+
     const now = new Date().toISOString();
     await run(
       `UPDATE beds SET status = 'available', patient_id = NULL, patient_name = NULL, patient_phone = NULL, allocated_at = NULL, expected_discharge = NULL, notes = NULL WHERE id = ?`,
@@ -917,10 +1036,106 @@ async function dischargeBed(req, res) {
     );
 
     await run(`UPDATE wards SET occupied_beds = (SELECT count(*) FROM beds WHERE ward_id = ? AND status = 'occupied') WHERE id = ?`, [bed.ward_id, bed.ward_id]);
+
+    const normalizedMeds = PrescriptionService.normalizeMedicines(discharge_medicines);
+    const dischargeId = 'dsc_' + Date.now();
+    const dischargeNo = 'DSC-' + Math.floor(10000 + Math.random() * 90000);
+    const patientName = bed.patient_name || activeAlloc?.patient_name || req.body?.patient_name || 'IPD Patient';
+    const patientPhone = bed.patient_phone || activeAlloc?.patient_phone || req.body?.patient_phone || '';
+    const summaryLines = [
+      `🏥 *VARDAN HOSPITAL BAHRAICH — IPD DISCHARGE SUMMARY (${dischargeNo})*`,
+      `👤 Patient: *${patientName}*`,
+      `🛏️ Ward/Bed: ${bed.ward_name || activeAlloc?.ward_name || 'General'} / ${bed.bed_number}`,
+      doctor_name ? `🩺 Attending Doctor: ${doctor_name}` : null,
+      `📅 Admitted: ${(bed.allocated_at || activeAlloc?.admitted_at || now).slice(0, 10)} | Discharged: ${now.slice(0, 10)}`,
+      `✅ Condition at Discharge: *${condition_at_discharge}*`,
+      final_diagnosis ? `📋 Final Diagnosis: ${final_diagnosis}` : null,
+      hospital_course ? `📝 Hospital Course: ${hospital_course}` : null,
+      normalizedMeds.length ? `\n💊 *Discharge Medicines:*\n${normalizedMeds.map((m, i) => `${i + 1}. ${m.name} — ${m.dosage} (${m.frequency}) × ${m.durationDays}d`).join('\n')}` : null,
+      advice ? `\n📌 Advice: ${advice}` : null,
+      followup_date ? `\n📆 Follow-up Visit: *${followup_date}*` : null,
+      `\n📞 24x7 Helpline: +91 83181 41915`
+    ].filter(Boolean).join('\n');
+
+    await run(
+      `INSERT INTO ipd_discharges (id, hospital_id, discharge_no, bed_id, bed_number, ward_name, patient_id, patient_name, patient_phone, doctor_id, doctor_name, admitted_at, discharged_at, condition_at_discharge, final_diagnosis, hospital_course, discharge_medicines_json, advice, followup_date, summary_text, discharged_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        dischargeId,
+        req.hospitalId,
+        dischargeNo,
+        bed.id,
+        bed.bed_number,
+        bed.ward_name || activeAlloc?.ward_name || '',
+        bed.patient_id || activeAlloc?.patient_id || null,
+        patientName,
+        patientPhone,
+        doctor_id || activeAlloc?.doctor_id || null,
+        doctor_name || 'Attending Physician',
+        bed.allocated_at || activeAlloc?.admitted_at || now,
+        now,
+        condition_at_discharge,
+        final_diagnosis || activeAlloc?.provisional_diagnosis || '',
+        hospital_course,
+        JSON.stringify(normalizedMeds),
+        advice,
+        followup_date || '',
+        summaryLines,
+        req.user?.name || 'Hospital Staff'
+      ]
+    );
+
+    if (followup_date && patientName) {
+      try {
+        await FollowupService.scheduleFollowup(req.hospitalId, {
+          patientId: bed.patient_id || activeAlloc?.patient_id || null,
+          patientName,
+          patientPhone,
+          doctorId: doctor_id || activeAlloc?.doctor_id || null,
+          followupDate: followup_date,
+          reason: final_diagnosis ? `Post-Discharge Follow-up: ${final_diagnosis}` : 'IPD Post-Discharge Checkup',
+          notes: `Auto-scheduled from ${dischargeNo}`,
+          sendWhatsAppRequest: false
+        });
+      } catch (fErr) {}
+    }
+
+    if (send_whatsapp && patientPhone) {
+      WhatsAppService.sendText(patientPhone, summaryLines, {
+        hospitalId: req.hospitalId,
+        patientId: bed.patient_id || null,
+        respectOptOut: false,
+        withVoiceNote: Boolean(include_voice_note)
+      }).catch(() => {});
+    }
+
     syncMemoryCache();
     scheduleSavePersistentBackup();
+    const createdDischarge = await get('SELECT * FROM ipd_discharges WHERE id = ?', [dischargeId]);
 
-    res.json({ success: true, message: `Patient discharged from Bed ${bed.bed_number}` });
+    res.json({
+      success: true,
+      data: {
+        ...createdDischarge,
+        discharge_medicines: normalizedMeds
+      },
+      message: `Patient discharged from Bed ${bed.bed_number} (${dischargeNo})`
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+async function listIpdDischarges(req, res) {
+  try {
+    const rows = await all('SELECT * FROM ipd_discharges WHERE hospital_id = ? ORDER BY created_at DESC LIMIT 200', [req.hospitalId]);
+    res.json({
+      success: true,
+      data: rows.map((r) => ({
+        ...r,
+        discharge_medicines: safeJsonParse(r.discharge_medicines_json, [])
+      }))
+    });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
   }
@@ -1094,6 +1309,12 @@ async function createEmergencyCase(req, res) {
     try {
       GoogleSheetsService.syncEpd(created).catch(() => {});
       scheduleSavePersistentBackup();
+      PushNotificationService.notifyHospital(req.hospitalId, {
+        title: `🚨 Emergency Case (${created?.case_code || 'EPD'})`,
+        body: `${patient_name} (${triage_priority || 'Severe'}) — ${symptoms || 'Immediate triage required'}`,
+        url: '/epd',
+        tag: `epd-${created?.case_code || caseId}`
+      }).catch(() => {});
     } catch (e) {}
     res.status(201).json({ success: true, data: created, message: 'Emergency case registered successfully' });
   } catch (err) {
@@ -1550,6 +1771,481 @@ async function sendTestAlert(req, res) {
   }
 }
 
+// --- GLOBAL SEARCH ---
+async function globalSearch(req, res) {
+  try {
+    const qRaw = String(req.query.q || '').trim();
+    if (!qRaw) {
+      return res.json({ success: true, data: { patients: [], appointments: [], bills: [], prescriptions: [], emergency: [], pharmacy: [] } });
+    }
+    const q = `%${qRaw.toLowerCase()}%`;
+    const hospitalId = req.hospitalId || 'hosp_techhanu_001';
+    const isDoctorScoped = req.user?.role === ROLES.DOCTOR && req.user?.doctor_id;
+
+    const patients = await all(
+      `SELECT id, patient_code, patient_code as uhid, name, phone, age, gender FROM patients WHERE hospital_id = ? AND (LOWER(name) LIKE ? OR LOWER(phone) LIKE ? OR LOWER(COALESCE(patient_code,'')) LIKE ? OR LOWER(id) LIKE ?) ORDER BY created_at DESC LIMIT 8`,
+      [hospitalId, q, q, q, q]
+    );
+
+    const aptParams = [hospitalId];
+    let aptSql = `SELECT a.id, a.appointment_code, a.token_number, a.appointment_date, a.appointment_time, a.status, a.doctor_id, p.name as patient_name, p.phone as patient_phone, d.name as doctor_name FROM appointments a LEFT JOIN patients p ON p.id = a.patient_id LEFT JOIN doctors d ON d.id = a.doctor_id WHERE a.hospital_id = ?`;
+    if (isDoctorScoped) {
+      aptSql += ` AND a.doctor_id = ?`;
+      aptParams.push(req.user.doctor_id);
+    }
+    aptSql += ` AND (LOWER(COALESCE(a.appointment_code,'')) LIKE ? OR LOWER(COALESCE(p.name,'')) LIKE ? OR LOWER(COALESCE(p.phone,'')) LIKE ? OR LOWER(COALESCE(d.name,'')) LIKE ?) ORDER BY a.appointment_date DESC LIMIT 8`;
+    aptParams.push(q, q, q, q);
+    const appointments = await all(aptSql, aptParams);
+
+    const bills = req.user?.role === ROLES.LAB_TECH
+      ? []
+      : await all(
+          `SELECT id, bill_no, patient_name, patient_phone, bill_type, total_amount, paid_amount, balance_amount, payment_status FROM bills WHERE hospital_id = ? AND (LOWER(COALESCE(bill_no,'')) LIKE ? OR LOWER(COALESCE(patient_name,'')) LIKE ? OR LOWER(COALESCE(patient_phone,'')) LIKE ?) ORDER BY created_at DESC LIMIT 8`,
+          [hospitalId, q, q, q]
+        );
+
+    const rxParams = [hospitalId];
+    let rxSql = `SELECT id, rx_code, patient_name, patient_phone, doctor_name, diagnosis, created_at FROM prescriptions WHERE hospital_id = ?`;
+    if (isDoctorScoped) {
+      rxSql += ` AND doctor_id = ?`;
+      rxParams.push(req.user.doctor_id);
+    }
+    rxSql += ` AND (LOWER(COALESCE(rx_code,'')) LIKE ? OR LOWER(COALESCE(patient_name,'')) LIKE ? OR LOWER(COALESCE(patient_phone,'')) LIKE ? OR LOWER(COALESCE(diagnosis,'')) LIKE ?) ORDER BY created_at DESC LIMIT 8`;
+    rxParams.push(q, q, q, q);
+    const prescriptions = await all(rxSql, rxParams);
+
+    const emergency = await all(
+      `SELECT id, case_code, patient_name, phone, triage_priority, status FROM emergency_cases WHERE hospital_id = ? AND (LOWER(COALESCE(case_code,'')) LIKE ? OR LOWER(COALESCE(patient_name,'')) LIKE ? OR LOWER(COALESCE(phone,'')) LIKE ?) ORDER BY arrived_at DESC LIMIT 5`,
+      [hospitalId, q, q, q]
+    );
+
+    const pharmacy = await all(
+      `SELECT id, sku, name, generic_name, batch_no, stock_qty, sale_price FROM pharmacy_items WHERE hospital_id = ? AND (LOWER(COALESCE(sku,'')) LIKE ? OR LOWER(name) LIKE ? OR LOWER(COALESCE(generic_name,'')) LIKE ?) ORDER BY name ASC LIMIT 6`,
+      [hospitalId, q, q, q]
+    );
+
+    res.json({
+      success: true,
+      data: { patients, appointments, bills, prescriptions, emergency, pharmacy }
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+// --- DIGITAL PRESCRIPTION (RX) & OCR CONTROLLERS ---
+async function listPrescriptions(req, res) {
+  try {
+    const doctorId = req.user?.role === ROLES.DOCTOR && req.user?.doctor_id
+      ? req.user.doctor_id
+      : (req.query.doctor_id || req.query.doctorId || '');
+    const list = await PrescriptionService.listPrescriptions(req.hospitalId, {
+      patientId: req.query.patient_id || req.query.patientId || '',
+      doctorId
+    });
+    res.json({ success: true, data: list });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+async function createPrescription(req, res) {
+  try {
+    const payload = { ...req.body };
+    if (req.user?.role === ROLES.DOCTOR && req.user?.doctor_id && !payload.doctorId && !payload.doctor_id) {
+      payload.doctorId = req.user.doctor_id;
+    }
+    const rx = await PrescriptionService.createPrescription(req.hospitalId, payload);
+    await AuditService.logAction(req.hospitalId, {
+      userId: req.user?.id,
+      action: 'PRESCRIPTION_CREATE',
+      resource: 'prescriptions',
+      resourceId: rx.id
+    });
+
+    let whatsappDelivery = null;
+    if (payload.sendWhatsApp && rx.patient_phone) {
+      whatsappDelivery = await PrescriptionService.sendPrescriptionViaWhatsApp(req.hospitalId, rx.id, {
+        includeVoiceNote: Boolean(payload.includeVoiceNote)
+      }).catch((e) => ({ error: e.message }));
+    }
+
+    res.status(201).json({
+      success: true,
+      data: { ...rx, whatsappDelivery },
+      message: `Digital Prescription ${rx.rx_code} saved`
+    });
+  } catch (err) {
+    res.status(400).json({ success: false, message: err.message });
+  }
+}
+
+async function ocrPrescriptionImage(req, res) {
+  try {
+    const buf = req.file?.buffer || req.body?.imageBase64;
+    if (!buf) {
+      return res.status(400).json({ success: false, message: 'Prescription image file or base64 payload is required' });
+    }
+    const mimeType = req.file?.mimetype || req.body?.mimeType || 'image/jpeg';
+    const caption = req.body?.caption || '';
+    const ocr = await AIService.extractPrescriptionFromImage(buf, mimeType, caption);
+
+    let prescription = null;
+    if ((req.body?.autoSave === 'true' || req.body?.autoSave === true) && (req.body?.patientPhone || req.body?.patientName || ocr.patientName)) {
+      prescription = await PrescriptionService.createPrescription(req.hospitalId, {
+        patientId: req.body?.patientId || null,
+        patientName: req.body?.patientName || ocr.patientName || 'Patient',
+        patientPhone: req.body?.patientPhone || '',
+        doctorId: req.body?.doctorId || (req.user?.role === ROLES.DOCTOR ? req.user.doctor_id : null),
+        doctorName: req.body?.doctorName || req.user?.name || 'Medical Officer',
+        diagnosis: ocr.diagnosis || '',
+        medicines: ocr.medicines || [],
+        labTests: ocr.labTests || '',
+        advice: ocr.advice || '',
+        followupDays: ocr.followupDays || 5,
+        ocrSource: ocr.ocrProvider || 'ocr_upload'
+      });
+    }
+
+    res.json({
+      success: true,
+      data: { ocr, prescription },
+      message: `Extracted ${ocr.medicines?.length || 0} medicines (${ocr.ocrProvider})`
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+async function sendPrescriptionWhatsApp(req, res) {
+  try {
+    const result = await PrescriptionService.sendPrescriptionViaWhatsApp(req.hospitalId, req.params.id, {
+      includeVoiceNote: Boolean(req.body?.includeVoiceNote)
+    });
+    res.json({ success: true, data: result, message: 'Prescription sent via WhatsApp' });
+  } catch (err) {
+    res.status(400).json({ success: false, message: err.message });
+  }
+}
+
+// --- PHARMACY / MEDICAL STORE CONTROLLERS ---
+async function listPharmacyItems(req, res) {
+  try {
+    const items = await PharmacyService.listItems(req.hospitalId, req.query);
+    res.json({ success: true, data: items });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+async function getPharmacyAlerts(req, res) {
+  try {
+    const alerts = await PharmacyService.getAlerts(req.hospitalId);
+    res.json({ success: true, data: alerts });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+async function upsertPharmacyItem(req, res) {
+  try {
+    const item = await PharmacyService.upsertItem(req.hospitalId, { ...req.body, id: req.params.id || req.body?.id });
+    res.status(req.params.id ? 200 : 201).json({ success: true, data: item, message: 'Medicine inventory updated' });
+  } catch (err) {
+    res.status(400).json({ success: false, message: err.message });
+  }
+}
+
+async function deletePharmacyItem(req, res) {
+  try {
+    await PharmacyService.deleteItem(req.hospitalId, req.params.id);
+    res.json({ success: true, message: 'Medicine item removed' });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+async function listPharmacySales(req, res) {
+  try {
+    const sales = await PharmacyService.listSales(req.hospitalId);
+    res.json({ success: true, data: sales });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+async function createPharmacySale(req, res) {
+  try {
+    const sale = await PharmacyService.createSale(req.hospitalId, {
+      ...req.body,
+      soldBy: req.user?.name || req.body?.soldBy || 'Pharmacy Desk'
+    });
+    res.status(201).json({ success: true, data: sale, message: `Pharmacy bill ${sale.sale_no} generated` });
+  } catch (err) {
+    res.status(400).json({ success: false, message: err.message });
+  }
+}
+
+async function createPharmacySaleFromRx(req, res) {
+  try {
+    const result = await PharmacyService.createSaleFromPrescription(req.hospitalId, req.params.rxId, {
+      ...req.body,
+      soldBy: req.user?.name || 'Pharmacy Desk'
+    });
+    res.status(201).json({ success: true, data: result, message: `Dispensed bill ${result.sale.sale_no} from Rx` });
+  } catch (err) {
+    res.status(400).json({ success: false, message: err.message });
+  }
+}
+
+// --- RBAC USERS & HOSPITAL SETTINGS CONTROLLERS ---
+async function listUsers(req, res) {
+  try {
+    const users = await all(
+      `SELECT id, hospital_id, name, email, phone, role, doctor_id, status, created_at FROM users WHERE hospital_id = ? ORDER BY created_at ASC`,
+      [req.hospitalId]
+    );
+    res.json({ success: true, data: users });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+async function createUser(req, res) {
+  try {
+    const { name, email, username, password, phone = '', role = 'RECEPTIONIST', doctor_id = null } = req.body || {};
+    const loginId = String(username || email || '').trim().toLowerCase();
+    if (!name || !loginId || !password) {
+      return res.status(400).json({ success: false, message: 'Name, username and password are required' });
+    }
+    const existing = await get(`SELECT id FROM users WHERE LOWER(email) = ?`, [loginId]);
+    if (existing) {
+      return res.status(409).json({ success: false, message: 'Username already exists' });
+    }
+    const id = 'usr_' + Date.now();
+    const hash = bcrypt.hashSync(String(password), 10);
+    await run(
+      `INSERT INTO users (id, hospital_id, name, email, phone, password_hash, role, doctor_id, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active')`,
+      [id, req.hospitalId, String(name).trim(), loginId, phone, hash, role, doctor_id || null]
+    );
+    syncMemoryCache('users');
+    scheduleSavePersistentBackup();
+    const created = await get(`SELECT id, hospital_id, name, email, phone, role, doctor_id, status, created_at FROM users WHERE id = ?`, [id]);
+    res.status(201).json({ success: true, data: created, message: 'Staff login account created' });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+async function updateUser(req, res) {
+  try {
+    const { id } = req.params;
+    const { name, phone, role, doctor_id, status, password } = req.body || {};
+    const existing = await get(`SELECT * FROM users WHERE id = ? AND hospital_id = ?`, [id, req.hospitalId]);
+    if (!existing) return res.status(404).json({ success: false, message: 'User not found' });
+
+    const nextHash = password ? bcrypt.hashSync(String(password), 10) : existing.password_hash;
+    await run(
+      `UPDATE users SET name = ?, phone = ?, role = ?, doctor_id = ?, status = ?, password_hash = ? WHERE id = ? AND hospital_id = ?`,
+      [
+        name ?? existing.name,
+        phone ?? existing.phone,
+        role ?? existing.role,
+        doctor_id !== undefined ? (doctor_id || null) : existing.doctor_id,
+        status ?? existing.status,
+        nextHash,
+        id,
+        req.hospitalId
+      ]
+    );
+    syncMemoryCache('users');
+    scheduleSavePersistentBackup();
+    const updated = await get(`SELECT id, hospital_id, name, email, phone, role, doctor_id, status, created_at FROM users WHERE id = ?`, [id]);
+    res.json({ success: true, data: updated, message: 'User account updated' });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+async function deleteUser(req, res) {
+  try {
+    if (req.params.id === req.user?.id) {
+      return res.status(400).json({ success: false, message: 'Cannot delete currently active login session user' });
+    }
+    await run(`DELETE FROM users WHERE id = ? AND hospital_id = ?`, [req.params.id, req.hospitalId]);
+    syncMemoryCache('users');
+    scheduleSavePersistentBackup();
+    res.json({ success: true, message: 'User account removed' });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+async function getHospitalSettings(req, res) {
+  try {
+    const hosp = await get(`SELECT * FROM hospitals WHERE id = ?`, [req.hospitalId]);
+    const parsedSettings = safeJsonParse(hosp?.settings, {});
+    res.json({
+      success: true,
+      data: {
+        hospital: hosp,
+        settings: parsedSettings
+      }
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+async function updateHospitalSettings(req, res) {
+  try {
+    const hosp = await get(`SELECT * FROM hospitals WHERE id = ?`, [req.hospitalId]);
+    const current = safeJsonParse(hosp?.settings, {});
+    const merged = { ...current, ...(req.body?.settings || req.body || {}) };
+    await run(`UPDATE hospitals SET settings = ? WHERE id = ?`, [JSON.stringify(merged), req.hospitalId]);
+    syncMemoryCache('hospitals');
+    scheduleSavePersistentBackup();
+    res.json({ success: true, data: merged, message: 'Hospital settings saved' });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+// --- WEB PUSH NOTIFICATION CONTROLLERS ---
+async function getPushVapidKey(req, res) {
+  try {
+    const publicKey = await PushNotificationService.getPublicKey();
+    res.json({ success: true, data: { publicKey } });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+async function subscribePush(req, res) {
+  try {
+    const result = await PushNotificationService.subscribe(req.hospitalId, {
+      subscription: req.body?.subscription || req.body,
+      userId: req.user?.id,
+      role: req.user?.role || 'HOSPITAL_ADMIN',
+      deviceLabel: req.body?.deviceLabel || req.headers['user-agent']?.slice(0, 60) || 'Web Device'
+    });
+    res.json({ success: true, data: result, message: 'Push notifications enabled for this device' });
+  } catch (err) {
+    res.status(400).json({ success: false, message: err.message });
+  }
+}
+
+async function unsubscribePush(req, res) {
+  try {
+    const result = await PushNotificationService.unsubscribe(req.hospitalId, req.body?.endpoint);
+    res.json({ success: true, data: result, message: 'Push subscription removed' });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+async function sendTestPush(req, res) {
+  try {
+    const result = await PushNotificationService.notifyHospital(req.hospitalId, {
+      title: 'Vardan Hospital Live Alerts Ready',
+      body: 'Emergency admissions (EPD), WhatsApp handoffs & disconnect alerts are active.',
+      url: '/',
+      tag: 'vardan-test-push'
+    });
+    res.json({ success: true, data: result, message: `Sent push test to ${result.sent || 0} device(s)` });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+// --- DPDP CONSENT & CLOUD BACKUP CONTROLLERS ---
+async function listConsentLogs(req, res) {
+  try {
+    const logs = await all(
+      `SELECT * FROM consent_logs WHERE hospital_id = ? ORDER BY recorded_at DESC LIMIT 500`,
+      [req.hospitalId]
+    );
+    if (req.query.format === 'csv') {
+      const csv = BackupService.buildConsentCsv(logs);
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="vardan_dpdp_consent_${new Date().toISOString().split('T')[0]}.csv"`);
+      return res.send(csv);
+    }
+    const optedOutPatients = await all(
+      `SELECT id, patient_code as uhid, patient_code, name, phone, wa_opt_out_at as consent_updated_at FROM patients WHERE hospital_id = ? AND consent_status = 'opted_out'`,
+      [req.hospitalId]
+    );
+    res.json({
+      success: true,
+      data: {
+        logs,
+        optedOutPatients
+      }
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+async function updatePatientConsent(req, res) {
+  try {
+    const { phone, optOut, reason = 'Staff compliance update' } = req.body || {};
+    if (!phone) return res.status(400).json({ success: false, message: 'Phone number is required' });
+    const nextStatus = Boolean(optOut) ? 'opted_out' : 'opted_in';
+    const updated = await PatientService.setConsentStatus(req.hospitalId, phone, nextStatus, 'staff_portal', reason);
+    res.json({ success: true, data: updated, message: Boolean(optOut) ? 'Patient opted out (DPDP logged)' : 'Patient opted in (DPDP logged)' });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+async function exportBackup(req, res) {
+  try {
+    const format = ['zip', 'enc', 'json'].includes(req.query.format) ? req.query.format : 'zip';
+    const file = await BackupService.buildBackupFile(req.hospitalId, { format, encryptionKey: req.query.key });
+    await AuditService.logAction(req.hospitalId, {
+      userId: req.user?.id,
+      action: 'BACKUP_DOWNLOAD',
+      resource: 'backups',
+      resourceId: file.filename,
+      metadata: { format, counts: file.counts }
+    });
+    res.setHeader('Content-Type', file.mimeType);
+    res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
+    res.send(file.buffer);
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+async function runCloudBackup(req, res) {
+  try {
+    const result = await BackupService.runCloudBackupNow(req.hospitalId, { trigger: 'manual' });
+    res.json({ success: true, data: result, message: `Encrypted backup ${result.filename} synced to cloud log` });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+async function getBackupHistory(req, res) {
+  try {
+    const logs = await all(
+      `SELECT * FROM audit_logs WHERE hospital_id = ? AND resource = 'backups' ORDER BY created_at DESC LIMIT 30`,
+      [req.hospitalId]
+    );
+    res.json({
+      success: true,
+      data: logs.map((l) => ({
+        ...l,
+        metadata: safeJsonParse(l.metadata, {})
+      }))
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+}
+
 module.exports = {
   getDbDiagnostics,
   login,
@@ -1639,5 +2335,34 @@ module.exports = {
   getHelpDeskInfo,
   redirectSupportWhatsApp,
   reportHelpDeskIssue,
-  sendTestAlert
+  sendTestAlert,
+  sendWhatsAppVoiceNote,
+  globalSearch,
+  listIpdDischarges,
+  listPrescriptions,
+  createPrescription,
+  ocrPrescriptionImage,
+  sendPrescriptionWhatsApp,
+  listPharmacyItems,
+  getPharmacyAlerts,
+  upsertPharmacyItem,
+  deletePharmacyItem,
+  listPharmacySales,
+  createPharmacySale,
+  createPharmacySaleFromRx,
+  listUsers,
+  createUser,
+  updateUser,
+  deleteUser,
+  getHospitalSettings,
+  updateHospitalSettings,
+  getPushVapidKey,
+  subscribePush,
+  unsubscribePush,
+  sendTestPush,
+  listConsentLogs,
+  updatePatientConsent,
+  exportBackup,
+  runCloudBackup,
+  getBackupHistory
 };

@@ -323,6 +323,111 @@ const TABLE_SCHEMAS = [
       last_message_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );`,
+  `CREATE TABLE IF NOT EXISTS prescriptions (
+      id TEXT PRIMARY KEY,
+      hospital_id TEXT NOT NULL,
+      rx_code TEXT,
+      patient_id TEXT,
+      patient_name TEXT NOT NULL,
+      patient_phone TEXT,
+      doctor_id TEXT,
+      doctor_name TEXT,
+      appointment_id TEXT,
+      diagnosis TEXT,
+      medicines_json TEXT DEFAULT '[]',
+      lab_tests TEXT,
+      advice TEXT,
+      followup_days INTEGER DEFAULT 0,
+      followup_date TEXT,
+      ocr_source TEXT DEFAULT 'manual',
+      whatsapp_sent INTEGER DEFAULT 0,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );`,
+  `CREATE TABLE IF NOT EXISTS pharmacy_items (
+      id TEXT PRIMARY KEY,
+      hospital_id TEXT NOT NULL,
+      sku TEXT,
+      name TEXT NOT NULL,
+      generic_name TEXT,
+      category TEXT DEFAULT 'Tablet',
+      batch_no TEXT,
+      expiry_date TEXT,
+      stock_qty INTEGER DEFAULT 0,
+      reorder_level INTEGER DEFAULT 10,
+      mrp REAL DEFAULT 0,
+      sale_price REAL DEFAULT 0,
+      gst_percent REAL DEFAULT 5,
+      manufacturer TEXT,
+      status TEXT DEFAULT 'active',
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );`,
+  `CREATE TABLE IF NOT EXISTS pharmacy_sales (
+      id TEXT PRIMARY KEY,
+      hospital_id TEXT NOT NULL,
+      sale_no TEXT,
+      bill_id TEXT,
+      prescription_id TEXT,
+      patient_id TEXT,
+      patient_name TEXT,
+      patient_phone TEXT,
+      items_json TEXT DEFAULT '[]',
+      subtotal REAL DEFAULT 0,
+      discount_amount REAL DEFAULT 0,
+      gst_amount REAL DEFAULT 0,
+      total_amount REAL DEFAULT 0,
+      payment_mode TEXT DEFAULT 'Cash',
+      sold_by TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );`,
+  `CREATE TABLE IF NOT EXISTS ipd_discharges (
+      id TEXT PRIMARY KEY,
+      hospital_id TEXT NOT NULL,
+      discharge_no TEXT,
+      bed_id TEXT,
+      bed_number TEXT,
+      ward_name TEXT,
+      patient_id TEXT,
+      patient_name TEXT NOT NULL,
+      patient_phone TEXT,
+      doctor_id TEXT,
+      doctor_name TEXT,
+      admitted_at TEXT,
+      discharged_at TEXT,
+      condition_at_discharge TEXT DEFAULT 'Recovered',
+      final_diagnosis TEXT,
+      hospital_course TEXT,
+      discharge_medicines_json TEXT DEFAULT '[]',
+      advice TEXT,
+      followup_date TEXT,
+      summary_text TEXT,
+      discharged_by TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );`,
+  `CREATE TABLE IF NOT EXISTS consent_logs (
+      id TEXT PRIMARY KEY,
+      hospital_id TEXT NOT NULL,
+      patient_id TEXT,
+      patient_name TEXT,
+      phone TEXT NOT NULL,
+      consent_status TEXT NOT NULL,
+      action TEXT NOT NULL,
+      source TEXT DEFAULT 'whatsapp',
+      reason TEXT,
+      recorded_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );`,
+  `CREATE TABLE IF NOT EXISTS push_subscriptions (
+      id TEXT PRIMARY KEY,
+      hospital_id TEXT NOT NULL,
+      user_id TEXT,
+      role TEXT,
+      endpoint TEXT UNIQUE NOT NULL,
+      p256dh TEXT NOT NULL,
+      auth TEXT NOT NULL,
+      device_label TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
   );`
 ];
 
@@ -406,6 +511,7 @@ async function bootstrapDatabase() {
       await ensureColumn('followups', 'phone', 'TEXT');
       await ensureColumn('followups', 'doctor_id', 'TEXT');
       await ensureColumn('followups', 'appointment_id', 'TEXT');
+      await ensureColumn('followups', 'scheduled_date', 'TEXT');
       await ensureColumn('followups', 'start_date', 'TEXT');
       await ensureColumn('followups', 'duration_days', 'INTEGER DEFAULT 7');
       await ensureColumn('followups', 'followup_date', 'TEXT');
@@ -440,6 +546,12 @@ async function bootstrapDatabase() {
       await ensureColumn('campaigns', 'batch_size', 'INTEGER DEFAULT 10');
       await ensureColumn('campaigns', 'batch_pause_ms', 'INTEGER DEFAULT 180000');
       await ensureColumn('campaigns', 'error_message', 'TEXT');
+      await ensureColumn('users', 'doctor_id', 'TEXT');
+      await ensureColumn('bed_allocations', 'patient_phone', 'TEXT');
+      await ensureColumn('bed_allocations', 'ward_name', 'TEXT');
+      await ensureColumn('bed_allocations', 'bed_number', 'TEXT');
+      await ensureColumn('bed_allocations', 'doctor_id', 'TEXT');
+      await ensureColumn('bed_allocations', 'provisional_diagnosis', 'TEXT');
 
       // Create indexes for fast queries
       await run('CREATE INDEX IF NOT EXISTS idx_patients_hosp_phone ON patients(hospital_id, phone)');
@@ -448,6 +560,9 @@ async function bootstrapDatabase() {
       await run('CREATE INDEX IF NOT EXISTS idx_campaign_recipients_cmp_status ON campaign_recipients(campaign_id, status)');
       await run('CREATE INDEX IF NOT EXISTS idx_wa_queue_status ON wa_outbound_queue(status, next_retry_at)');
       await run('CREATE INDEX IF NOT EXISTS idx_handoffs_hosp_phone ON human_handoffs(hospital_id, phone, status)');
+      await run('CREATE INDEX IF NOT EXISTS idx_prescriptions_hosp_patient ON prescriptions(hospital_id, patient_id, created_at)');
+      await run('CREATE INDEX IF NOT EXISTS idx_pharmacy_items_hosp_name ON pharmacy_items(hospital_id, name)');
+      await run('CREATE INDEX IF NOT EXISTS idx_consent_logs_hosp_phone ON consent_logs(hospital_id, phone, recorded_at)');
     } catch (colErr) {
       console.warn('Column self-healing note:', colErr.message);
     }

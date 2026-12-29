@@ -91,6 +91,15 @@ class PatientService {
       if (created && !mockDb.patients.some((p) => p.id === created.id)) {
         mockDb.patients.unshift(created);
       }
+      await this.recordConsentLog(hospitalId, {
+        patientId: created?.id || patientId,
+        patientName: name,
+        phone: normalizedPhone,
+        consentStatus: consent,
+        action: consent === 'opted_out' ? 'OPT_OUT' : 'OPT_IN',
+        source,
+        reason: 'Patient registration consent'
+      });
       syncMemoryCache('patients');
       try {
         const GoogleSheetsService = require('./GoogleSheetsService');
@@ -213,7 +222,29 @@ class PatientService {
     }
   }
 
-  async setConsentStatus(hospitalId, rawPhone, consentStatus = 'opted_out') {
+  async recordConsentLog(hospitalId, { patientId = null, patientName = '', phone = '', consentStatus = 'opted_in', action = 'OPT_IN', source = 'whatsapp', reason = '' }) {
+    const id = 'cns_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+    const nowIso = new Date().toISOString();
+    try {
+      await run(
+        `INSERT INTO consent_logs (id, hospital_id, patient_id, patient_name, phone, consent_status, action, source, reason, recorded_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [id, hospitalId, patientId, patientName || 'Patient', phone, consentStatus, action, source, reason, nowIso]
+      );
+      syncMemoryCache('consent_logs');
+    } catch (e) {}
+    return { id, hospital_id: hospitalId, patient_id: patientId, patient_name: patientName, phone, consent_status: consentStatus, action, source, reason, recorded_at: nowIso };
+  }
+
+  async setConsentStatus(hospitalId, rawPhone, consentStatusOrOpts = 'opted_out', source = 'whatsapp', reason = '') {
+    let consentStatus = consentStatusOrOpts;
+    let src = source;
+    let rsn = reason;
+    if (consentStatusOrOpts && typeof consentStatusOrOpts === 'object') {
+      consentStatus = consentStatusOrOpts.consentStatus || (consentStatusOrOpts.optOut ? 'opted_out' : 'opted_in');
+      src = consentStatusOrOpts.source || source;
+      rsn = consentStatusOrOpts.reason || reason;
+    }
     const norm = normalizePhoneNumber(rawPhone);
     const searchPhone = norm.valid ? norm.normalized : String(rawPhone || '').replace(/[^\d]/g, '');
     const last10 = searchPhone.slice(-10);
@@ -223,15 +254,17 @@ class PatientService {
     if (!last10 || last10.length < 10) return { updated: 0 };
 
     let updated = 0;
+    let matchedPatient = null;
     try {
       const candidates = await all(
-        `SELECT id, phone FROM patients WHERE hospital_id = ?`,
+        `SELECT id, name, phone FROM patients WHERE hospital_id = ?`,
         [hospitalId]
       );
       for (const row of candidates) {
         const pNorm = normalizePhoneNumber(row.phone);
         const pDigits = pNorm.valid ? pNorm.normalized : String(row.phone || '').replace(/[^\d]/g, '');
         if (pDigits.slice(-10) === last10) {
+          matchedPatient = row;
           await run(
             `UPDATE patients SET consent_status = ?, wa_opt_out_at = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND hospital_id = ?`,
             [consentStatus, optOutAt, row.id, hospitalId]
@@ -239,6 +272,16 @@ class PatientService {
           updated++;
         }
       }
+
+      await this.recordConsentLog(hospitalId, {
+        patientId: matchedPatient?.id || null,
+        patientName: matchedPatient?.name || 'WhatsApp Contact',
+        phone: searchPhone,
+        consentStatus,
+        action: consentStatus === 'opted_out' ? 'STOP_OPT_OUT' : 'START_OPT_IN',
+        source: src,
+        reason: rsn || (consentStatus === 'opted_out' ? 'Patient sent STOP opt-out' : 'Patient opted in via START')
+      });
 
       if (consentStatus === 'opted_out') {
         const allPending = await all(
