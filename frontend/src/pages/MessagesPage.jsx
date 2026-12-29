@@ -115,7 +115,7 @@ export default function MessagesPage() {
           text
         });
         if (res.data?.queued) {
-          alert('WhatsApp socket offline hai — message persistent queue me save ho gaya hai aur connect hote hi chala jayega.');
+          alert('WhatsApp abhi connected nahi hai — message queue me save ho gaya hai aur WhatsApp connect hote hi chala jayega.');
         } else if (res.data?.data?.status === 'opted_out') {
           alert('Ye patient STOP likhkar opt-out ho chuke hain.');
         }

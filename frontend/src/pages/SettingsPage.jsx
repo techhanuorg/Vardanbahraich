@@ -12,7 +12,7 @@ const DEFAULT_SETTINGS = {
   adminPhone: '+91 83181 41915',
   notifyEmail: true,
   notifySMS: false,
-  whatsappGatewayMode: 'Built-in @whiskeysockets/baileys + SQLite Auth',
+  whatsappGatewayMode: 'WhatsApp Automation Engine',
   defaultLanguage: 'Hinglish (Hindi + English)'
 };
 
@@ -23,7 +23,13 @@ export default function SettingsPage() {
   const [form, setForm] = useState(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
-      return saved ? { ...DEFAULT_SETTINGS, ...JSON.parse(saved) } : DEFAULT_SETTINGS;
+      if (!saved) return DEFAULT_SETTINGS;
+      const parsed = JSON.parse(saved);
+      const mode = String(parsed.whatsappGatewayMode || '');
+      if (!mode || mode.includes('@') || mode.includes('+') || mode.includes('/') || mode.toLowerCase().startsWith('built-in')) {
+        parsed.whatsappGatewayMode = DEFAULT_SETTINGS.whatsappGatewayMode;
+      }
+      return { ...DEFAULT_SETTINGS, ...parsed };
     } catch {
       return DEFAULT_SETTINGS;
     }
@@ -173,7 +179,7 @@ export default function SettingsPage() {
             {activeSection === 'Message Settings' && (
               <div className="space-y-3">
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">WhatsApp Gateway Engine</label>
+                  <label className="font-bold text-slate-700 block mb-1">WhatsApp Gateway</label>
                   <input
                     type="text"
                     value={form.whatsappGatewayMode}
@@ -183,11 +189,8 @@ export default function SettingsPage() {
                 </div>
                 {waStatus && (
                   <div className="p-3 bg-slate-50 border border-slate-200 rounded max-w-md space-y-1">
-                    <p><strong>Live Session Status:</strong> {waStatus.status}</p>
+                    <p><strong>WhatsApp Connection:</strong> {waStatus.status === 'CONNECTED' ? 'WhatsApp Connected' : waStatus.status}</p>
                     <p><strong>Connected Phone:</strong> {waStatus.connectedPhone || 'Not connected'}</p>
-                    {waStatus.dailyQuota && (
-                      <p><strong>Anti-Ban Daily Quota:</strong> {waStatus.dailyQuota.sentCount} / {waStatus.dailyQuota.dailyCap}</p>
-                    )}
                   </div>
                 )}
               </div>

@@ -25,7 +25,6 @@ export default function Header() {
     if (path === '/imports') return 'Imports';
     if (path === '/reports') return 'Reports';
     if (path === '/settings') return 'Settings';
-    if (path === '/super-admin') return 'System Status';
     return 'Dashboard';
   };
 

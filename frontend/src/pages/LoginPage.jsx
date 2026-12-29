@@ -70,7 +70,6 @@ export default function LoginPage() {
             <Lock className="w-3.5 h-3.5" /> Demo Login Credentials:
           </p>
           <p>• <b>Hospital Admin</b>: <code>admin@techhanuhospital.com</code></p>
-          <p>• <b>Super Admin</b>: <code>superadmin@techhanu.com</code></p>
           <p>• <b>Password</b>: <code>HospitalAdmin@2026</code></p>
         </div>
       </div>

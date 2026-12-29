@@ -712,7 +712,7 @@ class WhatsAppService {
 
   async getDailyQuotaStatus(hospitalId = 'hosp_techhanu_001', dailyCapOverride = null) {
     const dateStr = HospitalInfoService.getKolkataCurrentDateInfo().dateStr;
-    const dailyCap = Number(dailyCapOverride ?? process.env.DAILY_WA_CAP ?? 50);
+    const dailyCap = Number(dailyCapOverride ?? process.env.DAILY_WA_CAP ?? 150);
     const { hour } = HospitalInfoService.getKolkataCurrentTimeInfo();
     const businessHours = this.getBusinessHoursConfig();
 
@@ -1152,7 +1152,7 @@ class WhatsAppService {
         : optionsOrBatchSize || {};
 
     const hospitalId = opts.hospitalId || 'hosp_techhanu_001';
-    const minDelayMs = Number(opts.minDelayMs ?? process.env.WA_MIN_DELAY_MS ?? 15000);
+    const minDelayMs = Number(opts.minDelayMs ?? process.env.WA_MIN_DELAY_MS ?? 20000);
     const maxDelayMs = Number(opts.maxDelayMs ?? process.env.WA_MAX_DELAY_MS ?? 45000);
     const batchSize = Math.max(1, Number(opts.batchSize ?? process.env.WA_BATCH_SIZE ?? 10));
     const batchPauseMs = Number(opts.batchPauseMs ?? process.env.WA_BATCH_PAUSE_MS ?? 180000);

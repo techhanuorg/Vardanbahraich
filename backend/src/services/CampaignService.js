@@ -175,8 +175,8 @@ class CampaignService {
     const recipients = await this.filterRecipients(hospitalId, targetAudience, filterOptions);
     const optedOutSkipped = recipients._meta?.optedOutSkipped ?? 0;
 
-    const dailyCapSnapshot = Number(body.dailyCap ?? process.env.DAILY_WA_CAP ?? 50);
-    const minDelayMs = Number(body.minDelayMs ?? process.env.WA_MIN_DELAY_MS ?? 15000);
+    const dailyCapSnapshot = Number(body.dailyCap ?? process.env.DAILY_WA_CAP ?? 150);
+    const minDelayMs = Number(body.minDelayMs ?? process.env.WA_MIN_DELAY_MS ?? 20000);
     const maxDelayMs = Number(body.maxDelayMs ?? process.env.WA_MAX_DELAY_MS ?? 45000);
     const batchSize = Number(body.batchSize ?? process.env.WA_BATCH_SIZE ?? 10);
     const batchPauseMs = Number(body.batchPauseMs ?? process.env.WA_BATCH_PAUSE_MS ?? 180000);

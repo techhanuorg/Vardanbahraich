@@ -1,14 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import api from '../services/api';
 import {
-  Plus, Send, Pause, Play, ShieldCheck, CheckCircle2,
-  Clock, AlertCircle, RefreshCw, Users, Megaphone
+  Plus, Send, Pause, Play, CheckCircle2,
+  AlertCircle, RefreshCw, Megaphone
 } from 'lucide-react';
 
 export default function CampaignsPage() {
   const [campaigns, setCampaigns] = useState([]);
   const [patientsCount, setPatientsCount] = useState(0);
-  const [quota, setQuota] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -27,10 +26,9 @@ export default function CampaignsPage() {
     if (showSpinner) setLoading(true);
     setError(null);
     try {
-      const [campRes, patRes, quotaRes] = await Promise.all([
+      const [campRes, patRes] = await Promise.all([
         api.get('/campaigns'),
-        api.get('/patients?limit=200'),
-        api.get('/campaigns/wa-quota').catch(() => ({ data: { success: false } }))
+        api.get('/patients?limit=200')
       ]);
 
       if (campRes.data?.success) {
@@ -48,10 +46,6 @@ export default function CampaignsPage() {
             ? pData.length
             : 0;
         setPatientsCount(count);
-      }
-
-      if (quotaRes.data?.success) {
-        setQuota(quotaRes.data.data);
       }
     } catch (err) {
       console.error('Error fetching campaign data:', err);
@@ -146,16 +140,30 @@ export default function CampaignsPage() {
 
   const totalSent = campaigns.reduce((acc, c) => acc + (c.successful_count || 0), 0);
   const activeCount = campaigns.filter((c) => c.status === 'completed' || c.status === 'processing').length;
-  const quotaPct = quota && quota.dailyCap > 0 ? Math.min(100, Math.round((quota.sentCount / quota.dailyCap) * 100)) : 0;
+
+  const isPausedStatus = (status) => {
+    const s = String(status || '').toLowerCase();
+    return s === 'paused' || s.startsWith('paused') || s === 'deferred';
+  };
+
+  const getStatusLabel = (status) => {
+    const s = String(status || '').toLowerCase();
+    if (s === 'completed') return 'Completed';
+    if (s === 'processing') return 'Sending';
+    if (isPausedStatus(s)) return 'Paused';
+    if (s === 'cancelled') return 'Cancelled';
+    if (s === 'failed') return 'Failed';
+    return 'Scheduled';
+  };
 
   return (
     <div className="space-y-4">
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-gray-200">
         <div>
-          <h2 className="text-xl font-bold text-gray-900 tracking-tight">WhatsApp Broadcast Campaigns (Anti-Ban Queue)</h2>
+          <h2 className="text-xl font-bold text-gray-900 tracking-tight">WhatsApp Broadcast Campaigns</h2>
           <p className="text-xs text-gray-500 mt-0.5">
-            Rate-limited bulk WhatsApp broadcasts with opt-out filtering, IST business-hours guard, and daily cap safety.
+            Send personalized WhatsApp broadcasts to Vardan Hospital patients with automatic opt-out filtering.
           </p>
         </div>
 
@@ -181,35 +189,6 @@ export default function CampaignsPage() {
         <div className="p-3 bg-red-50 border border-red-200 text-red-700 text-xs rounded flex items-center gap-2">
           <AlertCircle className="w-4 h-4 shrink-0" />
           <span>{error}</span>
-        </div>
-      )}
-
-      {/* Anti-Ban Safety Quota Strip */}
-      {quota && (
-        <div className="admin-card bg-emerald-50/60 border-emerald-200 flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs">
-          <div className="flex items-start gap-2.5">
-            <ShieldCheck className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
-            <div>
-              <p className="font-bold text-emerald-950">
-                Anti-Ban Daily Guard: {quota.sentCount} / {quota.dailyCap} sent today ({quota.remaining} remaining)
-              </p>
-              <p className="text-emerald-800 text-[11px] mt-0.5">
-                Pacing: 15-45s human delay • 10 msgs/batch + 3 min pause • IST Window ({quota.businessHours?.start || 9}:00-{quota.businessHours?.end || 20}:00):{' '}
-                <strong>{quota.withinBusinessHours ? 'OPEN (Safe to Send)' : 'PAUSED (Outside Hours)'}</strong>
-              </p>
-            </div>
-          </div>
-          <div className="w-full md:w-52">
-            <div className="w-full h-2 bg-emerald-200 rounded-full overflow-hidden">
-              <div
-                className={`h-full transition-all ${quotaPct >= 90 ? 'bg-red-600' : 'bg-emerald-600'}`}
-                style={{ width: `${quotaPct}%` }}
-              />
-            </div>
-            <p className="text-[10px] text-emerald-800 mt-1 text-right font-mono">
-              Broadcasts: {quota.broadcastCount} | Reminders: {quota.reminderCount}
-            </p>
-          </div>
         </div>
       )}
 
@@ -245,7 +224,7 @@ export default function CampaignsPage() {
               <Megaphone className="w-8 h-8 text-gray-300 mx-auto" />
               <p className="text-sm font-semibold text-gray-800">No Broadcast Campaigns Found</p>
               <p className="text-xs text-gray-500 max-w-sm mx-auto">
-                Click below to create a rate-limited anti-ban WhatsApp broadcast campaign for Vardan Hospital patients.
+                Click below to create a WhatsApp broadcast campaign for Vardan Hospital patients.
               </p>
               <button
                 onClick={() => setShowCreateModal(true)}
@@ -262,7 +241,7 @@ export default function CampaignsPage() {
                   <th>Target Segment</th>
                   <th>Recipients</th>
                   <th>Sent</th>
-                  <th>Deferred / Opt-Out</th>
+                  <th>Pending / Opt-Out</th>
                   <th>Failed</th>
                   <th>Status</th>
                   <th className="text-right">Actions</th>
@@ -273,7 +252,7 @@ export default function CampaignsPage() {
                   <tr key={c.id} className="hover:bg-gray-50 transition-colors">
                     <td>
                       <p className="font-bold text-gray-900">{c.name}</p>
-                      {c.error_message && (
+                      {c.status === 'failed' && c.error_message && (
                         <p className="text-[10px] text-amber-700 mt-0.5">{c.error_message}</p>
                       )}
                     </td>
@@ -283,7 +262,7 @@ export default function CampaignsPage() {
                     <td className="font-mono text-gray-700">{c.total_recipients || 0}</td>
                     <td className="font-mono text-emerald-700 font-bold">{c.successful_count || 0}</td>
                     <td className="font-mono text-amber-700">
-                      {(c.deferred_count || 0)} def / {(c.opted_out_skipped || 0)} opt-out
+                      {(c.deferred_count || 0)} queued / {(c.opted_out_skipped || 0)} opt-out
                     </td>
                     <td className="font-mono text-red-600">{c.failed_count || 0}</td>
                     <td>
@@ -296,7 +275,7 @@ export default function CampaignsPage() {
                             : 'badge badge-warning'
                         }
                       >
-                        {c.status ? c.status.toUpperCase() : 'DRAFT'}
+                        {getStatusLabel(c.status)}
                       </span>
                     </td>
                     <td className="text-right space-x-2">
@@ -306,7 +285,7 @@ export default function CampaignsPage() {
                           disabled={actionBusyId === c.id}
                           className="btn-primary py-1 px-2.5 text-xs inline-flex items-center gap-1 cursor-pointer"
                         >
-                          <Send className="w-3 h-3" /> Dispatch Safely
+                          <Send className="w-3 h-3" /> Send Broadcast
                         </button>
                       )}
                       {c.status === 'processing' && (
@@ -318,7 +297,7 @@ export default function CampaignsPage() {
                           <Pause className="w-3 h-3" /> Pause
                         </button>
                       )}
-                      {(c.status === 'paused' || c.status === 'paused_quota' || c.status === 'deferred') && (
+                      {isPausedStatus(c.status) && (
                         <button
                           onClick={() => handleResumeCampaign(c.id)}
                           disabled={actionBusyId === c.id}
@@ -389,7 +368,7 @@ export default function CampaignsPage() {
                   placeholder="Type official WhatsApp broadcast message..."
                 />
                 <p className="text-[11px] text-emerald-700 mt-1">
-                  Auto-appends opt-out footer ("STOP likhein") and enforces 15-45s jitter + daily limit guard.
+                  Automatically includes opt-out instructions ("STOP likhein") and delivers messages smoothly in the background.
                 </p>
               </div>
 
@@ -411,11 +390,11 @@ export default function CampaignsPage() {
         <div className="fixed inset-0 bg-gray-900/50 backdrop-blur-xs flex items-center justify-center z-50 p-4">
           <div className="bg-white border border-gray-300 rounded-lg p-5 w-full max-w-sm shadow-xl space-y-4">
             <div className="flex items-center space-x-2.5 text-blue-700">
-              <ShieldCheck className="w-5 h-5 shrink-0" />
-              <h3 className="font-bold text-gray-900 text-sm">Start Anti-Ban Broadcast Queue</h3>
+              <Send className="w-5 h-5 shrink-0" />
+              <h3 className="font-bold text-gray-900 text-sm">Start WhatsApp Broadcast</h3>
             </div>
             <p className="text-xs text-gray-600 leading-relaxed">
-              Messages run safely in the background with 15-45s random intervals, 3-minute batch pauses, active WhatsApp check, and automatic stop at your daily cap ({quota?.dailyCap || 50}/day). You can pause anytime.
+              Messages will be delivered safely in the background to opted-in patients. You can pause or resume anytime.
             </p>
             <div className="flex justify-end space-x-2 border-t border-gray-200 pt-3">
               <button onClick={() => setDispatchConfirmId(null)} className="btn-secondary">Cancel</button>
@@ -424,7 +403,7 @@ export default function CampaignsPage() {
                 disabled={actionBusyId === dispatchConfirmId}
                 className="btn-primary"
               >
-                {actionBusyId === dispatchConfirmId ? 'Starting...' : 'Confirm & Queue'}
+                {actionBusyId === dispatchConfirmId ? 'Starting...' : 'Confirm & Start'}
               </button>
             </div>
           </div>

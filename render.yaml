@@ -12,3 +12,13 @@ services:
         value: https://script.google.com/macros/s/AKfycbw3xK055rUXYmX7Lzrt4PjQN6hcGTfMQIG_4NQJla569Ju-LGeEc0IZjR9XIXjqrKLI/exec
       - key: JWT_SECRET
         value: vardan_super_secure_jwt_secret_2026
+      - key: DAILY_WA_CAP
+        value: 150
+      - key: WA_MIN_DELAY_MS
+        value: 20000
+      - key: WA_MAX_DELAY_MS
+        value: 45000
+      - key: WA_BATCH_SIZE
+        value: 10
+      - key: WA_BATCH_PAUSE_MS
+        value: 180000

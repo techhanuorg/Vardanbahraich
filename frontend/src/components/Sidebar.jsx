@@ -2,7 +2,7 @@ import React from 'react';
 import { NavLink } from 'react-router-dom';
 import { 
   LayoutDashboard, Users, UserCheck, Calendar, Clock, 
-  Send, Upload, FileBarChart, Settings, Lock, HelpCircle,
+  Send, Upload, FileBarChart, Settings, HelpCircle,
   BedDouble, Activity, CreditCard, FlaskConical, Receipt, UserCog,
   Stethoscope, AlertTriangle, MessageSquare
 } from 'lucide-react';
@@ -201,7 +201,7 @@ export default function Sidebar() {
         </div>
       </nav>
 
-      {/* Sidebar Footer User Info & Private Super Admin Access */}
+      {/* Sidebar Footer User Info */}
       <div className="p-3 bg-white border-t border-[#e5e7eb] flex items-center justify-between">
         <div className="flex items-center space-x-2.5 truncate">
           <div className="w-8 h-8 bg-[#2563eb] text-white font-bold rounded-full flex items-center justify-center text-xs shrink-0 shadow-2xs">
@@ -212,15 +212,6 @@ export default function Sidebar() {
             <p className="text-[11px] text-[#6b7280] truncate">Hospital Staff</p>
           </div>
         </div>
-
-        {/* Private Super Admin Dedicated Portal Icon */}
-        <NavLink 
-          to="/super-admin" 
-          className="text-gray-400 hover:text-blue-700 p-1 rounded hover:bg-gray-100 transition-colors"
-          title="Private Super Admin Security WebApp"
-        >
-          <Lock className="w-4 h-4" />
-        </NavLink>
       </div>
     </aside>
   );

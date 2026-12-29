@@ -11,7 +11,6 @@ export default function WhatsAppConnectModal({ isOpen, onClose }) {
     status: 'DISCONNECTED',
     connectedPhone: null,
     sessionName: null,
-    deviceModel: null,
     batteryLevel: null,
     isCharging: false,
     connectedAt: null
@@ -35,7 +34,6 @@ export default function WhatsAppConnectModal({ isOpen, onClose }) {
           status: data.status,
           connectedPhone: data.connectedPhone,
           sessionName: data.sessionName,
-          deviceModel: data.deviceModel,
           batteryLevel: data.batteryLevel,
           isCharging: data.isCharging,
           connectedAt: data.connectedAt
@@ -137,7 +135,6 @@ export default function WhatsAppConnectModal({ isOpen, onClose }) {
         status: 'DISCONNECTED',
         connectedPhone: null,
         sessionName: null,
-        deviceModel: null,
         batteryLevel: null,
         isCharging: false,
         connectedAt: null
@@ -198,7 +195,7 @@ export default function WhatsAppConnectModal({ isOpen, onClose }) {
               <div className="flex items-center justify-between">
                 <div className="flex items-center space-x-2">
                   <span className="w-3 h-3 rounded-full bg-emerald-500 animate-pulse"></span>
-                  <span className="font-bold text-emerald-800 text-sm">CONNECTED & ACTIVE</span>
+                  <span className="font-bold text-emerald-800 text-sm">WhatsApp Connected</span>
                 </div>
                 <span className="text-xs bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded font-mono">
                   {session.batteryLevel || '98%'} Battery
@@ -226,7 +223,7 @@ export default function WhatsAppConnectModal({ isOpen, onClose }) {
             <div className="flex justify-between items-center pt-2 border-t border-slate-200">
               <span className="text-[11px] text-slate-500 flex items-center gap-1">
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                Live socket active for patient appointments & inquiries
+                WhatsApp Connected for patient appointments & inquiries
               </span>
               <button 
                 onClick={handleDisconnect} 
@@ -234,7 +231,7 @@ export default function WhatsAppConnectModal({ isOpen, onClose }) {
                 className="wp-button-danger text-xs flex items-center gap-1.5"
               >
                 <LogOut className="w-3.5 h-3.5" /> 
-                {loading ? 'Unlinking...' : 'Disconnect Session'}
+                {loading ? 'Disconnecting...' : 'Disconnect WhatsApp'}
               </button>
             </div>
           </div>
