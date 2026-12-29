@@ -9,137 +9,12 @@ const BACKUP_FILE = process.env.PERSISTENT_BACKUP_PATH
       : path.resolve(__dirname, 'persistent_data_backup.json'));
 
 /**
- * Baseline initial seed records so fresh deployments always have existing patient records.
+ * Baseline initial seed records (empty so fresh deployments start clean).
  */
 const DEFAULT_INITIAL_DATA = {
-  patients: [
-    {
-      id: 'pat_ramesh_kumar',
-      hospital_id: 'hosp_techhanu_001',
-      patient_code: 'PAT-10001',
-      name: 'Ramesh Kumar',
-      phone: '919876543210',
-      alternate_phone: '',
-      age: 42,
-      gender: 'Male',
-      preferred_language: 'hi',
-      address: 'House 45, Main Market Road',
-      city: 'Bahraich',
-      source: 'whatsapp',
-      consent_status: 'opted_in',
-      notes: 'Patient complained of mild chest discomfort.',
-      created_at: '2026-10-10 10:00:00'
-    },
-    {
-      id: 'pat_sunita_sharma',
-      hospital_id: 'hosp_techhanu_001',
-      patient_code: 'PAT-10002',
-      name: 'Sunita Sharma',
-      phone: '919876543211',
-      alternate_phone: '',
-      age: 35,
-      gender: 'Female',
-      preferred_language: 'hi',
-      address: 'Flat 302, Green Park',
-      city: 'Bahraich',
-      source: 'whatsapp',
-      consent_status: 'opted_in',
-      notes: 'Knee pain and joint stiffness.',
-      created_at: '2026-10-10 11:30:00'
-    },
-    {
-      id: 'pat_rahul_verma',
-      hospital_id: 'hosp_techhanu_001',
-      patient_code: 'PAT-10003',
-      name: 'Rahul Verma',
-      phone: '919876543212',
-      alternate_phone: '',
-      age: 28,
-      gender: 'Male',
-      preferred_language: 'hi',
-      address: 'Civil Lines, Bahraich',
-      city: 'Bahraich',
-      source: 'direct',
-      consent_status: 'opted_in',
-      notes: 'Fever and viral illness.',
-      created_at: '2026-10-11 09:15:00'
-    },
-    {
-      id: 'pat_nitin_singh',
-      hospital_id: 'hosp_techhanu_001',
-      patient_code: 'PAT-10004',
-      name: 'Nitin Singh',
-      phone: '9876543210',
-      alternate_phone: '',
-      age: 25,
-      gender: 'Male',
-      preferred_language: 'hi',
-      address: 'Nazir Pura',
-      city: 'Bahraich',
-      source: 'whatsapp',
-      consent_status: 'opted_in',
-      notes: 'General checkup and consultation.',
-      created_at: '2026-10-11 11:46:00'
-    }
-  ],
-  bills: [
-    {
-      id: 'bill_init_001',
-      hospital_id: 'hosp_techhanu_001',
-      bill_no: 'INV-10291',
-      patient_id: 'pat_ramesh_kumar',
-      patient_name: 'Ramesh Kumar',
-      patient_phone: '919876543210',
-      bill_type: 'OPD Consultation',
-      total_amount: 500,
-      discount_amount: 0,
-      paid_amount: 500,
-      balance_amount: 0,
-      payment_status: 'paid',
-      payment_mode: 'Cash',
-      items_json: JSON.stringify([{ description: 'Dr. Praveen Kumar Jha Consultation', quantity: 1, unit_price: 500, total: 500 }]),
-      created_at: '2026-10-11 10:30:00'
-    },
-    {
-      id: 'bill_init_002',
-      hospital_id: 'hosp_techhanu_001',
-      bill_no: 'INV-10292',
-      patient_id: 'pat_sunita_sharma',
-      patient_name: 'Sunita Sharma',
-      patient_phone: '919876543211',
-      bill_type: 'OPD Consultation',
-      total_amount: 500,
-      discount_amount: 0,
-      paid_amount: 500,
-      balance_amount: 0,
-      payment_status: 'paid',
-      payment_mode: 'UPI',
-      items_json: JSON.stringify([{ description: 'Dr. M. S. Siddiqui Consultation', quantity: 1, unit_price: 500, total: 500 }]),
-      created_at: '2026-10-11 12:15:00'
-    }
-  ],
-  payments: [
-    {
-      id: 'pay_init_001',
-      hospital_id: 'hosp_techhanu_001',
-      bill_id: 'bill_init_001',
-      amount: 500,
-      payment_mode: 'Cash',
-      reference_no: 'REF-10291',
-      notes: 'Full payment cash',
-      created_at: '2026-10-11 10:30:00'
-    },
-    {
-      id: 'pay_init_002',
-      hospital_id: 'hosp_techhanu_001',
-      bill_id: 'bill_init_002',
-      amount: 500,
-      payment_mode: 'UPI',
-      reference_no: 'REF-10292',
-      notes: 'UPI GPay payment',
-      created_at: '2026-10-11 12:15:00'
-    }
-  ],
+  patients: [],
+  bills: [],
+  payments: [],
   emergency_cases: [],
   appointments: [],
   followups: []
@@ -168,48 +43,23 @@ async function savePersistentBackup() {
     const emergencyCases = await all('SELECT * FROM emergency_cases WHERE hospital_id = ?', ['hosp_techhanu_001']);
     const followups = await all('SELECT * FROM followups WHERE hospital_id = ?', ['hosp_techhanu_001']);
 
-    // Merge existing backup with current SQLite records so we never lose anything
-    let existing = {};
-    if (fs.existsSync(BACKUP_FILE)) {
-      try {
-        existing = JSON.parse(fs.readFileSync(BACKUP_FILE, 'utf8'));
-      } catch (e) {}
-    }
-
-    const mergedPatients = mergeById(existing.patients || DEFAULT_INITIAL_DATA.patients, patients);
-    const mergedBills = mergeById(existing.bills || DEFAULT_INITIAL_DATA.bills, bills);
-    const mergedPayments = mergeById(existing.payments || DEFAULT_INITIAL_DATA.payments, payments);
-    const mergedAppointments = mergeById(existing.appointments || [], appointments);
-    const mergedEmergency = mergeById(existing.emergency_cases || [], emergencyCases);
-    const mergedFollowups = mergeById(existing.followups || [], followups);
-
+    // Persist authoritative SQLite records so deletions stay deleted and new saves are kept
     const snapshot = {
       hospital_id: 'hosp_techhanu_001',
       last_updated: new Date().toISOString(),
-      patients: mergedPatients,
-      bills: mergedBills,
-      payments: mergedPayments,
-      appointments: mergedAppointments,
-      emergency_cases: mergedEmergency,
-      followups: mergedFollowups
+      patients,
+      bills,
+      payments,
+      appointments,
+      emergency_cases: emergencyCases,
+      followups
     };
 
     fs.writeFileSync(BACKUP_FILE, JSON.stringify(snapshot, null, 2), 'utf8');
-    console.log(`💾 [PersistentBackup] Saved ${mergedPatients.length} patients, ${mergedBills.length} bills to backup.`);
+    console.log(`💾 [PersistentBackup] Saved ${patients.length} patients, ${bills.length} bills to backup.`);
   } catch (err) {
     console.warn('[PersistentBackup] Error saving backup:', err.message);
   }
-}
-
-function mergeById(baseList = [], updateList = []) {
-  const map = new Map();
-  for (const item of baseList) {
-    if (item && item.id) map.set(item.id, item);
-  }
-  for (const item of updateList) {
-    if (item && item.id) map.set(item.id, item);
-  }
-  return Array.from(map.values());
 }
 
 /**

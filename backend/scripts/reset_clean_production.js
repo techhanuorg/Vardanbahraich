@@ -1,7 +1,8 @@
-const { run, get, all } = require('../src/db');
+const { run, get } = require('../src/db');
+const { savePersistentBackup } = require('../src/db/persistent_backup');
 
 async function resetCleanProduction() {
-  console.log('🧹 [Clean Production Reset] Clearing all dummy data to 0...');
+  console.log('🧹 [Clean Production Reset] Clearing all operational data to 0...');
 
   await run('DELETE FROM bills');
   await run('DELETE FROM payments');
@@ -9,10 +10,12 @@ async function resetCleanProduction() {
   await run('DELETE FROM lab_orders');
   await run('DELETE FROM radiology_orders');
   await run('DELETE FROM emergency_cases');
+  await run('DELETE FROM bed_allocations');
   await run('DELETE FROM appointments');
   await run('DELETE FROM patients');
   await run('DELETE FROM followups');
-  await run("UPDATE beds SET status = 'available', patient_id = NULL, patient_name = NULL, patient_phone = NULL, allocated_at = NULL, expected_discharge = NULL, notes = NULL");
+  await run("UPDATE beds SET status = 'available', is_occupied = 0, patient_id = NULL, patient_name = NULL, patient_phone = NULL, allocated_at = NULL, expected_discharge = NULL, notes = NULL");
+  await savePersistentBackup();
 
   const bCount = await get('SELECT count(*) as c FROM bills');
   const eCount = await get('SELECT count(*) as c FROM expenses');
