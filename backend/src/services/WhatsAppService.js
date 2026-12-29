@@ -308,6 +308,17 @@ class WhatsAppService {
 
           if (isLoggedOut) {
             console.warn('⚠️ [Baileys Engine] Logged out from device. Clearing SQLite auth state...');
+            try {
+              const AlertService = require('./AlertService');
+              AlertService.notifyProblem({
+                module: 'WhatsApp Gateway',
+                location: 'WhatsAppService.js -> connection.update (loggedOut)',
+                severity: 'CRITICAL',
+                error: 'WhatsApp session logged out from linked phone. Dashboard me jakar dubara QR scan karein.',
+                details: { statusCode },
+                allowQueue: true
+              }).catch(() => {});
+            } catch (e) {}
             await this.clearAuthState();
             this.sessionStatus = 'DISCONNECTED';
             this.connectedPhone = null;
@@ -517,11 +528,33 @@ class WhatsAppService {
             }).catch(() => {});
           } catch (err) {
             console.error('[Baileys Message Processing Error]', err.message);
+            try {
+              const AlertService = require('./AlertService');
+              AlertService.notifyProblem({
+                module: 'WhatsApp Bot',
+                location: 'WhatsAppService.js -> messages.upsert',
+                severity: 'ERROR',
+                error: err,
+                details: { sender: senderPhone },
+                hospitalId,
+                allowQueue: true
+              }).catch(() => {});
+            } catch (e) {}
           }
         }
       });
     } catch (err) {
       console.error('[Baileys Init Error]', err);
+      try {
+        const AlertService = require('./AlertService');
+        AlertService.notifyProblem({
+          module: 'WhatsApp Gateway',
+          location: 'WhatsAppService.js -> initBaileys',
+          severity: 'CRITICAL',
+          error: err,
+          allowQueue: true
+        }).catch(() => {});
+      } catch (e) {}
     } finally {
       this.isInitializing = false;
     }
@@ -1134,6 +1167,20 @@ class WhatsAppService {
       }
     } catch (err) {
       console.error('[Baileys Send Error]', err.message);
+      try {
+        const AlertService = require('./AlertService');
+        if (!AlertService.isRecipientAlertPhone(recipient)) {
+          AlertService.notifyProblem({
+            module: 'WhatsApp Sender',
+            location: 'WhatsAppService.js -> sendText',
+            severity: 'ERROR',
+            error: err,
+            details: { recipient: String(recipient || '').slice(-10) },
+            hospitalId,
+            allowQueue: false
+          }).catch(() => {});
+        }
+      } catch (e) {}
       return { success: false, status: 'failed', error: err.message };
     }
   }

@@ -106,6 +106,31 @@ function startCloudKeepAlivePing(port) {
 // Global Error Handler
 app.use(errorHandler);
 
+const AlertService = require('./services/AlertService');
+if (process.env.NODE_ENV !== 'test') {
+  process.on('uncaughtException', (err) => {
+    console.error('❌ Uncaught Exception:', err);
+    AlertService.notifyProblem({
+      module: 'Backend Process',
+      location: 'server.js -> uncaughtException',
+      severity: 'CRITICAL',
+      error: err,
+      allowQueue: true
+    }).catch(() => {});
+  });
+
+  process.on('unhandledRejection', (reason) => {
+    console.error('❌ Unhandled Rejection:', reason);
+    AlertService.notifyProblem({
+      module: 'Backend Process',
+      location: 'server.js -> unhandledRejection',
+      severity: 'ERROR',
+      error: reason instanceof Error ? reason : String(reason),
+      allowQueue: true
+    }).catch(() => {});
+  });
+}
+
 // Start Server
 app.listen(PORT, async () => {
   console.log(`====================================================`);
@@ -120,6 +145,13 @@ app.listen(PORT, async () => {
     await bootstrapDatabase();
   } catch (err) {
     console.error('Failed to run database bootstrap:', err.message);
+    AlertService.notifyProblem({
+      module: 'Database Bootstrap',
+      location: 'server.js -> bootstrapDatabase',
+      severity: 'CRITICAL',
+      error: err,
+      allowQueue: true
+    }).catch(() => {});
   }
 
   // Initialize Baileys WhatsApp Engine after SQLite bootstrap is ready
@@ -130,6 +162,13 @@ app.listen(PORT, async () => {
     }
   } catch (err) {
     console.error('Failed to initialize WhatsAppService:', err.message);
+    AlertService.notifyProblem({
+      module: 'WhatsApp Engine',
+      location: 'server.js -> initBaileys',
+      severity: 'CRITICAL',
+      error: err,
+      allowQueue: false
+    }).catch(() => {});
   }
 
   // Start Appointment Reminder Scheduler
@@ -138,6 +177,13 @@ app.listen(PORT, async () => {
     ReminderScheduler.start();
   } catch (err) {
     console.error('Failed to start ReminderScheduler:', err.message);
+    AlertService.notifyProblem({
+      module: 'Reminder Scheduler',
+      location: 'server.js -> ReminderScheduler.start',
+      severity: 'ERROR',
+      error: err,
+      allowQueue: true
+    }).catch(() => {});
   }
 
   // Start 24x7 Cloud Keep-Alive Ping

@@ -273,6 +273,24 @@ CRITICAL NO-HALLUCINATION RULE:
     }
 
     if (!replyText) {
+      const hasConfiguredAiKey =
+        this.openrouterKeyPool.length > 0 ||
+        this.groqKeyPool.length > 0 ||
+        this.geminiKeyPool.length > 0;
+      if (hasConfiguredAiKey && process.env.NODE_ENV !== 'test') {
+        try {
+          const AlertService = require('./AlertService');
+          AlertService.notifyProblem({
+            module: 'AI Assistant',
+            location: 'AIService.js -> processDialogue',
+            severity: 'ERROR',
+            error: 'Configured AI providers failed or timed out; rule-based fallback reply sent.',
+            details: { provider: this.provider, intent: intentResult.intent },
+            hospitalId,
+            allowQueue: true
+          }).catch(() => {});
+        } catch (e) {}
+      }
       replyText = this.generateLowLiteracyReply(intentResult.intent, {}, lang);
     }
 

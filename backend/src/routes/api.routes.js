@@ -157,4 +157,9 @@ router.delete('/staff/:id', controller.deleteStaff);
 router.get('/admin/hospitals', requireRole('SUPER_ADMIN'), controller.listHospitals);
 router.get('/admin/audit-logs', controller.getAuditLogs);
 
+// Help Desk & Problem Alerts
+router.get('/helpdesk/info', controller.getHelpDeskInfo);
+router.post('/helpdesk/report', controller.reportHelpDeskIssue);
+router.post('/helpdesk/test-alert', controller.sendTestAlert);
+
 module.exports = router;

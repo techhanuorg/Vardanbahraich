@@ -17,6 +17,7 @@ const FaqService = require('../services/FaqService');
 const AuditService = require('../services/AuditService');
 const HealthService = require('../services/HealthService');
 const HospitalInfoService = require('../services/HospitalInfoService');
+const AlertService = require('../services/AlertService');
 
 // --- AUTH CONTROLLERS ---
 async function login(req, res) {
@@ -1461,6 +1462,81 @@ async function getDbDiagnostics(req, res) {
   }
 }
 
+async function getHelpDeskInfo(req, res) {
+  try {
+    res.json({
+      success: true,
+      data: {
+        ...AlertService.getSupportInfo(),
+        recentAlerts: AlertService.getRecentAlerts(20)
+      }
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+async function reportHelpDeskIssue(req, res) {
+  try {
+    const { subject, module: moduleName, description, reporterName, reporterPhone, priority } = req.body || {};
+    if (!subject || !String(subject).trim() || !description || !String(description).trim()) {
+      return res.status(400).json({ success: false, message: 'Subject and problem description are required' });
+    }
+
+    const result = await AlertService.notifyProblem({
+      module: (moduleName && String(moduleName).trim()) || 'User Help Desk',
+      location: 'HelpDeskPage -> Manual Issue Report',
+      severity: priority === 'high' ? 'CRITICAL' : 'SUPPORT',
+      error: `${String(subject).trim()}: ${String(description).trim()}`,
+      details: {
+        reporter: reporterName ? String(reporterName).trim() : 'Hospital Staff',
+        phone: reporterPhone ? String(reporterPhone).trim() : 'Not provided',
+        priority: priority || 'normal'
+      },
+      hospitalId: req.hospitalId || 'hosp_techhanu_001',
+      force: true,
+      allowQueue: true
+    });
+
+    res.status(201).json({
+      success: true,
+      data: result,
+      message: result.deliveredViaWhatsApp
+        ? `Problem report WhatsApp (${result.support.whatsappDisplay}) par bhej diya gaya hai.`
+        : result.queued
+        ? `WhatsApp abhi offline hai — report queue me save ho gaya hai aur connect hote hi ${result.support.whatsappDisplay} par chala jayega.`
+        : 'Issue report save ho gaya hai. Aap direct WhatsApp ya Email button se bhi bhej sakte hain.'
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+async function sendTestAlert(req, res) {
+  try {
+    const result = await AlertService.notifyProblem({
+      module: 'Help Desk Check',
+      location: 'HelpDeskPage -> Test WhatsApp Alert',
+      severity: 'INFO',
+      error: 'Test alert: Vardan Hospital backend alert system active hai.',
+      details: { triggeredBy: req.user?.email || 'Hospital Staff' },
+      hospitalId: req.hospitalId || 'hosp_techhanu_001',
+      force: true,
+      allowQueue: false
+    });
+
+    res.json({
+      success: true,
+      data: result,
+      message: result.deliveredViaWhatsApp
+        ? `Test alert ${result.support.whatsappDisplay} par bhej diya gaya hai!`
+        : 'WhatsApp abhi connected nahi hai — pehle WhatsApp Connect se QR scan karein, ya direct WhatsApp button use karein.'
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+}
+
 module.exports = {
   getDbDiagnostics,
   login,
@@ -1546,5 +1622,8 @@ module.exports = {
   listStaff,
   createStaff,
   updateStaff,
-  deleteStaff
+  deleteStaff,
+  getHelpDeskInfo,
+  reportHelpDeskIssue,
+  sendTestAlert
 };

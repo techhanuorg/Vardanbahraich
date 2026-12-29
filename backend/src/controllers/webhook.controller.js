@@ -3,6 +3,7 @@ const AIService = require('../services/AIService');
 const PatientService = require('../services/PatientService');
 const HandoffService = require('../services/HandoffService');
 const ConversationManager = require('../services/ConversationManager');
+const AlertService = require('../services/AlertService');
 const { normalizePhoneNumber } = require('../utils/phoneNormalizer');
 
 /**
@@ -109,6 +110,15 @@ async function handleWhatsAppWebhook(req, res) {
     });
   } catch (err) {
     console.error('❌ Webhook Execution Error:', err);
+    AlertService.notifyProblem({
+      module: 'WhatsApp Webhook',
+      location: 'webhook.controller.js -> handleWhatsAppWebhook',
+      severity: 'ERROR',
+      error: err,
+      details: { sender: req.body?.phone || req.body?.from || 'unknown' },
+      hospitalId: req.body?.hospital_id || 'hosp_techhanu_001',
+      allowQueue: true
+    }).catch(() => {});
     return res.status(500).json({
       success: false,
       error: { code: 'WEBHOOK_FAILED', message: err.message }

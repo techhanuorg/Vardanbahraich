@@ -14,10 +14,23 @@ class ReminderScheduler {
   start(intervalMs = 3600000) { // Every 1 hour
     console.log('⏰ [ReminderScheduler] Starting Appointment Reminder Scheduler...');
     if (process.env.NODE_ENV !== 'test') {
-      this.checkAndSendReminders('hosp_techhanu_001');
-      this.intervalId = setInterval(() => {
-        this.checkAndSendReminders('hosp_techhanu_001');
-      }, intervalMs);
+      const runSafely = () => {
+        this.checkAndSendReminders('hosp_techhanu_001').catch((err) => {
+          console.error('❌ [ReminderScheduler Cron Error]', err.message);
+          try {
+            const AlertService = require('./AlertService');
+            AlertService.notifyProblem({
+              module: 'Reminder Scheduler',
+              location: 'ReminderScheduler.js -> checkAndSendReminders',
+              severity: 'ERROR',
+              error: err,
+              allowQueue: true
+            }).catch(() => {});
+          } catch (e) {}
+        });
+      };
+      runSafely();
+      this.intervalId = setInterval(runSafely, intervalMs);
       if (typeof this.intervalId.unref === 'function') {
         this.intervalId.unref();
       }

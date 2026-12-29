@@ -2,7 +2,7 @@ import React from 'react';
 import { NavLink } from 'react-router-dom';
 import { 
   LayoutDashboard, Users, UserCheck, Calendar, Clock, 
-  Send, Upload, FileBarChart, Settings, HelpCircle,
+  Send, Upload, FileBarChart, Settings, HelpCircle, LifeBuoy,
   BedDouble, Activity, CreditCard, FlaskConical, Receipt, UserCog,
   Stethoscope, AlertTriangle, MessageSquare
 } from 'lucide-react';
@@ -45,7 +45,8 @@ export default function Sidebar() {
     { name: 'Hospital FAQs', path: '/faqs', icon: HelpCircle },
     { name: 'Imports', path: '/imports', icon: Upload },
     { name: 'Reports', path: '/reports', icon: FileBarChart },
-    { name: 'Settings', path: '/settings', icon: Settings }
+    { name: 'Settings', path: '/settings', icon: Settings },
+    { name: 'Help Desk', path: '/help-desk', icon: LifeBuoy }
   ];
 
   return (

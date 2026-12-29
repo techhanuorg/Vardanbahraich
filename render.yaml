@@ -22,3 +22,7 @@ services:
         value: 10
       - key: WA_BATCH_PAUSE_MS
         value: 180000
+      - key: SUPPORT_WHATSAPP_NUMBER
+        value: 8470901434
+      - key: SUPPORT_EMAIL
+        value: techhanu.io@gmail.com

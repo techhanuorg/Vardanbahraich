@@ -26,6 +26,7 @@ import GoogleSheetsPage from './pages/GoogleSheetsPage';
 import ReportsPage from './pages/ReportsPage';
 import SettingsPage from './pages/SettingsPage';
 import FaqsPage from './pages/FaqsPage';
+import HelpDeskPage from './pages/HelpDeskPage';
 
 function DashboardLayout() {
   const { user } = useAuth();
@@ -61,6 +62,7 @@ function DashboardLayout() {
             <Route path="/faqs" element={<FaqsPage />} />
             <Route path="/reports" element={<ReportsPage />} />
             <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/help-desk" element={<HelpDeskPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </main>

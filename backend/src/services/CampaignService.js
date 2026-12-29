@@ -352,124 +352,148 @@ class CampaignService {
 
   async runCampaignWorker(hospitalId, campaign, pendingRecipients, options, control) {
     const campaignId = campaign.id;
-    const bulkResult = await WhatsAppService.sendBulkMessage(
-      pendingRecipients.map((r) => ({
-        id: r.id,
-        patientId: r.patient_id,
-        name: r.patient_name || 'Patient',
-        phone: r.phone
-      })),
-      campaign.message_content,
-      {
-        hospitalId,
-        dailyCap: options.dailyCap,
-        minDelayMs: options.minDelayMs ?? campaign.min_delay_ms,
-        maxDelayMs: options.maxDelayMs ?? campaign.max_delay_ms,
-        batchSize: options.batchSize ?? campaign.batch_size,
-        batchPauseMs: options.batchPauseMs ?? campaign.batch_pause_ms,
-        bypassBusinessHours: options.bypassBusinessHours,
-        includeOptOutFooter: options.includeOptOutFooter,
-        senderFn: options.senderFn,
-        shouldStop: async () => {
-          if (control.paused || control.cancelled) return true;
-          try {
-            const row = await get('SELECT status FROM campaigns WHERE id = ?', [campaignId]);
-            if (row && (row.status === 'paused' || row.status === 'cancelled')) return true;
-          } catch (e) {}
-          return false;
-        },
-        onRecipientResult: async (recRes) => {
-          const sentAt = recRes.status === 'sent' ? new Date().toISOString() : null;
-          const dbStatus = recRes.status === 'invalid_number' ? 'failed' : recRes.status;
-          try {
-            await run(
-              `UPDATE campaign_recipients
-               SET status = ?, attempts = attempts + 1, last_error = ?, sent_at = COALESCE(?, sent_at)
-               WHERE id = ?`,
-              [dbStatus, recRes.reason || null, sentAt, recRes.id]
-            );
-          } catch (e) {}
-        },
-        onProgress: async (progress) => {
-          try {
-            await run(
-              `UPDATE campaigns SET successful_count = ?, failed_count = ?, updated_at = ? WHERE id = ?`,
-              [progress.sentCount, progress.failedCount, new Date().toISOString(), campaignId]
-            );
-          } catch (e) {}
-        }
-      }
-    );
-
-    // Mark untouched recipients if paused due to cap / hours / user pause
-    if (
-      bulkResult.stopReason === 'daily_cap_reached' ||
-      bulkResult.stopReason === 'outside_business_hours' ||
-      bulkResult.stopReason === 'paused_or_cancelled'
-    ) {
-      const processedIds = new Set(bulkResult.results.map((r) => r.id));
-      for (const rec of pendingRecipients) {
-        if (!processedIds.has(rec.id)) {
-          await run(
-            `UPDATE campaign_recipients SET status = 'deferred', last_error = ? WHERE id = ? AND status = 'pending'`,
-            [bulkResult.stopReason, rec.id]
-          ).catch(() => {});
-        }
-      }
-    }
-
-    // Recompute exact totals from campaign_recipients
-    let sentCount = bulkResult.sentCount;
-    let failedCount = bulkResult.failedCount;
-    let deferredCount = bulkResult.deferredCount;
-    let pendingCount = 0;
-
     try {
-      const allRecs = await all('SELECT status FROM campaign_recipients WHERE campaign_id = ?', [campaignId]);
-      if (allRecs.length > 0) {
-        sentCount = allRecs.filter((r) => r.status === 'sent').length;
-        failedCount = allRecs.filter((r) => r.status === 'failed' || r.status === 'invalid_number').length;
-        deferredCount = allRecs.filter((r) => r.status === 'deferred').length;
-        pendingCount = allRecs.filter((r) => r.status === 'pending').length;
-      }
-    } catch (e) {}
-
-    let finalStatus = 'completed';
-    let errorMsg = null;
-
-    if (bulkResult.stopReason === 'paused_or_cancelled') {
-      finalStatus = control.cancelled ? 'cancelled' : 'paused';
-      errorMsg = 'Paused by operator';
-    } else if (bulkResult.stopReason === 'daily_cap_reached') {
-      finalStatus = 'paused_quota';
-      errorMsg = `Daily WhatsApp cap reached. ${deferredCount + pendingCount} recipients deferred safely.`;
-    } else if (bulkResult.stopReason === 'outside_business_hours') {
-      finalStatus = 'paused_quota';
-      errorMsg = `Outside IST safe sending window. ${deferredCount + pendingCount} recipients deferred.`;
-    }
-
-    const updatedAt = new Date().toISOString();
-    try {
-      await run(
-        `UPDATE campaigns
-         SET status = ?, successful_count = ?, failed_count = ?, deferred_count = ?, error_message = ?, updated_at = ?
-         WHERE id = ? AND hospital_id = ?`,
-        [finalStatus, sentCount, failedCount, deferredCount, errorMsg, updatedAt, campaignId, hospitalId]
+      const bulkResult = await WhatsAppService.sendBulkMessage(
+        pendingRecipients.map((r) => ({
+          id: r.id,
+          patientId: r.patient_id,
+          name: r.patient_name || 'Patient',
+          phone: r.phone
+        })),
+        campaign.message_content,
+        {
+          hospitalId,
+          dailyCap: options.dailyCap,
+          minDelayMs: options.minDelayMs ?? campaign.min_delay_ms,
+          maxDelayMs: options.maxDelayMs ?? campaign.max_delay_ms,
+          batchSize: options.batchSize ?? campaign.batch_size,
+          batchPauseMs: options.batchPauseMs ?? campaign.batch_pause_ms,
+          bypassBusinessHours: options.bypassBusinessHours,
+          includeOptOutFooter: options.includeOptOutFooter,
+          senderFn: options.senderFn,
+          shouldStop: async () => {
+            if (control.paused || control.cancelled) return true;
+            try {
+              const row = await get('SELECT status FROM campaigns WHERE id = ?', [campaignId]);
+              if (row && (row.status === 'paused' || row.status === 'cancelled')) return true;
+            } catch (e) {}
+            return false;
+          },
+          onRecipientResult: async (recRes) => {
+            const sentAt = recRes.status === 'sent' ? new Date().toISOString() : null;
+            const dbStatus = recRes.status === 'invalid_number' ? 'failed' : recRes.status;
+            try {
+              await run(
+                `UPDATE campaign_recipients
+                 SET status = ?, attempts = attempts + 1, last_error = ?, sent_at = COALESCE(?, sent_at)
+                 WHERE id = ?`,
+                [dbStatus, recRes.reason || null, sentAt, recRes.id]
+              );
+            } catch (e) {}
+          },
+          onProgress: async (progress) => {
+            try {
+              await run(
+                `UPDATE campaigns SET successful_count = ?, failed_count = ?, updated_at = ? WHERE id = ?`,
+                [progress.sentCount, progress.failedCount, new Date().toISOString(), campaignId]
+              );
+            } catch (e) {}
+          }
+        }
       );
-      syncMemoryCache('campaigns');
-      syncMemoryCache('campaign_recipients');
-    } catch (e) {}
 
-    return {
-      status: finalStatus,
-      stopReason: bulkResult.stopReason,
-      totalRecipients: campaign.total_recipients,
-      successfulCount: sentCount,
-      failedCount,
-      deferredCount,
-      skippedOptOutCount: bulkResult.skippedOptOutCount,
-      errorMessage: errorMsg
-    };
+      // Mark untouched recipients if paused due to cap / hours / user pause
+      if (
+        bulkResult.stopReason === 'daily_cap_reached' ||
+        bulkResult.stopReason === 'outside_business_hours' ||
+        bulkResult.stopReason === 'paused_or_cancelled'
+      ) {
+        const processedIds = new Set(bulkResult.results.map((r) => r.id));
+        for (const rec of pendingRecipients) {
+          if (!processedIds.has(rec.id)) {
+            await run(
+              `UPDATE campaign_recipients SET status = 'deferred', last_error = ? WHERE id = ? AND status = 'pending'`,
+              [bulkResult.stopReason, rec.id]
+            ).catch(() => {});
+          }
+        }
+      }
+
+      // Recompute exact totals from campaign_recipients
+      let sentCount = bulkResult.sentCount;
+      let failedCount = bulkResult.failedCount;
+      let deferredCount = bulkResult.deferredCount;
+      let pendingCount = 0;
+
+      try {
+        const allRecs = await all('SELECT status FROM campaign_recipients WHERE campaign_id = ?', [campaignId]);
+        if (allRecs.length > 0) {
+          sentCount = allRecs.filter((r) => r.status === 'sent').length;
+          failedCount = allRecs.filter((r) => r.status === 'failed' || r.status === 'invalid_number').length;
+          deferredCount = allRecs.filter((r) => r.status === 'deferred').length;
+          pendingCount = allRecs.filter((r) => r.status === 'pending').length;
+        }
+      } catch (e) {}
+
+      let finalStatus = 'completed';
+      let errorMsg = null;
+
+      if (bulkResult.stopReason === 'paused_or_cancelled') {
+        finalStatus = control.cancelled ? 'cancelled' : 'paused';
+        errorMsg = 'Paused by operator';
+      } else if (bulkResult.stopReason === 'daily_cap_reached') {
+        finalStatus = 'paused_quota';
+        errorMsg = `Daily WhatsApp cap reached. ${deferredCount + pendingCount} recipients deferred safely.`;
+      } else if (bulkResult.stopReason === 'outside_business_hours') {
+        finalStatus = 'paused_quota';
+        errorMsg = `Outside IST safe sending window. ${deferredCount + pendingCount} recipients deferred.`;
+      }
+
+      const updatedAt = new Date().toISOString();
+      try {
+        await run(
+          `UPDATE campaigns
+           SET status = ?, successful_count = ?, failed_count = ?, deferred_count = ?, error_message = ?, updated_at = ?
+           WHERE id = ? AND hospital_id = ?`,
+          [finalStatus, sentCount, failedCount, deferredCount, errorMsg, updatedAt, campaignId, hospitalId]
+        );
+        syncMemoryCache('campaigns');
+        syncMemoryCache('campaign_recipients');
+      } catch (e) {}
+
+      return {
+        status: finalStatus,
+        stopReason: bulkResult.stopReason,
+        totalRecipients: campaign.total_recipients,
+        successfulCount: sentCount,
+        failedCount,
+        deferredCount,
+        skippedOptOutCount: bulkResult.skippedOptOutCount,
+        errorMessage: errorMsg
+      };
+    } catch (workerErr) {
+      console.error('❌ [CampaignService.runCampaignWorker Error]', workerErr);
+      try {
+        await run(
+          `UPDATE campaigns SET status = 'failed', error_message = ?, updated_at = ? WHERE id = ? AND hospital_id = ?`,
+          [workerErr.message || 'Broadcast failed unexpectedly', new Date().toISOString(), campaignId, hospitalId]
+        );
+        syncMemoryCache('campaigns');
+      } catch (e) {}
+      try {
+        const AlertService = require('./AlertService');
+        AlertService.notifyProblem({
+          module: 'Broadcast Campaigns',
+          location: 'CampaignService.js -> runCampaignWorker',
+          severity: 'ERROR',
+          error: workerErr,
+          details: { campaignId, campaignName: campaign.name },
+          hospitalId,
+          allowQueue: true
+        }).catch(() => {});
+      } catch (e) {}
+      throw workerErr;
+    }
   }
 
   async pauseCampaign(hospitalId, campaignId) {
