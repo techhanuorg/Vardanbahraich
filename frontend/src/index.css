@@ -53,12 +53,13 @@ a:hover {
 /* Primary Button */
 .btn-primary,
 .wp-button-primary {
-  background-color: #2563eb;
+  background-color: #1d4ed8;
   color: #ffffff;
-  border: 1px solid #1d4ed8;
+  border: 1px solid #1e40af;
   border-radius: 6px;
   padding: 6px 14px;
   font-size: 13px;
+  line-height: 1.5;
   font-weight: 600;
   cursor: pointer;
   display: inline-flex;
@@ -69,17 +70,19 @@ a:hover {
 
 .btn-primary:hover,
 .wp-button-primary:hover {
-  background-color: #1d4ed8;
+  background-color: #1e40af;
 }
 
 /* Secondary Button */
-.btn-secondary {
+.btn-secondary,
+.wp-button-secondary {
   background-color: #ffffff;
   color: #374151;
-  border: 1px solid #d1d5db;
+  border: 1px solid #6b7280;
   border-radius: 6px;
   padding: 6px 14px;
   font-size: 13px;
+  line-height: 1.5;
   font-weight: 600;
   cursor: pointer;
   display: inline-flex;
@@ -88,18 +91,21 @@ a:hover {
   transition: background-color 0.15s ease;
 }
 
-.btn-secondary:hover {
+.btn-secondary:hover,
+.wp-button-secondary:hover {
   background-color: #f9fafb;
 }
 
 /* Danger Button */
-.btn-danger {
-  background-color: #dc2626;
+.btn-danger,
+.wp-button-danger {
+  background-color: #b91c1c;
   color: #ffffff;
-  border: 1px solid #b91c1c;
+  border: 1px solid #991b1b;
   border-radius: 6px;
   padding: 6px 14px;
   font-size: 13px;
+  line-height: 1.5;
   font-weight: 600;
   cursor: pointer;
   display: inline-flex;
@@ -107,17 +113,19 @@ a:hover {
   gap: 6px;
 }
 
-.btn-danger:hover {
-  background-color: #b91c1c;
+.btn-danger:hover,
+.wp-button-danger:hover {
+  background-color: #991b1b;
 }
 
 /* Input Fields */
 .admin-input {
   background-color: #ffffff;
-  border: 1px solid #d1d5db;
+  border: 1px solid #6b7280;
   border-radius: 6px;
   padding: 6px 10px;
   font-size: 13px;
+  line-height: 1.5;
   color: #111827;
   width: 100%;
   box-sizing: border-box;
@@ -170,7 +178,12 @@ a:hover {
   border-radius: 4px;
   font-size: 12px;
   font-weight: 600;
-  line-height: 1.4;
+  line-height: 1.5;
+}
+
+/* Unitless line-height helper so 200% text resize never clips wrapped lines */
+.leading-unitless {
+  line-height: 1.5 !important;
 }
 
 .badge-success {

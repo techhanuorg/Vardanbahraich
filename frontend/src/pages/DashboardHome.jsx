@@ -170,14 +170,14 @@ export default function DashboardHome() {
       {/* Dashboard Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-2 border-b border-gray-200">
         <div>
-          <div className="flex items-center gap-2">
-            <h2 className="text-2xl font-bold text-gray-900">Hospital Dashboard</h2>
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse" aria-hidden="true"></span>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-2xl font-bold text-gray-900 leading-unitless">Hospital Dashboard</h2>
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-700 animate-pulse" aria-hidden="true"></span>
               Live 24x7 System
             </span>
           </div>
-          <p className="text-xs text-gray-600 mt-0.5">Vardan Hospital Bahraich real-time clinical activity, beds & appointments.</p>
+          <p className="text-xs text-gray-700 mt-0.5 leading-unitless">Vardan Hospital Bahraich real-time clinical activity, beds &amp; appointments.</p>
         </div>
 
         <div className="flex items-center space-x-2 mt-2 sm:mt-0">
@@ -189,14 +189,14 @@ export default function DashboardHome() {
 
       {/* Financial & Activity Date Filter Bar (Custom Date Selection & Data Persistence) */}
       <div className="bg-white rounded-xl border border-gray-200 p-3 flex flex-wrap items-center justify-between gap-3 shadow-sm">
-        <div className="flex items-center gap-2">
-          <Calendar className="w-4 h-4 text-blue-700" aria-hidden="true" />
-          <span className="text-xs font-semibold text-gray-700">Financial & Activity Date:</span>
+        <div className="flex flex-wrap items-center gap-2">
+          <Calendar className="w-4 h-4 text-blue-800" aria-hidden="true" />
+          <span className="text-xs font-semibold text-gray-700">Financial &amp; Activity Date:</span>
           <span className="text-xs font-bold text-gray-900 bg-blue-50 border border-blue-200 px-2.5 py-1 rounded-md">
             {metrics.selectedDate || 'Today'}
           </span>
-          <span className="text-xs text-emerald-700 font-medium hidden md:inline">
-            • Data is permanently stored & never deleted
+          <span className="text-xs text-emerald-800 font-medium hidden md:inline">
+            • Data is permanently stored &amp; never deleted
           </span>
         </div>
 
@@ -207,7 +207,7 @@ export default function DashboardHome() {
               onClick={() => handleSelectDateFilter('today')}
               className={`px-3 py-1 text-xs font-semibold rounded transition-colors ${
                 selectedDateFilter === 'today'
-                  ? 'bg-white text-blue-700 shadow-sm'
+                  ? 'bg-white text-blue-800 shadow-sm'
                   : 'text-gray-700 hover:text-gray-900'
               }`}
             >
@@ -218,7 +218,7 @@ export default function DashboardHome() {
               onClick={() => handleSelectDateFilter('yesterday')}
               className={`px-3 py-1 text-xs font-semibold rounded transition-colors ${
                 selectedDateFilter === 'yesterday'
-                  ? 'bg-white text-blue-700 shadow-sm'
+                  ? 'bg-white text-blue-800 shadow-sm'
                   : 'text-gray-700 hover:text-gray-900'
               }`}
             >
@@ -232,7 +232,7 @@ export default function DashboardHome() {
               type="date"
               value={customDate}
               onChange={(e) => handleCustomDateChange(e.target.value)}
-              className="text-xs border border-gray-300 rounded px-2 py-1 bg-white text-gray-900 focus:outline-blue-600 font-medium"
+              className="text-xs border border-gray-500 rounded px-2 py-1 bg-white text-gray-900 focus:outline-blue-700 font-medium"
             />
           </div>
         </div>
@@ -243,14 +243,14 @@ export default function DashboardHome() {
         {/* Metric 1: Patients Registered */}
         <div className="admin-card p-3.5 flex flex-col justify-between hover:shadow-md transition-shadow">
           <div className="flex items-center justify-between">
-            <p className="text-xs font-semibold text-gray-600 uppercase tracking-wider">Patients</p>
-            <div className="p-1.5 bg-blue-50 text-blue-700 rounded-lg border border-blue-100">
+            <h3 className="text-xs font-semibold text-gray-700 uppercase tracking-wider">Patients</h3>
+            <div className="p-1.5 bg-blue-50 text-blue-800 rounded-lg border border-blue-100">
               <Users className="w-4 h-4" aria-hidden="true" />
             </div>
           </div>
           <div className="mt-2">
-            <p className="text-2xl font-extrabold text-gray-900">{metrics.totalPatients}</p>
-            <div className="flex items-center gap-1 text-xs text-emerald-700 font-semibold mt-0.5">
+            <p className="text-xl font-bold text-gray-900">{metrics.totalPatients}</p>
+            <div className="flex items-center gap-1 text-xs text-emerald-800 font-semibold mt-0.5">
               <TrendingUp className="w-3 h-3" aria-hidden="true" />
               <span>{metrics.totalPatients > 0 ? `${metrics.totalPatients} registered` : 'Active database'}</span>
             </div>
@@ -260,14 +260,14 @@ export default function DashboardHome() {
         {/* Metric 2: Appointments */}
         <div className="admin-card p-3.5 flex flex-col justify-between hover:shadow-md transition-shadow">
           <div className="flex items-center justify-between">
-            <p className="text-xs font-semibold text-gray-600 uppercase tracking-wider">Appointments</p>
-            <div className="p-1.5 bg-emerald-50 text-emerald-700 rounded-lg border border-emerald-100">
+            <h3 className="text-xs font-semibold text-gray-700 uppercase tracking-wider">Appointments</h3>
+            <div className="p-1.5 bg-emerald-50 text-emerald-800 rounded-lg border border-emerald-100">
               <Calendar className="w-4 h-4" aria-hidden="true" />
             </div>
           </div>
           <div className="mt-2">
-            <p className="text-2xl font-extrabold text-gray-900">{metrics.todayAppointmentsCount}</p>
-            <div className="flex items-center gap-1 text-xs text-blue-700 font-semibold mt-0.5">
+            <p className="text-xl font-bold text-gray-900">{metrics.todayAppointmentsCount}</p>
+            <div className="flex items-center gap-1 text-xs text-blue-800 font-semibold mt-0.5">
               <Clock className="w-3 h-3" aria-hidden="true" />
               <span>{metrics.todayAppointmentsCount > 0 ? `${metrics.todayAppointmentsCount} on ${metrics.selectedDate || 'Today'}` : 'None scheduled'}</span>
             </div>
@@ -277,19 +277,19 @@ export default function DashboardHome() {
         {/* Metric 3: Bed Occupancy */}
         <div className="admin-card p-3.5 flex flex-col justify-between hover:shadow-md transition-shadow">
           <div className="flex items-center justify-between">
-            <p className="text-xs font-semibold text-gray-600 uppercase tracking-wider">Bed Occupancy</p>
-            <div className="p-1.5 bg-amber-50 text-amber-700 rounded-lg border border-amber-100">
+            <h3 className="text-xs font-semibold text-gray-700 uppercase tracking-wider">Bed Occupancy</h3>
+            <div className="p-1.5 bg-amber-50 text-amber-800 rounded-lg border border-amber-100">
               <BedDouble className="w-4 h-4" aria-hidden="true" />
             </div>
           </div>
           <div className="mt-2">
             <div className="flex items-baseline gap-1">
-              <p className="text-2xl font-extrabold text-amber-700">{metrics.bedOccupancyRate}%</p>
-              <span className="text-xs text-gray-600">({metrics.occupiedBeds}/{metrics.totalBeds})</span>
+              <p className="text-xl font-bold text-amber-800">{metrics.bedOccupancyRate}%</p>
+              <span className="text-xs text-gray-700">({metrics.occupiedBeds}/{metrics.totalBeds})</span>
             </div>
             <div className="w-full bg-gray-100 rounded-full h-1.5 mt-1 overflow-hidden">
               <div
-                className="bg-amber-500 h-1.5 rounded-full"
+                className="bg-amber-600 h-1.5 rounded-full"
                 style={{ width: `${metrics.bedOccupancyRate}%` }}
               ></div>
             </div>
@@ -297,32 +297,32 @@ export default function DashboardHome() {
         </div>
 
         {/* Metric 4: Revenue Collected */}
-        <div className="admin-card p-3.5 flex flex-col justify-between hover:shadow-md transition-shadow border-l-4 border-l-blue-600">
+        <div className="admin-card p-3.5 flex flex-col justify-between hover:shadow-md transition-shadow border-l-4 border-l-blue-700">
           <div className="flex items-center justify-between">
-            <p className="text-xs font-semibold text-gray-600 uppercase tracking-wider">Revenue</p>
-            <div className="p-1.5 bg-blue-50 text-blue-700 rounded-lg border border-blue-100">
+            <h3 className="text-xs font-semibold text-gray-700 uppercase tracking-wider">Revenue</h3>
+            <div className="p-1.5 bg-blue-50 text-blue-800 rounded-lg border border-blue-100">
               <IndianRupee className="w-4 h-4" aria-hidden="true" />
             </div>
           </div>
           <div className="mt-2">
-            <p className="text-2xl font-extrabold text-gray-900">{metrics.revenueFormatted}</p>
-            <div className="flex items-center gap-1 text-xs text-blue-700 font-semibold mt-0.5">
+            <p className="text-xl font-bold text-gray-900">{metrics.revenueFormatted}</p>
+            <div className="flex items-center gap-1 text-xs text-blue-800 font-semibold mt-0.5">
               <span>{metrics.revenue > 0 ? 'Bills Paid' : 'No collections'}</span>
             </div>
           </div>
         </div>
 
         {/* Metric 5: Hospital Expenses */}
-        <div className="admin-card p-3.5 flex flex-col justify-between hover:shadow-md transition-shadow border-l-4 border-l-rose-600">
+        <div className="admin-card p-3.5 flex flex-col justify-between hover:shadow-md transition-shadow border-l-4 border-l-rose-700">
           <div className="flex items-center justify-between">
-            <p className="text-xs font-semibold text-gray-600 uppercase tracking-wider">Expenses</p>
-            <div className="p-1.5 bg-rose-50 text-rose-700 rounded-lg border border-rose-100">
+            <h3 className="text-xs font-semibold text-gray-700 uppercase tracking-wider">Expenses</h3>
+            <div className="p-1.5 bg-rose-50 text-rose-800 rounded-lg border border-rose-100">
               <Wallet className="w-4 h-4" aria-hidden="true" />
             </div>
           </div>
           <div className="mt-2">
-            <p className="text-2xl font-extrabold text-rose-700">{metrics.expenseFormatted}</p>
-            <div className="flex items-center gap-1 text-xs text-rose-700 font-semibold mt-0.5">
+            <p className="text-xl font-bold text-rose-800">{metrics.expenseFormatted}</p>
+            <div className="flex items-center gap-1 text-xs text-rose-800 font-semibold mt-0.5">
               <span>{metrics.expense > 0 ? 'Operational Cost' : 'Zero expense'}</span>
             </div>
           </div>
@@ -330,23 +330,23 @@ export default function DashboardHome() {
 
         {/* Metric 6: Net Profit */}
         <div className={`admin-card p-3.5 flex flex-col justify-between hover:shadow-md transition-shadow border-l-4 ${
-          metrics.netProfit >= 0 ? 'border-l-emerald-600 bg-emerald-50/20' : 'border-l-rose-600 bg-rose-50/20'
+          metrics.netProfit >= 0 ? 'border-l-emerald-700 bg-emerald-50/20' : 'border-l-rose-700 bg-rose-50/20'
         }`}>
           <div className="flex items-center justify-between">
-            <p className="text-xs font-semibold text-gray-600 uppercase tracking-wider">Net Profit</p>
+            <h3 className="text-xs font-semibold text-gray-700 uppercase tracking-wider">Net Profit</h3>
             <div className={`p-1.5 rounded-lg border ${
               metrics.netProfit >= 0
-                ? 'bg-emerald-50 text-emerald-700 border-emerald-100'
-                : 'bg-rose-50 text-rose-700 border-rose-100'
+                ? 'bg-emerald-50 text-emerald-800 border-emerald-100'
+                : 'bg-rose-50 text-rose-800 border-rose-100'
             }`}>
               {metrics.netProfit >= 0 ? <TrendingUp className="w-4 h-4" aria-hidden="true" /> : <TrendingDown className="w-4 h-4" aria-hidden="true" />}
             </div>
           </div>
           <div className="mt-2">
-            <p className={`text-2xl font-extrabold ${metrics.netProfit >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
+            <p className={`text-xl font-bold ${metrics.netProfit >= 0 ? 'text-emerald-800' : 'text-rose-800'}`}>
               {metrics.netProfitFormatted}
             </p>
-            <div className="flex items-center gap-1 text-xs font-semibold mt-0.5 text-gray-600">
+            <div className="flex items-center gap-1 text-xs font-semibold mt-0.5 text-gray-700">
               <span>Rev - Exp</span>
             </div>
           </div>
@@ -358,13 +358,14 @@ export default function DashboardHome() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-gray-100 pb-3">
           <div>
             <div className="flex items-center gap-2">
-              <Activity className="w-4 h-4 text-rose-700" aria-hidden="true" />
+              <Activity className="w-4 h-4 text-rose-800" aria-hidden="true" />
               <h3 className="font-bold text-gray-900 text-sm">24h Patient Vitals Monitor</h3>
             </div>
-            <p className="text-xs text-gray-600 mt-0.5">
+            <p className="text-xs text-gray-700 mt-0.5 leading-unitless">
               {singleMetric
-                ? `Showing ${singleMetric.key === 'heartRate' ? 'Heart Rate' : singleMetric.key === 'bloodPressure' ? 'Blood Pressure' : 'SpO2'} (${singleMetric.min}–${singleMetric.max} ${singleMetric.unit}).`
-                : 'Normalized 0–100% scale (HR: 50–110 bpm, BP: 90–150 mmHg, SpO2: 85–100%).'}
+                ? `Showing ${singleMetric.key === 'heartRate' ? 'Heart Rate' : singleMetric.key === 'bloodPressure' ? 'Blood Pressure' : 'SpO2'} (${singleMetric.min}–${singleMetric.max} ${singleMetric.unit}) across `
+                : 'Normalized 0–100% scale (HR: 50–110 bpm, BP: 90–150 mmHg, SpO2: 85–100%) across '}
+              <abbr title="Intensive Care Unit" className="no-underline">ICU</abbr>, Emergency &amp; General Wards.
             </p>
           </div>
 
@@ -424,10 +425,11 @@ export default function DashboardHome() {
         <div className="relative w-full overflow-x-auto">
           <svg
             viewBox={`0 0 ${chartWidth} ${chartHeight}`}
-            className="w-full h-48 select-none"
+            className="w-full h-48 select-none bg-white"
             role="img"
             aria-label="24-hour patient vitals monitor chart"
           >
+            <rect x="0" y="0" width={chartWidth} height={chartHeight} fill="#ffffff" />
             {/* Grid horizontal lines & Y-axis labels */}
             {yAxisTicks.map((ratio, idx) => {
               const y = chartHeight - paddingY - ratio * plotHeight;
@@ -446,7 +448,8 @@ export default function DashboardHome() {
                     x={paddingX - 8}
                     y={y + 4}
                     textAnchor="end"
-                    className="text-xs fill-gray-600 font-mono"
+                    fill="#374151"
+                    className="text-xs font-mono"
                   >
                     {formatYAxisTick(ratio)}
                   </text>
@@ -473,7 +476,8 @@ export default function DashboardHome() {
                   x={x}
                   y={chartHeight - 6}
                   textAnchor="middle"
-                  className="text-xs fill-gray-600 font-mono"
+                  fill="#374151"
+                  className="text-xs font-mono"
                 >
                   {d.time}
                 </text>
@@ -589,11 +593,11 @@ export default function DashboardHome() {
         <div className="admin-card p-4 space-y-3">
           <div className="flex items-center justify-between border-b border-gray-100 pb-2.5">
             <div className="flex items-center gap-1.5">
-              <BedDouble className="w-4 h-4 text-amber-700" aria-hidden="true" />
+              <BedDouble className="w-4 h-4 text-amber-800" aria-hidden="true" />
               <h3 className="font-bold text-gray-900 text-sm">Bed Occupancy by Ward</h3>
             </div>
-            <Link to="/beds" className="text-xs text-blue-700 hover:underline font-semibold flex items-center gap-0.5">
-              Manage <ChevronRight className="w-3 h-3" aria-hidden="true" />
+            <Link to="/beds" className="text-xs text-blue-800 hover:underline font-semibold flex items-center gap-0.5">
+              Manage <span className="sr-only">bed occupancy by ward</span> <ChevronRight className="w-3 h-3" aria-hidden="true" />
             </Link>
           </div>
 
@@ -603,7 +607,7 @@ export default function DashboardHome() {
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-medium text-gray-700">{ward.name}</span>
                   <div className="flex items-center gap-1.5">
-                    <span className="font-mono text-gray-600 font-semibold">{ward.occupied_beds || 0}/{ward.total_beds}</span>
+                    <span className="font-mono text-gray-700 font-semibold">{ward.occupied_beds || 0}/{ward.total_beds}</span>
                     <span className="font-bold text-gray-900">{ward.occupancy_percent || 0}%</span>
                   </div>
                 </div>
@@ -625,10 +629,10 @@ export default function DashboardHome() {
         <div className="admin-card p-4 space-y-3">
           <div className="flex items-center justify-between border-b border-gray-100 pb-2.5">
             <div className="flex items-center gap-1.5">
-              <Layers className="w-4 h-4 text-blue-700" aria-hidden="true" />
+              <Layers className="w-4 h-4 text-blue-800" aria-hidden="true" />
               <h3 className="font-bold text-gray-900 text-sm">Department Workload</h3>
             </div>
-            <span className="text-xs font-semibold text-gray-600">Active Load</span>
+            <span className="text-xs font-semibold text-gray-700">Active Load</span>
           </div>
 
           <div className="space-y-3 pt-1">
@@ -637,7 +641,7 @@ export default function DashboardHome() {
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-medium text-gray-700">{dept.name}</span>
                   <div className="flex items-center gap-1.5">
-                    <span className="font-mono text-gray-600">{dept.count} cases</span>
+                    <span className="font-mono text-gray-700">{dept.count} cases</span>
                     <span className="font-bold text-gray-900">{dept.percentage}%</span>
                   </div>
                 </div>
@@ -656,17 +660,17 @@ export default function DashboardHome() {
         <div className="admin-card p-4 space-y-3">
           <div className="flex items-center justify-between border-b border-gray-100 pb-2.5">
             <div className="flex items-center gap-1.5">
-              <Calendar className="w-4 h-4 text-emerald-700" aria-hidden="true" />
+              <Calendar className="w-4 h-4 text-emerald-800" aria-hidden="true" />
               <h3 className="font-bold text-gray-900 text-sm">Upcoming Appointments</h3>
             </div>
-            <Link to="/appointments" className="text-xs text-blue-700 hover:underline font-semibold flex items-center gap-0.5">
-              View All <ChevronRight className="w-3 h-3" aria-hidden="true" />
+            <Link to="/appointments" className="text-xs text-blue-800 hover:underline font-semibold flex items-center gap-0.5">
+              View All <span className="sr-only">upcoming appointments</span> <ChevronRight className="w-3 h-3" aria-hidden="true" />
             </Link>
           </div>
 
           <div className="space-y-2 pt-1">
             {upcomingAppointments.length === 0 ? (
-              <div className="p-6 text-center text-xs text-gray-600">
+              <div className="p-6 text-center text-xs text-gray-700">
                 No appointments booked for today.
               </div>
             ) : (
@@ -676,20 +680,20 @@ export default function DashboardHome() {
                   className="p-2.5 rounded-lg border border-gray-100 hover:bg-gray-50 transition-colors flex items-center justify-between text-xs"
                 >
                   <div className="flex items-center gap-2.5">
-                    <div className="w-8 h-8 rounded-md bg-blue-50 text-blue-700 font-mono font-bold flex items-center justify-center text-xs border border-blue-200">
+                    <div className="w-8 h-8 rounded-md bg-blue-50 text-blue-800 font-mono font-bold flex items-center justify-center text-xs border border-blue-200">
                       {apt.token_number || '#01'}
                     </div>
                     <div>
-                      <p className="font-bold text-gray-900 leading-tight">{apt.patient_name || 'Patient'}</p>
-                      <p className="text-xs text-gray-600 mt-0.5">{apt.doctor_name || 'Medical Officer'}</p>
+                      <p className="font-bold text-gray-900 leading-unitless">{apt.patient_name || 'Patient'}</p>
+                      <p className="text-xs text-gray-700 mt-0.5">{apt.doctor_name || 'Medical Officer'}</p>
                     </div>
                   </div>
 
                   <div className="text-right">
-                    <span className="font-mono text-gray-600 font-medium block">
+                    <span className="font-mono text-gray-700 font-medium block">
                       {apt.appointment_time ? apt.appointment_time.substring(0, 5) : '11:30 AM'}
                     </span>
-                    <span className="inline-block mt-0.5 px-2 py-0.5 rounded text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                    <span className="inline-block mt-0.5 px-2 py-0.5 rounded text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
                       Confirmed
                     </span>
                   </div>

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import Sidebar from './components/Sidebar';
@@ -30,14 +30,24 @@ import HelpDeskPage from './pages/HelpDeskPage';
 
 function DashboardLayout() {
   const { user } = useAuth();
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   if (!user) return <Navigate to="/" replace />;
 
   return (
-    <div className="flex min-h-screen bg-[#f8fafc]">
-      <Sidebar />
+    <div className="flex min-h-screen bg-[#f8fafc] overflow-x-hidden">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:bg-white focus:text-blue-800 focus:px-3 focus:py-2 focus:rounded focus:border focus:border-blue-800 focus:font-semibold focus:text-xs"
+      >
+        Skip to main content
+      </a>
+      <Sidebar
+        mobileOpen={mobileSidebarOpen}
+        onClose={() => setMobileSidebarOpen(false)}
+      />
       <div className="flex-1 flex flex-col min-w-0">
-        <Header />
-        <main className="p-5 flex-1 overflow-y-auto">
+        <Header onOpenSidebar={() => setMobileSidebarOpen(true)} />
+        <main id="main-content" tabIndex={-1} className="p-3 sm:p-5 flex-1 overflow-y-auto focus:outline-none">
           <Routes>
             <Route path="/" element={<DashboardHome />} />
             <Route path="/dashboard" element={<DashboardHome />} />
