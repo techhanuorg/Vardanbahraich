@@ -2,30 +2,130 @@
   "name": "01_Incoming_WhatsApp_Message",
   "nodes": [
     {
+      "id": "a1111111-1111-4111-8111-111111111101",
+      "name": "WhatsApp Inbound Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300],
+      "webhookId": "b1111111-1111-4111-8111-111111111101",
       "parameters": {
         "httpMethod": "POST",
         "path": "openwa-inbound",
+        "responseMode": "responseNode",
         "options": {}
-      },
-      "name": "OpenWA Webhook Trigger",
-      "type": "n8n-nodes-base.webhook",
-      "typeVersion": 1,
-      "position": [250, 300]
+      }
     },
     {
+      "id": "a1111111-1111-4111-8111-111111111102",
+      "name": "Validate Inbound Payload",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [480, 300],
       "parameters": {
-        "url": "http://localhost:5000/api/webhooks/openwa",
+        "conditions": {
+          "options": { "caseSensitive": false, "leftValue": "", "typeValidation": "loose" },
+          "conditions": [
+            {
+              "id": "cond-phone",
+              "leftValue": "={{ ($json.body?.phone || $json.body?.sender_phone || $json.body?.from || '').trim() }}",
+              "rightValue": "",
+              "operator": { "type": "string", "operation": "notEmpty" }
+            },
+            {
+              "id": "cond-text",
+              "leftValue": "={{ ($json.body?.text || $json.body?.content || $json.body?.body || '').trim() }}",
+              "rightValue": "",
+              "operator": { "type": "string", "operation": "notEmpty" }
+            }
+          ],
+          "combinator": "and"
+        },
         "options": {}
-      },
-      "name": "Route to Node Backend API",
+      }
+    },
+    {
+      "id": "a1111111-1111-4111-8111-111111111103",
+      "name": "Forward to Vardan Backend",
       "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 2,
-      "position": [450, 300]
+      "typeVersion": 4.2,
+      "position": [740, 220],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput",
+      "notes": "Why HTTP: Calls Vardan Hospital Express conversation/AI state machine",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.VARDAN_BACKEND_URL || 'http://localhost:5000') + '/api/webhooks/openwa' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Content-Type", "value": "application/json" },
+            { "name": "x-hospital-id", "value": "={{ $json.body?.hospital_id || 'hosp_techhanu_001' }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { phone: $json.body?.phone || $json.body?.sender_phone || $json.body?.from, text: $json.body?.text || $json.body?.content || $json.body?.body, hospital_id: $json.body?.hospital_id || 'hosp_techhanu_001', skip_send: Boolean($json.body?.skip_send) } }}",
+        "options": { "timeout": 12000 }
+      }
+    },
+    {
+      "id": "a1111111-1111-4111-8111-111111111104",
+      "name": "Respond 400 Invalid Input",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [740, 420],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { error: 'validation_error', message: 'Both phone and text fields are required in request body.' } }}",
+        "options": { "responseCode": 400 }
+      }
+    },
+    {
+      "id": "a1111111-1111-4111-8111-111111111105",
+      "name": "Respond 200 OK",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1000, 140],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success: true, action: $json.action || 'processed', intent: $json.intent || 'general', response: $json.response || '' } }}",
+        "options": { "responseCode": 200 }
+      }
+    },
+    {
+      "id": "a1111111-1111-4111-8111-111111111106",
+      "name": "Respond 502 Backend Unavailable",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1000, 320],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { error: 'upstream_error', message: 'Vardan Hospital backend webhook failed after retries' } }}",
+        "options": { "responseCode": 502 }
+      }
     }
   ],
   "connections": {
-    "OpenWA Webhook Trigger": {
-      "main": [[{ "node": "Route to Node Backend API", "type": "main", "index": 0 }]]
+    "WhatsApp Inbound Webhook": {
+      "main": [[{ "node": "Validate Inbound Payload", "type": "main", "index": 0 }]]
+    },
+    "Validate Inbound Payload": {
+      "main": [
+        [{ "node": "Forward to Vardan Backend", "type": "main", "index": 0 }],
+        [{ "node": "Respond 400 Invalid Input", "type": "main", "index": 0 }]
+      ]
+    },
+    "Forward to Vardan Backend": {
+      "main": [
+        [{ "node": "Respond 200 OK", "type": "main", "index": 0 }],
+        [{ "node": "Respond 502 Backend Unavailable", "type": "main", "index": 0 }]
+      ]
     }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata"
   }
 }

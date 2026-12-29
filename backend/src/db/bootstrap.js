@@ -225,18 +225,111 @@ const TABLE_SCHEMAS = [
       id TEXT PRIMARY KEY,
       hospital_id TEXT NOT NULL,
       user_id TEXT,
+      user_email TEXT,
       action TEXT NOT NULL,
       resource TEXT,
       resource_id TEXT,
       details TEXT,
+      metadata TEXT,
+      timestamp TEXT,
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );`,
+  `CREATE TABLE IF NOT EXISTS whatsapp_auth (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );`,
+  `CREATE TABLE IF NOT EXISTS campaigns (
+      id TEXT PRIMARY KEY,
+      hospital_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      target_audience TEXT NOT NULL,
+      template_id TEXT,
+      message_content TEXT NOT NULL,
+      scheduled_at TEXT,
+      status TEXT DEFAULT 'draft',
+      total_recipients INTEGER DEFAULT 0,
+      successful_count INTEGER DEFAULT 0,
+      failed_count INTEGER DEFAULT 0,
+      opted_out_skipped INTEGER DEFAULT 0,
+      deferred_count INTEGER DEFAULT 0,
+      daily_cap_snapshot INTEGER DEFAULT 50,
+      min_delay_ms INTEGER DEFAULT 15000,
+      max_delay_ms INTEGER DEFAULT 45000,
+      batch_size INTEGER DEFAULT 10,
+      batch_pause_ms INTEGER DEFAULT 180000,
+      error_message TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );`,
+  `CREATE TABLE IF NOT EXISTS campaign_recipients (
+      id TEXT PRIMARY KEY,
+      campaign_id TEXT NOT NULL,
+      hospital_id TEXT NOT NULL,
+      patient_id TEXT,
+      patient_name TEXT,
+      phone TEXT NOT NULL,
+      status TEXT DEFAULT 'pending',
+      attempts INTEGER DEFAULT 0,
+      last_error TEXT,
+      sent_at TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );`,
+  `CREATE TABLE IF NOT EXISTS wa_daily_usage (
+      usage_date TEXT NOT NULL,
+      hospital_id TEXT NOT NULL,
+      sent_count INTEGER DEFAULT 0,
+      broadcast_count INTEGER DEFAULT 0,
+      reminder_count INTEGER DEFAULT 0,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (usage_date, hospital_id)
+  );`,
+  `CREATE TABLE IF NOT EXISTS wa_outbound_queue (
+      id TEXT PRIMARY KEY,
+      hospital_id TEXT NOT NULL,
+      recipient_phone TEXT NOT NULL,
+      message_text TEXT NOT NULL,
+      message_type TEXT DEFAULT 'text',
+      media_url TEXT,
+      source TEXT DEFAULT 'system',
+      status TEXT DEFAULT 'pending',
+      attempts INTEGER DEFAULT 0,
+      max_attempts INTEGER DEFAULT 3,
+      next_retry_at TEXT,
+      last_error TEXT,
+      sent_at TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );`,
+  `CREATE TABLE IF NOT EXISTS suggested_faqs (
+      id TEXT PRIMARY KEY,
+      hospital_id TEXT NOT NULL,
+      question TEXT NOT NULL,
+      suggested_answer TEXT,
+      category TEXT DEFAULT 'Suggested',
+      status TEXT DEFAULT 'pending',
+      frequency INTEGER DEFAULT 1,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );`,
+  `CREATE TABLE IF NOT EXISTS conversations (
+      id TEXT PRIMARY KEY,
+      hospital_id TEXT NOT NULL,
+      patient_id TEXT,
+      phone TEXT NOT NULL,
+      language TEXT DEFAULT 'hinglish',
+      step TEXT DEFAULT 'IDLE',
+      is_human_handoff INTEGER DEFAULT 0,
+      state_json TEXT DEFAULT '{}',
+      last_message_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
   );`
 ];
 
 /**
  * Auto-bootstrap and self-heal SQLite database on server startup.
- * Guarantees that Vardan Hospital Bahraich has all 22 tables, active doctors, wards, and beds
- * even across fresh Render deployments or container recreations.
+ * Guarantees that Vardan Hospital Bahraich has all tables, active doctors, wards, and beds
+ * without ever deleting existing patient, appointment, or billing records.
  */
 async function bootstrapDatabase() {
   try {
@@ -247,7 +340,7 @@ async function bootstrapDatabase() {
       await run(sql);
     }
 
-    // Ensure all columns exist for wards and beds
+    // Ensure all columns exist for existing tables (additive-only)
     try {
       const { ensureColumn } = require('./migrate_ipd_20_beds');
       await ensureColumn('wards', 'type', "TEXT DEFAULT 'General'");
@@ -274,15 +367,19 @@ async function bootstrapDatabase() {
       await ensureColumn('patients', 'alternate_phone', 'TEXT');
       await ensureColumn('patients', 'preferred_language', "TEXT DEFAULT 'hi'");
       await ensureColumn('patients', 'consent_status', "TEXT DEFAULT 'opted_in'");
+      await ensureColumn('patients', 'wa_opt_out_at', 'TEXT');
       await ensureColumn('patients', 'notes', 'TEXT');
+      await ensureColumn('patients', 'updated_at', 'TEXT');
 
-      // Ensure all columns exist for bills
+      // Ensure all columns exist for bills & payments
       await ensureColumn('bills', 'bill_no', 'TEXT');
       await ensureColumn('bills', 'bill_type', "TEXT DEFAULT 'OPD Consultation'");
       await ensureColumn('bills', 'balance_amount', 'REAL DEFAULT 0');
       await ensureColumn('bills', 'payment_status', "TEXT DEFAULT 'paid'");
       await ensureColumn('bills', 'payment_mode', "TEXT DEFAULT 'Cash'");
       await ensureColumn('bills', 'items_json', "TEXT DEFAULT '[]'");
+      await ensureColumn('payments', 'payment_mode', "TEXT DEFAULT 'Cash'");
+      await ensureColumn('payments', 'reference_no', 'TEXT');
 
       // Ensure all columns exist for appointments
       await ensureColumn('appointments', 'token_number', "TEXT DEFAULT 'TOKEN #01'");
@@ -290,6 +387,8 @@ async function bootstrapDatabase() {
       await ensureColumn('appointments', 'patient_name', 'TEXT');
       await ensureColumn('appointments', 'department_id', "TEXT DEFAULT 'dept_genmed'");
       await ensureColumn('appointments', 'cancel_reason', 'TEXT');
+      await ensureColumn('appointments', 'reminder_sent', 'INTEGER DEFAULT 0');
+      await ensureColumn('appointments', 'reminder_sent_at', 'TEXT');
 
       // Ensure all columns exist for emergency cases
       await ensureColumn('emergency_cases', 'case_code', 'TEXT');
@@ -311,6 +410,44 @@ async function bootstrapDatabase() {
       await ensureColumn('followups', 'duration_days', 'INTEGER DEFAULT 7');
       await ensureColumn('followups', 'followup_date', 'TEXT');
       await ensureColumn('followups', 'reason', 'TEXT');
+
+      // Ensure all columns exist for WhatsApp messages, handoffs, and audit logs
+      await ensureColumn('messages', 'patient_id', 'TEXT');
+      await ensureColumn('messages', 'conversation_id', 'TEXT');
+      await ensureColumn('messages', 'wa_message_id', 'TEXT');
+      await ensureColumn('messages', 'recipient_phone', 'TEXT');
+      await ensureColumn('messages', 'message_type', "TEXT DEFAULT 'text'");
+      await ensureColumn('messages', 'message_text', 'TEXT');
+      await ensureColumn('messages', 'content', 'TEXT');
+      await ensureColumn('messages', 'status', "TEXT DEFAULT 'sent'");
+
+      await ensureColumn('human_handoffs', 'conversation_id', 'TEXT');
+      await ensureColumn('human_handoffs', 'patient_id', 'TEXT');
+      await ensureColumn('human_handoffs', 'patient_name', 'TEXT');
+      await ensureColumn('human_handoffs', 'trigger_reason', 'TEXT');
+      await ensureColumn('human_handoffs', 'assigned_staff_id', 'TEXT');
+      await ensureColumn('human_handoffs', 'resolved_at', 'TEXT');
+      await ensureColumn('human_handoffs', 'notes', 'TEXT');
+
+      await ensureColumn('audit_logs', 'user_email', 'TEXT');
+      await ensureColumn('audit_logs', 'metadata', 'TEXT');
+      await ensureColumn('audit_logs', 'timestamp', 'TEXT');
+
+      await ensureColumn('campaigns', 'deferred_count', 'INTEGER DEFAULT 0');
+      await ensureColumn('campaigns', 'daily_cap_snapshot', 'INTEGER DEFAULT 50');
+      await ensureColumn('campaigns', 'min_delay_ms', 'INTEGER DEFAULT 15000');
+      await ensureColumn('campaigns', 'max_delay_ms', 'INTEGER DEFAULT 45000');
+      await ensureColumn('campaigns', 'batch_size', 'INTEGER DEFAULT 10');
+      await ensureColumn('campaigns', 'batch_pause_ms', 'INTEGER DEFAULT 180000');
+      await ensureColumn('campaigns', 'error_message', 'TEXT');
+
+      // Create indexes for fast queries
+      await run('CREATE INDEX IF NOT EXISTS idx_patients_hosp_phone ON patients(hospital_id, phone)');
+      await run('CREATE INDEX IF NOT EXISTS idx_appointments_hosp_date ON appointments(hospital_id, appointment_date)');
+      await run('CREATE INDEX IF NOT EXISTS idx_messages_hosp_phone ON messages(hospital_id, sender_phone, created_at)');
+      await run('CREATE INDEX IF NOT EXISTS idx_campaign_recipients_cmp_status ON campaign_recipients(campaign_id, status)');
+      await run('CREATE INDEX IF NOT EXISTS idx_wa_queue_status ON wa_outbound_queue(status, next_retry_at)');
+      await run('CREATE INDEX IF NOT EXISTS idx_handoffs_hosp_phone ON human_handoffs(hospital_id, phone, status)');
     } catch (colErr) {
       console.warn('Column self-healing note:', colErr.message);
     }
@@ -556,7 +693,18 @@ async function bootstrapDatabase() {
       }
     }
 
-    // 5. Restore Persistent Patient & Operational Backup (guarantees patients/bills/cases are NEVER lost)
+    // 5. Ensure default FAQs exist on fresh databases (never overwrites existing FAQs)
+    try {
+      const faqCountRow = await get('SELECT count(*) as cnt FROM faqs WHERE hospital_id = ?', ['hosp_techhanu_001']);
+      if (!faqCountRow || faqCountRow.cnt === 0) {
+        const FaqService = require('../services/FaqService');
+        await FaqService.ensureDefaultFaqs('hosp_techhanu_001');
+      }
+    } catch (faqErr) {
+      console.warn('Default FAQ seed warning:', faqErr.message);
+    }
+
+    // 6. Restore Persistent Patient & Operational Backup (guarantees patients/bills/cases are NEVER lost)
     try {
       const { restorePersistentBackup, savePersistentBackup } = require('./persistent_backup');
       await restorePersistentBackup();

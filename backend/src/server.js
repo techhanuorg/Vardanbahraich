@@ -1,13 +1,34 @@
 const express = require('express');
 const cors = require('cors');
+const path = require('path');
+const fs = require('fs');
 const dotenv = require('dotenv');
 dotenv.config();
+for (const envCandidate of [
+  path.resolve(__dirname, '../.env'),
+  path.resolve(__dirname, '../../save/api_keys.env'),
+  path.resolve(__dirname, '../../save/.env')
+]) {
+  if (fs.existsSync(envCandidate)) {
+    dotenv.config({ path: envCandidate, override: false });
+  }
+}
 
 const apiRoutes = require('./routes/api.routes');
 const { errorHandler } = require('./middleware/error.middleware');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
+
+// Security Headers Middleware
+app.disable('x-powered-by');
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('X-XSS-Protection', '1; mode=block');
+  next();
+});
 
 // Enable CORS & Body Parsers
 app.use(cors({ origin: '*', credentials: true }));
@@ -20,15 +41,12 @@ app.use((req, res, next) => {
   next();
 });
 
-const path = require('path');
-const fs = require('fs');
-
 // Root Health Ping
 app.get('/api/health-check', (req, res) => {
   res.json({
     status: 'online',
     service: 'Vardan Hospital WhatsApp Automation System',
-    version: '1.1.0-bootstrap-doctors',
+    version: '1.2.0-vardan-wa-antiban',
     uptime_seconds: Math.floor(process.uptime()),
     timestamp: new Date().toISOString()
   });
@@ -57,7 +75,7 @@ if (fs.existsSync(frontendDistPath)) {
     res.json({
       status: 'online',
       service: 'Vardan Hospital WhatsApp Automation Backend',
-      version: '1.0.0',
+      version: '1.2.0',
       timestamp: new Date().toISOString()
     });
   });
@@ -68,38 +86,50 @@ const http = require('http');
 const https = require('https');
 
 function startCloudKeepAlivePing(port) {
+  if (process.env.NODE_ENV === 'test') return;
   const pingUrl = process.env.RENDER_EXTERNAL_URL || `http://localhost:${port}/api/health-check`;
   console.log(`📡 [24x7 Cloud KeepAlive] Anti-Sleep Guard active for: ${pingUrl}`);
   
-  setInterval(() => {
+  const timer = setInterval(() => {
     try {
       const client = pingUrl.startsWith('https') ? https : http;
       client.get(pingUrl, (res) => {
         console.log(`💓 [24x7 KeepAlive Ping] Cloud Server online & active (Status: ${res.statusCode})`);
-      }).on('error', (err) => {
+      }).on('error', () => {
         // Silently handle transient network warnings
       });
     } catch (e) {}
   }, 300000); // Self-ping every 5 minutes (300s)
+  if (typeof timer.unref === 'function') timer.unref();
 }
 
 // Global Error Handler
 app.use(errorHandler);
 
 // Start Server
-app.listen(PORT, () => {
+app.listen(PORT, async () => {
   console.log(`====================================================`);
   console.log(`🏥 Vardan Hospital Backend Server Running on Port ${PORT}`);
   console.log(`🚀 API Base Endpoint: http://localhost:${PORT}/api`);
   console.log(`📩 Webhook Endpoint:  http://localhost:${PORT}/api/webhooks/openwa`);
   console.log(`====================================================`);
 
-  // Database Bootstrap & Self-Healing Integrity Check
+  // Database Bootstrap & Self-Healing Integrity Check (await before schedulers/WA init)
   try {
     const { bootstrapDatabase } = require('./db/bootstrap');
-    bootstrapDatabase();
+    await bootstrapDatabase();
   } catch (err) {
     console.error('Failed to run database bootstrap:', err.message);
+  }
+
+  // Initialize Baileys WhatsApp Engine after SQLite bootstrap is ready
+  try {
+    if (process.env.NODE_ENV !== 'test' && process.env.DISABLE_WA_AUTO_INIT !== 'true') {
+      const WhatsAppService = require('./services/WhatsAppService');
+      WhatsAppService.initBaileys();
+    }
+  } catch (err) {
+    console.error('Failed to initialize WhatsAppService:', err.message);
   }
 
   // Start Appointment Reminder Scheduler

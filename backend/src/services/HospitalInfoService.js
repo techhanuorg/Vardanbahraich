@@ -33,7 +33,10 @@ class HospitalInfoService {
       departments: [
         { id: 'dept_genmed', name: 'General Medicine', description: 'Primary Care, Fever, Diabetes, Hypertension, General Physician Clinic' },
         { id: 'dept_neuro', name: 'Neurology', description: 'Brain, Spine & Nerve Care (Specialist Camps by Senior Neurologists)' },
-        { id: 'dept_pedia', name: 'Pediatrics', description: 'Child Care, Newborn & Vaccinations' }
+        { id: 'dept_pedia', name: 'Pediatrics', description: 'Child Care, Newborn & Vaccinations' },
+        { id: 'dept_urology', name: 'Urology & Renal', description: 'Kidney Stone, Prostate (BPH), UTI & Renal Care' },
+        { id: 'dept_ortho', name: 'Orthopedics', description: 'Bone, Joint, Spine & Joint Replacement Surgery' },
+        { id: 'dept_surgery', name: 'Surgery & Laparoscopy', description: 'General & Minimally Invasive Laparoscopic Surgery' }
       ],
       facilities: [
         '24x7 Emergency & Trauma Care',

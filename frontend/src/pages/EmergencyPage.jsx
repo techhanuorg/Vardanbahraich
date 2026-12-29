@@ -16,7 +16,7 @@ export default function EmergencyPage() {
   const [gender, setGender] = useState('Male');
   const [triagePriority, setTriagePriority] = useState('Severe');
   const [symptoms, setSymptoms] = useState('');
-  const [attendingDoctor, setAttendingDoctor] = useState('Dr. Raj Kumar');
+  const [attendingDoctor, setAttendingDoctor] = useState('Dr. Naseeb Ali');
   const [vitals, setVitals] = useState('BP 120/80, HR 80, SpO2 98%');
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -172,7 +172,7 @@ export default function EmergencyPage() {
             Live Emergency Patients Log
           </h3>
           <span className="text-xs text-gray-500">
-            Attending ER Physician: <strong className="text-gray-900">Dr. Raj Kumar (24x7 EMO)</strong>
+            Attending ER Physician: <strong className="text-gray-900">Dr. Naseeb Ali / 24x7 Duty EMO</strong>
           </span>
         </div>
 

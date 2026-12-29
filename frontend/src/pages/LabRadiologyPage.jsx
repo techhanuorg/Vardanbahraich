@@ -14,7 +14,7 @@ export default function LabRadiologyPage() {
   const [patientName, setPatientName] = useState('');
   const [patientPhone, setPatientPhone] = useState('');
   const [selectedTestId, setSelectedTestId] = useState('');
-  const [doctorName, setDoctorName] = useState('Dr. Amit Sharma');
+  const [doctorName, setDoctorName] = useState('Dr. Naseeb Ali');
 
   // Update Result Modal
   const [showResultModal, setShowResultModal] = useState(false);
@@ -27,7 +27,7 @@ export default function LabRadiologyPage() {
   const [radPatientName, setRadPatientName] = useState('');
   const [radPatientPhone, setRadPatientPhone] = useState('');
   const [scanType, setScanType] = useState('Digital Chest X-Ray PA View');
-  const [radDoctor, setRadDoctor] = useState('Dr. Raj Kumar');
+  const [radDoctor, setRadDoctor] = useState('Dr. M. S. Siddiqui');
   const [radFindings, setRadFindings] = useState('Clear lung fields, normal bony cage');
 
   const [submitting, setSubmitting] = useState(false);
@@ -231,7 +231,7 @@ export default function LabRadiologyPage() {
                           {lo.patient_phone && <div className="text-[10px] text-gray-400 font-normal">{lo.patient_phone}</div>}
                         </td>
                         <td className="py-2.5 px-3 font-medium text-gray-900">{lo.test_name}</td>
-                        <td className="py-2.5 px-3 text-gray-600">{lo.doctor_name || 'Dr. Amit Sharma'}</td>
+                        <td className="py-2.5 px-3 text-gray-600">{lo.doctor_name || 'Dr. Naseeb Ali'}</td>
                         <td className="py-2.5 px-3">
                           <span className={`px-2 py-0.5 rounded-full font-bold text-[10px] ${
                             isDone ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-800'
@@ -315,7 +315,7 @@ export default function LabRadiologyPage() {
                         {ro.patient_phone && <div className="text-[10px] text-gray-400 font-normal">{ro.patient_phone}</div>}
                       </td>
                       <td className="py-2.5 px-3 font-medium text-gray-900">{ro.scan_type}</td>
-                      <td className="py-2.5 px-3 text-gray-600">{ro.doctor_name || 'Dr. Raj Kumar'}</td>
+                      <td className="py-2.5 px-3 text-gray-600">{ro.doctor_name || 'Dr. M. S. Siddiqui'}</td>
                       <td className="py-2.5 px-3">
                         <span className="px-2 py-0.5 rounded-full bg-green-100 text-green-800 font-bold text-[10px]">
                           {ro.status}

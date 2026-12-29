@@ -1,19 +1,39 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import api from '../services/api';
+
+const STORAGE_KEY = 'vardan_hospital_settings_v1';
+
+const DEFAULT_SETTINGS = {
+  hospitalName: 'Vardan Hospital, Bahraich',
+  hospitalPhone: '+91 83181 41915',
+  hospitalAddress: 'RTO Office Road, Next to Adnan Complex, Nazir Pura, Bahraich, UP - 271801',
+  adminName: 'Hospital Administrator',
+  adminEmail: 'admin@vardanhospital.com',
+  adminPhone: '+91 83181 41915',
+  notifyEmail: true,
+  notifySMS: false,
+  whatsappGatewayMode: 'Built-in @whiskeysockets/baileys + SQLite Auth',
+  defaultLanguage: 'Hinglish (Hindi + English)'
+};
 
 export default function SettingsPage() {
   const [activeSection, setActiveSection] = useState('Hospital Information');
-  const [form, setForm] = useState({
-    hospitalName: 'Techhanu Super Specialty Hospital',
-    hospitalPhone: '+91 83181 41915',
-    hospitalAddress: 'Civil Lines, Outer Ring Road, New Delhi - 110054',
-    adminName: 'Hospital Administrator',
-    adminEmail: 'admin@techhanuhospital.com',
-    adminPhone: '+91 98765 43210',
-    notifyEmail: true,
-    notifySMS: false,
-    whatsappGatewayUrl: 'http://localhost:8080',
-    defaultLanguage: 'Hinglish (Hindi + English)'
+  const [savedNotice, setSavedNotice] = useState('');
+  const [waStatus, setWaStatus] = useState(null);
+  const [form, setForm] = useState(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      return saved ? { ...DEFAULT_SETTINGS, ...JSON.parse(saved) } : DEFAULT_SETTINGS;
+    } catch {
+      return DEFAULT_SETTINGS;
+    }
   });
+
+  useEffect(() => {
+    api.get('/whatsapp/status').then((res) => {
+      if (res.data?.success) setWaStatus(res.data.data);
+    }).catch(() => {});
+  }, []);
 
   const sections = [
     'Hospital Information',
@@ -25,20 +45,26 @@ export default function SettingsPage() {
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    alert('Settings saved successfully!');
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(form));
+    setSavedNotice('Settings saved successfully!');
+    setTimeout(() => setSavedNotice(''), 3000);
   };
 
   return (
     <div className="space-y-4">
       {/* Page Header */}
-      <div className="pb-2 border-b border-slate-200">
-        <h2 className="text-xl font-bold text-slate-800">Settings</h2>
-        <p className="text-xs text-slate-500">Configure hospital profile, administrator account, and messaging options.</p>
+      <div className="pb-2 border-b border-slate-200 flex justify-between items-center">
+        <div>
+          <h2 className="text-xl font-bold text-slate-800">Settings</h2>
+          <p className="text-xs text-slate-500">Configure Vardan Hospital profile, administrator account, and WhatsApp gateway status.</p>
+        </div>
+        {savedNotice && (
+          <span className="text-xs bg-emerald-100 text-emerald-800 px-3 py-1 rounded font-semibold">{savedNotice}</span>
+        )}
       </div>
 
       {/* Two Column Settings Layout */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        {/* Left Side Settings Sections */}
         <div className="wp-card p-0 overflow-hidden h-fit border border-slate-200">
           {sections.map((sec) => (
             <button
@@ -55,39 +81,36 @@ export default function SettingsPage() {
           ))}
         </div>
 
-        {/* Right Side Form */}
         <div className="md:col-span-3 wp-card space-y-4">
-          <h3 className="font-bold text-slate-800 text-sm border-b border-slate-200 pb-2">
-            {activeSection}
-          </h3>
+          <h3 className="font-bold text-slate-800 text-sm border-b border-slate-200 pb-2">{activeSection}</h3>
 
           <form onSubmit={handleSubmit} className="space-y-3 text-xs">
             {activeSection === 'Hospital Information' && (
               <>
                 <div>
                   <label className="font-bold text-slate-700 block mb-1">Hospital Name</label>
-                  <input 
-                    type="text" 
-                    value={form.hospitalName} 
-                    onChange={(e) => setForm({ ...form, hospitalName: e.target.value })} 
+                  <input
+                    type="text"
+                    value={form.hospitalName}
+                    onChange={(e) => setForm({ ...form, hospitalName: e.target.value })}
                     className="wp-input max-w-md"
                   />
                 </div>
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">Hospital Phone</label>
-                  <input 
-                    type="text" 
-                    value={form.hospitalPhone} 
-                    onChange={(e) => setForm({ ...form, hospitalPhone: e.target.value })} 
+                  <label className="font-bold text-slate-700 block mb-1">Hospital Helpline Phone</label>
+                  <input
+                    type="text"
+                    value={form.hospitalPhone}
+                    onChange={(e) => setForm({ ...form, hospitalPhone: e.target.value })}
                     className="wp-input max-w-md"
                   />
                 </div>
                 <div>
                   <label className="font-bold text-slate-700 block mb-1">Hospital Address</label>
-                  <input 
-                    type="text" 
-                    value={form.hospitalAddress} 
-                    onChange={(e) => setForm({ ...form, hospitalAddress: e.target.value })} 
+                  <input
+                    type="text"
+                    value={form.hospitalAddress}
+                    onChange={(e) => setForm({ ...form, hospitalAddress: e.target.value })}
                     className="wp-input max-w-lg"
                   />
                 </div>
@@ -98,28 +121,28 @@ export default function SettingsPage() {
               <>
                 <div>
                   <label className="font-bold text-slate-700 block mb-1">Admin Name</label>
-                  <input 
-                    type="text" 
-                    value={form.adminName} 
-                    onChange={(e) => setForm({ ...form, adminName: e.target.value })} 
+                  <input
+                    type="text"
+                    value={form.adminName}
+                    onChange={(e) => setForm({ ...form, adminName: e.target.value })}
                     className="wp-input max-w-md"
                   />
                 </div>
                 <div>
                   <label className="font-bold text-slate-700 block mb-1">Admin Email</label>
-                  <input 
-                    type="email" 
-                    value={form.adminEmail} 
-                    onChange={(e) => setForm({ ...form, adminEmail: e.target.value })} 
+                  <input
+                    type="email"
+                    value={form.adminEmail}
+                    onChange={(e) => setForm({ ...form, adminEmail: e.target.value })}
                     className="wp-input max-w-md"
                   />
                 </div>
                 <div>
                   <label className="font-bold text-slate-700 block mb-1">Admin Contact Phone</label>
-                  <input 
-                    type="text" 
-                    value={form.adminPhone} 
-                    onChange={(e) => setForm({ ...form, adminPhone: e.target.value })} 
+                  <input
+                    type="text"
+                    value={form.adminPhone}
+                    onChange={(e) => setForm({ ...form, adminPhone: e.target.value })}
                     className="wp-input max-w-md"
                   />
                 </div>
@@ -129,18 +152,18 @@ export default function SettingsPage() {
             {activeSection === 'Notification Settings' && (
               <div className="space-y-2">
                 <label className="flex items-center space-x-2 cursor-pointer font-bold text-slate-700">
-                  <input 
-                    type="checkbox" 
-                    checked={form.notifyEmail} 
-                    onChange={(e) => setForm({ ...form, notifyEmail: e.target.checked })} 
+                  <input
+                    type="checkbox"
+                    checked={form.notifyEmail}
+                    onChange={(e) => setForm({ ...form, notifyEmail: e.target.checked })}
                   />
                   <span>Send daily email digests for missed appointments</span>
                 </label>
                 <label className="flex items-center space-x-2 cursor-pointer font-bold text-slate-700">
-                  <input 
-                    type="checkbox" 
-                    checked={form.notifySMS} 
-                    onChange={(e) => setForm({ ...form, notifySMS: e.target.checked })} 
+                  <input
+                    type="checkbox"
+                    checked={form.notifySMS}
+                    onChange={(e) => setForm({ ...form, notifySMS: e.target.checked })}
                   />
                   <span>Enable emergency SMS fallback alerts</span>
                 </label>
@@ -148,23 +171,34 @@ export default function SettingsPage() {
             )}
 
             {activeSection === 'Message Settings' && (
-              <div>
-                <label className="font-bold text-slate-700 block mb-1">Gateway Endpoint URL</label>
-                <input 
-                  type="text" 
-                  value={form.whatsappGatewayUrl} 
-                  onChange={(e) => setForm({ ...form, whatsappGatewayUrl: e.target.value })} 
-                  className="wp-input max-w-md"
-                />
+              <div className="space-y-3">
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">WhatsApp Gateway Engine</label>
+                  <input
+                    type="text"
+                    value={form.whatsappGatewayMode}
+                    onChange={(e) => setForm({ ...form, whatsappGatewayMode: e.target.value })}
+                    className="wp-input max-w-md"
+                  />
+                </div>
+                {waStatus && (
+                  <div className="p-3 bg-slate-50 border border-slate-200 rounded max-w-md space-y-1">
+                    <p><strong>Live Session Status:</strong> {waStatus.status}</p>
+                    <p><strong>Connected Phone:</strong> {waStatus.connectedPhone || 'Not connected'}</p>
+                    {waStatus.dailyQuota && (
+                      <p><strong>Anti-Ban Daily Quota:</strong> {waStatus.dailyQuota.sentCount} / {waStatus.dailyQuota.dailyCap}</p>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 
             {activeSection === 'Language Settings' && (
               <div>
                 <label className="font-bold text-slate-700 block mb-1">Primary Dialogue Language</label>
-                <select 
-                  value={form.defaultLanguage} 
-                  onChange={(e) => setForm({ ...form, defaultLanguage: e.target.value })} 
+                <select
+                  value={form.defaultLanguage}
+                  onChange={(e) => setForm({ ...form, defaultLanguage: e.target.value })}
                   className="wp-input max-w-md"
                 >
                   <option value="Hinglish (Hindi + English)">Hinglish (Hindi + English)</option>
@@ -175,9 +209,7 @@ export default function SettingsPage() {
             )}
 
             <div className="pt-3 border-t border-slate-200">
-              <button type="submit" className="wp-button-primary">
-                Save Changes
-              </button>
+              <button type="submit" className="wp-button-primary">Save Changes</button>
             </div>
           </form>
         </div>

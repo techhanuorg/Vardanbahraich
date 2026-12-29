@@ -6,9 +6,28 @@ const { authenticateToken, requireRole } = require('../middleware/auth.middlewar
 const { enforceTenantScope } = require('../middleware/tenant.middleware');
 const { validateWebhook } = require('../middleware/error.middleware');
 
+// Sliding-window rate limiter for login attempts (25 requests / 15 min per IP)
+const loginAttempts = new Map();
+function loginRateLimiter(req, res, next) {
+  if (process.env.NODE_ENV === 'test') return next();
+  const ip = req.ip || req.socket?.remoteAddress || 'unknown';
+  const now = Date.now();
+  const windowMs = 15 * 60 * 1000;
+  const recent = (loginAttempts.get(ip) || []).filter((ts) => now - ts < windowMs);
+  if (recent.length >= 25) {
+    return res.status(429).json({
+      success: false,
+      error: { code: 'TOO_MANY_REQUESTS', message: 'Too many login attempts. Try again later.' }
+    });
+  }
+  recent.push(now);
+  loginAttempts.set(ip, recent);
+  next();
+}
+
 // Public Auth & Webhooks & Diagnostics
 router.get('/db-diagnostics', controller.getDbDiagnostics);
-router.post('/auth/login', controller.login);
+router.post('/auth/login', loginRateLimiter, controller.login);
 router.post('/webhooks/openwa', validateWebhook, webhookController.handleWhatsAppWebhook);
 router.post('/webhooks/n8n', validateWebhook, webhookController.handleWhatsAppWebhook);
 
@@ -16,8 +35,12 @@ router.post('/webhooks/n8n', validateWebhook, webhookController.handleWhatsAppWe
 router.use(authenticateToken);
 router.use(enforceTenantScope);
 
-// WhatsApp Gateway Session Management (QR & Pairing Code)
+// WhatsApp Gateway Session Management, Messaging & Anti-Ban Quota
 router.get('/whatsapp/status', controller.getWhatsAppStatus);
+router.get('/whatsapp/quota', controller.getWhatsAppQuota);
+router.get('/whatsapp/messages', controller.listWhatsAppMessages);
+router.post('/whatsapp/send', controller.sendWhatsAppMessage);
+router.post('/whatsapp/flush-queue', controller.flushWhatsAppQueue);
 router.post('/whatsapp/qr/generate', controller.generateWhatsAppQR);
 router.post('/whatsapp/pairing/generate', controller.generateWhatsAppPairingCode);
 router.post('/whatsapp/connect', controller.connectWhatsAppSession);
@@ -45,6 +68,7 @@ router.delete('/doctors/:id', controller.deleteDoctor);
 router.get('/appointments/slots', controller.getAvailableSlots);
 router.get('/appointments', controller.listAppointments);
 router.post('/appointments', controller.bookAppointment);
+router.post('/appointments/reminders/run', controller.runAppointmentReminders);
 router.put('/appointments/:id/status', controller.updateAppointmentStatus);
 
 // Follow-ups
@@ -64,9 +88,14 @@ router.get('/google/connection', controller.getGoogleConnection);
 router.post('/google/sync', controller.syncGoogleSheets);
 
 // Campaigns & Messages
+router.get('/campaigns/wa-quota', controller.getWhatsAppQuota);
+router.get('/campaigns/pending-batch', controller.getPendingCampaignBatch);
 router.get('/campaigns', controller.listCampaigns);
 router.post('/campaigns', controller.createCampaign);
+router.get('/campaigns/:id', controller.getCampaignDetails);
 router.post('/campaigns/:id/dispatch', controller.dispatchCampaign);
+router.post('/campaigns/:id/pause', controller.pauseCampaign);
+router.post('/campaigns/:id/resume', controller.resumeCampaign);
 router.get('/handoff/queue', controller.getHandoffQueue);
 router.post('/handoff/:id/resolve', controller.resolveHandoff);
 

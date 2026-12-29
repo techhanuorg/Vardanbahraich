@@ -1,0 +1,183 @@
+{
+  "name": "14_Bulk_WhatsApp_AntiBan_Broadcast",
+  "nodes": [
+    {
+      "id": "b4444444-4444-4444-8444-444444444401",
+      "name": "Every 15 Min (9AM-8PM IST)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [200, 300],
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "cronExpression", "expression": "*/15 9-19 * * *" }]
+        }
+      }
+    },
+    {
+      "id": "b4444444-4444-4444-8444-444444444402",
+      "name": "Fetch Safe Anti-Ban Batch",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [420, 300],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput",
+      "notes": "Why HTTP: Pulls up to 10 pending recipients respecting DAILY_WA_CAP and IST window",
+      "parameters": {
+        "method": "GET",
+        "url": "={{ ($env.VARDAN_BACKEND_URL || 'http://localhost:5000') + '/api/campaigns/pending-batch?limit=10' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "x-hospital-id", "value": "hosp_techhanu_001" }]
+        },
+        "options": { "timeout": 10000 }
+      }
+    },
+    {
+      "id": "b4444444-4444-4444-8444-444444444403",
+      "name": "Check Quota & Window Eligible",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [640, 220],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": false, "leftValue": "", "typeValidation": "loose" },
+          "conditions": [
+            {
+              "id": "cond-eligible",
+              "leftValue": "={{ Boolean($json.data?.eligibleToSend) }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b4444444-4444-4444-8444-444444444404",
+      "name": "Expand Recipient Items",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [860, 140],
+      "parameters": {
+        "fieldToSplitOut": "data.items",
+        "options": {}
+      }
+    },
+    {
+      "id": "b4444444-4444-4444-8444-444444444405",
+      "name": "Loop Broadcast Recipients",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [1080, 140],
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      }
+    },
+    {
+      "id": "b4444444-4444-4444-8444-444444444406",
+      "name": "Send Personalized WA Message",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1320, 240],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput",
+      "notes": "Why HTTP: Dispatches single personalized broadcast via Vardan backend Baileys socket",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.VARDAN_BACKEND_URL || 'http://localhost:5000') + '/api/whatsapp/send' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Content-Type", "value": "application/json" },
+            { "name": "x-hospital-id", "value": "hosp_techhanu_001" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { phone: $json.phone, patientId: $json.patient_id, text: ($json.message_content || '').replace(/\\{\\{\\s*name\\s*\\}\\}/gi, $json.patient_name || 'Patient') + '\\n\\n_Updates band karne ke liye STOP likhein._' } }}",
+        "options": { "timeout": 12000 }
+      }
+    },
+    {
+      "id": "b4444444-4444-4444-8444-444444444407",
+      "name": "Anti-Ban Delay 25s",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [1540, 240],
+      "parameters": {
+        "amount": 25,
+        "unit": "seconds"
+      }
+    },
+    {
+      "id": "b4444444-4444-4444-8444-444444444408",
+      "name": "Batch Complete Limit 1",
+      "type": "n8n-nodes-base.limit",
+      "typeVersion": 1,
+      "position": [1320, 60],
+      "parameters": { "maxItems": 1 }
+    },
+    {
+      "id": "b4444444-4444-4444-8444-444444444409",
+      "name": "Skip Outside Window Or Cap",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [860, 320],
+      "parameters": {}
+    },
+    {
+      "id": "b4444444-4444-4444-8444-444444444410",
+      "name": "Handle Batch Fetch Failure",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [640, 420],
+      "parameters": {}
+    }
+  ],
+  "connections": {
+    "Every 15 Min (9AM-8PM IST)": {
+      "main": [[{ "node": "Fetch Safe Anti-Ban Batch", "type": "main", "index": 0 }]]
+    },
+    "Fetch Safe Anti-Ban Batch": {
+      "main": [
+        [{ "node": "Check Quota & Window Eligible", "type": "main", "index": 0 }],
+        [{ "node": "Handle Batch Fetch Failure", "type": "main", "index": 0 }]
+      ]
+    },
+    "Check Quota & Window Eligible": {
+      "main": [
+        [{ "node": "Expand Recipient Items", "type": "main", "index": 0 }],
+        [{ "node": "Skip Outside Window Or Cap", "type": "main", "index": 0 }]
+      ]
+    },
+    "Expand Recipient Items": {
+      "main": [[{ "node": "Loop Broadcast Recipients", "type": "main", "index": 0 }]]
+    },
+    "Loop Broadcast Recipients": {
+      "main": [
+        [{ "node": "Batch Complete Limit 1", "type": "main", "index": 0 }],
+        [{ "node": "Send Personalized WA Message", "type": "main", "index": 0 }]
+      ]
+    },
+    "Send Personalized WA Message": {
+      "main": [
+        [{ "node": "Anti-Ban Delay 25s", "type": "main", "index": 0 }],
+        [{ "node": "Anti-Ban Delay 25s", "type": "main", "index": 0 }]
+      ]
+    },
+    "Anti-Ban Delay 25s": {
+      "main": [[{ "node": "Loop Broadcast Recipients", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata"
+  }
+}

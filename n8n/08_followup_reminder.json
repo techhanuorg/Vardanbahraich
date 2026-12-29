@@ -1,0 +1,141 @@
+{
+  "name": "08_Followup_Reminder_Automation",
+  "nodes": [
+    {
+      "id": "a8888888-8888-4888-8888-888888888801",
+      "name": "Daily 10 AM IST Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 300],
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "cronExpression", "expression": "0 10 * * *" }]
+        }
+      }
+    },
+    {
+      "id": "a8888888-8888-4888-8888-888888888802",
+      "name": "Fetch Tomorrow Scheduled Followups",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, 300],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput",
+      "notes": "Why HTTP: Fetches scheduled tomorrow follow-ups from backend",
+      "parameters": {
+        "method": "GET",
+        "url": "={{ ($env.VARDAN_BACKEND_URL || 'http://localhost:5000') + '/api/followups?dateFilter=tomorrow&status=scheduled' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "x-hospital-id", "value": "hosp_techhanu_001" }]
+        },
+        "options": { "timeout": 10000 }
+      }
+    },
+    {
+      "id": "a8888888-8888-4888-8888-888888888803",
+      "name": "Split Followup Items",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [660, 220],
+      "parameters": {
+        "fieldToSplitOut": "data",
+        "options": {}
+      }
+    },
+    {
+      "id": "a8888888-8888-4888-8888-888888888804",
+      "name": "Loop One By One",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [880, 220],
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      }
+    },
+    {
+      "id": "a8888888-8888-4888-8888-888888888805",
+      "name": "Trigger Followup Reminder API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1120, 320],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput",
+      "notes": "Why HTTP: Dispatches WhatsApp reminder for a single follow-up",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.VARDAN_BACKEND_URL || 'http://localhost:5000') + '/api/followups/' + $json.id + '/reminder' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "x-hospital-id", "value": "hosp_techhanu_001" }]
+        },
+        "options": { "timeout": 10000 }
+      }
+    },
+    {
+      "id": "a8888888-8888-4888-8888-888888888806",
+      "name": "Anti-Ban Delay 20s",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [1340, 320],
+      "parameters": {
+        "amount": 20,
+        "unit": "seconds"
+      }
+    },
+    {
+      "id": "a8888888-8888-4888-8888-888888888807",
+      "name": "Keep Single Summary Item",
+      "type": "n8n-nodes-base.limit",
+      "typeVersion": 1,
+      "position": [1120, 140],
+      "parameters": { "maxItems": 1 }
+    },
+    {
+      "id": "a8888888-8888-4888-8888-888888888808",
+      "name": "Handle Fetch Failure",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [660, 400],
+      "parameters": {}
+    }
+  ],
+  "connections": {
+    "Daily 10 AM IST Trigger": {
+      "main": [[{ "node": "Fetch Tomorrow Scheduled Followups", "type": "main", "index": 0 }]]
+    },
+    "Fetch Tomorrow Scheduled Followups": {
+      "main": [
+        [{ "node": "Split Followup Items", "type": "main", "index": 0 }],
+        [{ "node": "Handle Fetch Failure", "type": "main", "index": 0 }]
+      ]
+    },
+    "Split Followup Items": {
+      "main": [[{ "node": "Loop One By One", "type": "main", "index": 0 }]]
+    },
+    "Loop One By One": {
+      "main": [
+        [{ "node": "Keep Single Summary Item", "type": "main", "index": 0 }],
+        [{ "node": "Trigger Followup Reminder API", "type": "main", "index": 0 }]
+      ]
+    },
+    "Trigger Followup Reminder API": {
+      "main": [
+        [{ "node": "Anti-Ban Delay 20s", "type": "main", "index": 0 }],
+        [{ "node": "Anti-Ban Delay 20s", "type": "main", "index": 0 }]
+      ]
+    },
+    "Anti-Ban Delay 20s": {
+      "main": [[{ "node": "Loop One By One", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata"
+  }
+}

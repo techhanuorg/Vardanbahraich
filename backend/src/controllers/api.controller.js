@@ -20,10 +20,19 @@ const HospitalInfoService = require('../services/HospitalInfoService');
 
 // --- AUTH CONTROLLERS ---
 async function login(req, res) {
-  const { email, password } = req.body;
-  
+  const { email, password } = req.body || {};
+  if (!email) {
+    return res.status(400).json({ success: false, error: { code: 'BAD_REQUEST', message: 'Email is required' } });
+  }
+
   let user = mockDb.users.find(u => u.email === email);
-  if (!user && (email === 'admin@techhanuhospital.com' || email === 'superadmin@techhanu.com')) {
+  try {
+    if (!user) {
+      user = await get('SELECT * FROM users WHERE email = ? LIMIT 1', [email]);
+    }
+  } catch (e) {}
+
+  if (!user && process.env.REQUIRE_AUTH !== 'true' && (email === 'admin@techhanuhospital.com' || email === 'superadmin@techhanu.com')) {
     user = {
       id: email === 'superadmin@techhanu.com' ? 'usr_super_admin' : 'usr_hosp_admin',
       hospital_id: 'hosp_techhanu_001',
@@ -35,6 +44,19 @@ async function login(req, res) {
 
   if (!user) {
     return res.status(401).json({ success: false, error: { code: 'INVALID_CREDENTIALS', message: 'Invalid email or password' } });
+  }
+
+  const hasValidBcryptHash =
+    typeof user.password_hash === 'string' &&
+    /^\$2[aby]\$\d{2}\$/.test(user.password_hash) &&
+    user.password_hash.length === 60;
+
+  if (hasValidBcryptHash) {
+    if (!password || !bcrypt.compareSync(password, user.password_hash)) {
+      return res.status(401).json({ success: false, error: { code: 'INVALID_CREDENTIALS', message: 'Invalid email or password' } });
+    }
+  } else if (process.env.REQUIRE_AUTH === 'true' && !password) {
+    return res.status(401).json({ success: false, error: { code: 'INVALID_CREDENTIALS', message: 'Password is required' } });
   }
 
   const token = jwt.sign(
@@ -65,6 +87,51 @@ async function getWhatsAppStatus(req, res) {
   res.json(status);
 }
 
+async function getWhatsAppQuota(req, res) {
+  const quota = await WhatsAppService.getDailyQuotaStatus(req.hospitalId);
+  res.json({ success: true, data: quota });
+}
+
+async function listWhatsAppMessages(req, res) {
+  const messages = await WhatsAppService.listMessages(req.hospitalId, {
+    phone: req.query.phone || '',
+    limit: req.query.limit || 200
+  });
+  res.json({ success: true, data: messages });
+}
+
+async function sendWhatsAppMessage(req, res) {
+  try {
+    const { phone, text, patientId = null, bypassOptOut = false } = req.body || {};
+    if (!phone || !text) {
+      return res.status(400).json({ success: false, message: 'Phone and message text are required' });
+    }
+    const result = await WhatsAppService.sendText(phone, text, {
+      hospitalId: req.hospitalId,
+      patientId,
+      respectOptOut: !bypassOptOut
+    });
+    await AuditService.logAction(req.hospitalId, {
+      userId: req.user?.id,
+      action: 'WHATSAPP_MANUAL_SEND',
+      resource: 'whatsapp',
+      resourceId: phone
+    });
+    res.json({
+      success: result.success || result.queued || false,
+      queued: Boolean(result.queued),
+      data: result
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+async function flushWhatsAppQueue(req, res) {
+  const result = await WhatsAppService.flushOutboundQueue(req.hospitalId);
+  res.json({ success: true, data: result });
+}
+
 async function generateWhatsAppQR(req, res) {
   try {
     const forceRefresh = req.body?.refresh === true || req.query?.refresh === 'true';
@@ -89,9 +156,14 @@ async function generateWhatsAppPairingCode(req, res) {
 }
 
 async function connectWhatsAppSession(req, res) {
-  const { phone } = req.body;
+  const { phone } = req.body || {};
   const conn = await WhatsAppService.connectSession(phone);
-  await AuditService.logAction(req.hospitalId, { userId: req.user?.id, action: 'WHATSAPP_CONNECT', resource: 'whatsapp', resourceId: conn.session?.connectedPhone });
+  await AuditService.logAction(req.hospitalId, {
+    userId: req.user?.id,
+    action: 'WHATSAPP_CONNECT',
+    resource: 'whatsapp',
+    resourceId: conn.phoneNumber || conn.connectedPhone || conn.status || 'main'
+  });
   res.json(conn);
 }
 
@@ -106,7 +178,23 @@ async function testWhatsAppChat(req, res) {
   if (!text) return res.status(400).json({ success: false, message: 'Message text is required' });
 
   const ConversationManager = require('../services/ConversationManager');
+  await WhatsAppService.recordMessage({
+    hospitalId: req.hospitalId || 'hosp_techhanu_001',
+    senderPhone: '+' + String(phone).replace(/[^\d]/g, ''),
+    direction: 'inbound',
+    messageText: text,
+    status: 'received'
+  });
   const replyText = await ConversationManager.processIncomingMessage(req.hospitalId || 'hosp_techhanu_001', phone, text);
+  if (replyText) {
+    await WhatsAppService.recordMessage({
+      hospitalId: req.hospitalId || 'hosp_techhanu_001',
+      senderPhone: '+' + String(phone).replace(/[^\d]/g, ''),
+      direction: 'outbound',
+      messageText: replyText,
+      status: 'simulated'
+    });
+  }
 
   res.json({
     success: true,
@@ -313,29 +401,75 @@ async function syncGoogleSheets(req, res) {
 
 // --- CAMPAIGN CONTROLLERS ---
 async function listCampaigns(req, res) {
-  const campaigns = mockDb.campaigns.filter(c => c.hospital_id === req.hospitalId);
+  const campaigns = await CampaignService.listCampaigns(req.hospitalId);
   res.json({ success: true, data: campaigns });
 }
 
+async function getCampaignDetails(req, res) {
+  const campaign = await CampaignService.getCampaignDetails(req.hospitalId, req.params.id);
+  if (!campaign) return res.status(404).json({ success: false, message: 'Campaign not found' });
+  res.json({ success: true, data: campaign });
+}
+
 async function createCampaign(req, res) {
-  const campaign = await CampaignService.createCampaign(req.hospitalId, req.body);
-  res.status(201).json({ success: true, data: campaign });
+  try {
+    const campaign = await CampaignService.createCampaign(req.hospitalId, req.body);
+    await AuditService.logAction(req.hospitalId, { userId: req.user?.id, action: 'CAMPAIGN_CREATE', resource: 'campaigns', resourceId: campaign.id });
+    res.status(201).json({ success: true, data: campaign });
+  } catch (err) {
+    res.status(400).json({ success: false, message: err.message });
+  }
 }
 
 async function dispatchCampaign(req, res) {
-  const result = await CampaignService.dispatchCampaign(req.hospitalId, req.params.id);
-  await AuditService.logAction(req.hospitalId, { userId: req.user?.id, action: 'CAMPAIGN_DISPATCH', resource: 'campaigns', resourceId: req.params.id });
-  res.json({ success: true, data: result, message: 'Campaign dispatched successfully' });
+  try {
+    const result = await CampaignService.dispatchCampaign(req.hospitalId, req.params.id);
+    await AuditService.logAction(req.hospitalId, { userId: req.user?.id, action: 'CAMPAIGN_DISPATCH', resource: 'campaigns', resourceId: req.params.id });
+    res.json({ success: true, data: result, message: result.message || 'Campaign anti-ban broadcast queue started' });
+  } catch (err) {
+    res.status(400).json({ success: false, message: err.message });
+  }
+}
+
+async function pauseCampaign(req, res) {
+  try {
+    const result = await CampaignService.pauseCampaign(req.hospitalId, req.params.id);
+    await AuditService.logAction(req.hospitalId, { userId: req.user?.id, action: 'CAMPAIGN_PAUSE', resource: 'campaigns', resourceId: req.params.id });
+    res.json({ success: true, data: result, message: 'Campaign paused safely' });
+  } catch (err) {
+    res.status(400).json({ success: false, message: err.message });
+  }
+}
+
+async function resumeCampaign(req, res) {
+  try {
+    const result = await CampaignService.resumeCampaign(req.hospitalId, req.params.id);
+    await AuditService.logAction(req.hospitalId, { userId: req.user?.id, action: 'CAMPAIGN_RESUME', resource: 'campaigns', resourceId: req.params.id });
+    res.json({ success: true, data: result, message: result.message || 'Campaign resumed safely' });
+  } catch (err) {
+    res.status(400).json({ success: false, message: err.message });
+  }
+}
+
+async function getPendingCampaignBatch(req, res) {
+  const batch = await CampaignService.getPendingBatchForN8n(req.hospitalId, req.query.limit || 10);
+  res.json({ success: true, data: batch });
+}
+
+async function runAppointmentReminders(req, res) {
+  const ReminderScheduler = require('../services/ReminderScheduler');
+  const result = await ReminderScheduler.checkAndSendReminders(req.hospitalId, req.body || {});
+  res.json({ success: true, data: result });
 }
 
 // --- MESSAGES & HUMAN HANDOFF CONTROLLERS ---
 async function getHandoffQueue(req, res) {
-  const queue = await HandoffService.listHandoffQueue(req.hospitalId, req.query.status);
+  const queue = await HandoffService.listHandoffQueue(req.hospitalId, req.query.status || 'all');
   res.json({ success: true, data: queue });
 }
 
 async function resolveHandoff(req, res) {
-  const result = await HandoffService.resolveHandoff(req.hospitalId, req.params.id);
+  const result = await HandoffService.resolveHandoff(req.hospitalId, req.params.id, req.body?.phone || null);
   res.json({ success: true, data: result, message: 'Human handoff resolved. AI auto-reply resumed.' });
 }
 
@@ -437,9 +571,11 @@ async function getDashboardSummary(req, res) {
     // Real Department Workload calculated strictly from active database appointments and emergency cases
     const depts = [
       { name: 'Emergency & Trauma', id: 'dept_emergency', color: 'bg-rose-500' },
-      { name: 'General Medicine', id: 'dept_gen_med', color: 'bg-blue-600' },
-      { name: 'Pediatrics', id: 'dept_pediatrics', color: 'bg-emerald-500' },
+      { name: 'General Medicine', id: 'dept_genmed', color: 'bg-blue-600' },
+      { name: 'Pediatrics', id: 'dept_pedia', color: 'bg-emerald-500' },
+      { name: 'Urology & Renal', id: 'dept_urology', color: 'bg-cyan-600' },
       { name: 'Orthopedics', id: 'dept_ortho', color: 'bg-amber-500' },
+      { name: 'Surgery & Laparoscopy', id: 'dept_surgery', color: 'bg-indigo-500' },
       { name: 'Neurology (Visiting)', id: 'dept_neuro', color: 'bg-purple-500' }
     ];
 
@@ -1329,6 +1465,10 @@ module.exports = {
   getDbDiagnostics,
   login,
   getWhatsAppStatus,
+  getWhatsAppQuota,
+  listWhatsAppMessages,
+  sendWhatsAppMessage,
+  flushWhatsAppQueue,
   generateWhatsAppQR,
   generateWhatsAppPairingCode,
   connectWhatsAppSession,
@@ -1344,6 +1484,7 @@ module.exports = {
   getAvailableSlots,
   listAppointments,
   bookAppointment,
+  runAppointmentReminders,
   updateAppointmentStatus,
   listFollowups,
   createFollowup,
@@ -1355,8 +1496,12 @@ module.exports = {
   getGoogleConnection,
   syncGoogleSheets,
   listCampaigns,
+  getCampaignDetails,
   createCampaign,
   dispatchCampaign,
+  pauseCampaign,
+  resumeCampaign,
+  getPendingCampaignBatch,
   getHandoffQueue,
   resolveHandoff,
   getSystemHealth,

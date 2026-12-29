@@ -4,7 +4,7 @@ import {
   LayoutDashboard, Users, UserCheck, Calendar, Clock, 
   Send, Upload, FileBarChart, Settings, Lock, HelpCircle,
   BedDouble, Activity, CreditCard, FlaskConical, Receipt, UserCog,
-  Stethoscope, AlertTriangle
+  Stethoscope, AlertTriangle, MessageSquare
 } from 'lucide-react';
 
 export default function Sidebar() {
@@ -40,6 +40,7 @@ export default function Sidebar() {
 
   // Marketing, Tools & System
   const groupTools = [
+    { name: 'WhatsApp Inbox', path: '/messages', icon: MessageSquare },
     { name: 'Campaigns', path: '/campaigns', icon: Send },
     { name: 'Hospital FAQs', path: '/faqs', icon: HelpCircle },
     { name: 'Imports', path: '/imports', icon: Upload },

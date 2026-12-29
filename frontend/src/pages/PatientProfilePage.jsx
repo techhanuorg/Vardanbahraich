@@ -1,42 +1,69 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { User, Phone, Calendar, MessageSquare, Clock, ArrowLeft, Edit, Plus } from 'lucide-react';
+import { Calendar, MessageSquare, Clock, ArrowLeft, Plus, RefreshCw } from 'lucide-react';
+import api from '../services/api';
 
 export default function PatientProfilePage() {
   const { id } = useParams();
   const [activeTab, setActiveTab] = useState('Overview');
+  const [loading, setLoading] = useState(true);
+  const [profile, setProfile] = useState(null);
+  const [messages, setMessages] = useState([]);
 
-  const patient = {
-    id: id || '1',
-    name: 'Ramesh Kumar',
-    phone: '98765 43210',
-    age: 42,
-    gender: 'Male',
-    address: 'Model Town, Delhi',
-    registeredAt: '2026-09-14',
-    doctor: 'Dr. Amit Sharma',
-    department: 'Cardiology',
-    status: 'Active'
-  };
+  useEffect(() => {
+    const loadProfile = async () => {
+      setLoading(true);
+      try {
+        const res = await api.get(`/patients/${encodeURIComponent(id)}`);
+        if (res.data?.success && res.data.data) {
+          setProfile(res.data.data);
+          const phone = res.data.data.patient?.phone;
+          if (phone) {
+            const msgRes = await api.get(`/whatsapp/messages?phone=${encodeURIComponent(phone)}&limit=50`).catch(() => ({ data: { data: [] } }));
+            setMessages(msgRes.data?.data || []);
+          }
+        }
+      } catch (e) {
+        console.warn('Patient profile load error:', e.message);
+      } finally {
+        setLoading(false);
+      }
+    };
+    loadProfile();
+  }, [id]);
 
-  const appointments = [
-    { id: 101, date: '2026-09-23', time: '09:30 AM', doctor: 'Dr. Amit Sharma', department: 'Cardiology', status: 'Confirmed' },
-    { id: 102, date: '2026-08-15', time: '11:00 AM', doctor: 'Dr. Amit Sharma', department: 'Cardiology', status: 'Completed' }
-  ];
+  if (loading) {
+    return (
+      <div className="p-8 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
+        <RefreshCw className="w-4 h-4 animate-spin text-blue-600" />
+        <span>Loading patient profile...</span>
+      </div>
+    );
+  }
 
-  const followups = [
-    { id: 201, date: '2026-09-30', reason: '10-day medication review', status: 'Scheduled', doctor: 'Dr. Amit Sharma' }
-  ];
+  if (!profile?.patient) {
+    return (
+      <div className="space-y-4">
+        <Link to="/patients" className="text-xs text-slate-500 hover:text-[#2563eb] flex items-center gap-1 font-semibold">
+          <ArrowLeft className="w-3.5 h-3.5" /> Back to Patients List
+        </Link>
+        <div className="wp-card text-center py-10 text-xs text-slate-500">
+          Patient record not found.
+        </div>
+      </div>
+    );
+  }
 
-  const messages = [
-    { id: 301, sender: 'Patient', text: 'Kal doctor ko dikhana hai.', time: '10:10 AM' },
-    { id: 302, sender: 'Bot', text: 'Ji. Aap Dr. Amit Sharma se appointment lena chahte hain?', time: '10:11 AM' },
-    { id: 303, sender: 'Patient', text: 'Haan.', time: '10:12 AM' }
-  ];
+  const { patient, appointments = [], followups = [], timeline = [] } = profile;
+  const initials = (patient.name || 'P')
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((s) => s[0])
+    .join('')
+    .toUpperCase();
 
   return (
     <div className="space-y-4">
-      {/* Back Button */}
       <div>
         <Link to="/patients" className="text-xs text-slate-500 hover:text-[#2563eb] flex items-center gap-1 font-semibold">
           <ArrowLeft className="w-3.5 h-3.5" /> Back to Patients List
@@ -47,35 +74,33 @@ export default function PatientProfilePage() {
       <div className="wp-card flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-center space-x-4">
           <div className="w-14 h-14 bg-slate-100 border border-slate-300 rounded-md flex items-center justify-center text-slate-600 font-bold text-lg">
-            RK
+            {initials}
           </div>
           <div>
             <div className="flex items-center space-x-2">
               <h2 className="text-xl font-bold text-slate-800">{patient.name}</h2>
-              <span className="wp-badge-success">{patient.status}</span>
+              <span className={patient.consent_status === 'opted_out' ? 'wp-badge bg-red-100 text-red-700' : 'wp-badge-success'}>
+                {patient.consent_status === 'opted_out' ? 'Opted Out (STOP)' : 'Active'}
+              </span>
             </div>
             <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 mt-1 font-medium">
               <span className="font-mono text-slate-700 font-bold">📱 {patient.phone}</span>
               <span>•</span>
-              <span>Age {patient.age}</span>
+              <span>Age {patient.age || 'N/A'}</span>
               <span>•</span>
-              <span>{patient.gender}</span>
+              <span className="capitalize">{patient.gender || 'N/A'}</span>
               <span>•</span>
-              <span>{patient.address}</span>
+              <span>{patient.address || 'Bahraich'}</span>
             </div>
           </div>
         </div>
 
-        {/* Action Buttons */}
         <div className="flex items-center space-x-2">
-          <button className="wp-button-secondary">
-            <Edit className="w-3.5 h-3.5" /> Edit Profile
-          </button>
           <Link to="/appointments" className="wp-button-primary">
             <Plus className="w-3.5 h-3.5" /> Book Appointment
           </Link>
           <Link to="/messages" className="wp-button-secondary">
-            <MessageSquare className="w-3.5 h-3.5" /> Send Message
+            <MessageSquare className="w-3.5 h-3.5" /> WhatsApp Inbox
           </Link>
         </div>
       </div>
@@ -98,36 +123,25 @@ export default function PatientProfilePage() {
           ))}
         </div>
 
-        {/* Tab Content */}
         <div className="p-4 bg-white">
           {activeTab === 'Overview' && (
-            <div className="space-y-4">
+            <div className="space-y-3">
               <h3 className="text-sm font-bold text-slate-800 border-b border-slate-200 pb-2">Patient Activity Timeline</h3>
-              <div className="space-y-3 text-xs">
-                <div className="flex items-start space-x-3 pb-3 border-b border-slate-100">
-                  <div className="w-2 h-2 rounded-full bg-emerald-500 mt-1.5"></div>
-                  <div>
-                    <p className="font-bold text-slate-800">Appointment Confirmed with Dr. Amit Sharma</p>
-                    <p className="text-slate-500">23 Sep 2026 at 09:30 AM (Cardiology)</p>
-                  </div>
+              {timeline.length === 0 ? (
+                <p className="text-xs text-slate-400">No recorded activity yet.</p>
+              ) : (
+                <div className="space-y-3 text-xs">
+                  {timeline.map((item, i) => (
+                    <div key={i} className="flex items-start space-x-3 pb-3 border-b border-slate-100">
+                      <div className={`w-2 h-2 rounded-full mt-1.5 ${item.type === 'appointment' ? 'bg-emerald-500' : 'bg-blue-500'}`} />
+                      <div>
+                        <p className="font-bold text-slate-800">{item.title}</p>
+                        <p className="text-slate-500">{item.details} • {item.date ? new Date(item.date).toLocaleDateString('en-IN') : ''}</p>
+                      </div>
+                    </div>
+                  ))}
                 </div>
-
-                <div className="flex items-start space-x-3 pb-3 border-b border-slate-100">
-                  <div className="w-2 h-2 rounded-full bg-blue-500 mt-1.5"></div>
-                  <div>
-                    <p className="font-bold text-slate-800">WhatsApp Inquiry Processed</p>
-                    <p className="text-slate-500">Automated appointment booking confirmation sent.</p>
-                  </div>
-                </div>
-
-                <div className="flex items-start space-x-3">
-                  <div className="w-2 h-2 rounded-full bg-slate-400 mt-1.5"></div>
-                  <div>
-                    <p className="font-bold text-slate-800">Patient Record Registered</p>
-                    <p className="text-slate-500">Added to hospital system on {patient.registeredAt}</p>
-                  </div>
-                </div>
-              </div>
+              )}
             </div>
           )}
 
@@ -135,23 +149,25 @@ export default function PatientProfilePage() {
             <table className="wp-table">
               <thead>
                 <tr>
-                  <th>Date</th>
-                  <th>Time</th>
+                  <th>Date & Time</th>
                   <th>Doctor</th>
-                  <th>Department</th>
+                  <th>Token / Code</th>
                   <th>Status</th>
                 </tr>
               </thead>
               <tbody>
-                {appointments.map(a => (
-                  <tr key={a.id}>
-                    <td className="font-mono">{a.date}</td>
-                    <td className="font-mono font-semibold">{a.time}</td>
-                    <td className="font-bold">{a.doctor}</td>
-                    <td>{a.department}</td>
-                    <td><span className="wp-badge-success">{a.status}</span></td>
-                  </tr>
-                ))}
+                {appointments.length === 0 ? (
+                  <tr><td colSpan="4" className="text-center text-xs text-slate-400 py-4">No appointments recorded.</td></tr>
+                ) : (
+                  appointments.map((a) => (
+                    <tr key={a.id}>
+                      <td><Calendar className="w-3.5 h-3.5 inline mr-1 text-slate-400" /> {a.appointment_date} {a.appointment_time}</td>
+                      <td className="font-semibold text-slate-800">{a.doctor_name}</td>
+                      <td className="font-mono text-xs">{a.token_number} ({a.appointment_code})</td>
+                      <td><span className="wp-badge-success">{a.status}</span></td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           )}
@@ -160,34 +176,46 @@ export default function PatientProfilePage() {
             <table className="wp-table">
               <thead>
                 <tr>
-                  <th>Follow-up Date</th>
+                  <th>Scheduled Date</th>
                   <th>Reason</th>
-                  <th>Doctor</th>
                   <th>Status</th>
                 </tr>
               </thead>
               <tbody>
-                {followups.map(f => (
-                  <tr key={f.id}>
-                    <td className="font-mono">{f.date}</td>
-                    <td>{f.reason}</td>
-                    <td className="font-bold">{f.doctor}</td>
-                    <td><span className="wp-badge-info">{f.status}</span></td>
-                  </tr>
-                ))}
+                {followups.length === 0 ? (
+                  <tr><td colSpan="3" className="text-center text-xs text-slate-400 py-4">No follow-ups recorded.</td></tr>
+                ) : (
+                  followups.map((f) => (
+                    <tr key={f.id}>
+                      <td><Clock className="w-3.5 h-3.5 inline mr-1 text-slate-400" /> {f.followup_date}</td>
+                      <td>{f.reason || f.notes}</td>
+                      <td><span className="wp-badge-warning">{f.status}</span></td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           )}
 
           {activeTab === 'Messages' && (
-            <div className="space-y-2 bg-slate-50 p-3 border border-slate-200 rounded-md">
-              {messages.map(m => (
-                <div key={m.id} className={`p-2.5 rounded-md text-xs border ${m.sender === 'Patient' ? 'bg-white border-slate-300' : 'bg-blue-50 border-blue-200 text-blue-900'}`}>
-                  <p className="font-bold">{m.sender}</p>
-                  <p className="mt-0.5">{m.text}</p>
-                  <span className="text-[10px] text-slate-400 block text-right">{m.time}</span>
-                </div>
-              ))}
+            <div className="space-y-2 text-xs">
+              {messages.length === 0 ? (
+                <p className="text-slate-400">No saved WhatsApp messages for this patient.</p>
+              ) : (
+                messages.map((m) => (
+                  <div key={m.id} className="p-2.5 bg-slate-50 border border-slate-200 rounded flex justify-between gap-2">
+                    <div>
+                      <span className={`font-bold ${m.direction === 'inbound' ? 'text-slate-800' : 'text-blue-700'}`}>
+                        {m.direction === 'inbound' ? 'Patient' : 'Vardan Bot / Staff'}:{' '}
+                      </span>
+                      <span className="text-slate-700 whitespace-pre-line">{m.message_text || m.content}</span>
+                    </div>
+                    <span className="text-[11px] text-slate-400 shrink-0">
+                      {m.timestamp ? new Date(m.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
+                    </span>
+                  </div>
+                ))
+              )}
             </div>
           )}
         </div>

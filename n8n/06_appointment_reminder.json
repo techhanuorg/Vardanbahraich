@@ -1,0 +1,75 @@
+{
+  "name": "06_Appointment_Reminder_24h",
+  "nodes": [
+    {
+      "id": "a6666666-6666-4666-8666-666666666601",
+      "name": "Daily 9 AM IST Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 300],
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "cronExpression", "expression": "0 9 * * *" }]
+        }
+      }
+    },
+    {
+      "id": "a6666666-6666-4666-8666-666666666602",
+      "name": "Run Daily Appointment Reminders",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [500, 300],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput",
+      "notes": "Why HTTP: Triggers backend IST-aware ReminderScheduler sharing DAILY_WA_CAP",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.VARDAN_BACKEND_URL || 'http://localhost:5000') + '/api/appointments/reminders/run' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Content-Type", "value": "application/json" },
+            { "name": "x-hospital-id", "value": "hosp_techhanu_001" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { batchSize: 5, minDelayMs: 15000, maxDelayMs: 30000 } }}",
+        "options": { "timeout": 30000 }
+      }
+    },
+    {
+      "id": "a6666666-6666-4666-8666-666666666603",
+      "name": "Reminder Summary Done",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [760, 220],
+      "parameters": {}
+    },
+    {
+      "id": "a6666666-6666-4666-8666-666666666604",
+      "name": "Log Reminder Failure",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [760, 380],
+      "parameters": {}
+    }
+  ],
+  "connections": {
+    "Daily 9 AM IST Trigger": {
+      "main": [[{ "node": "Run Daily Appointment Reminders", "type": "main", "index": 0 }]]
+    },
+    "Run Daily Appointment Reminders": {
+      "main": [
+        [{ "node": "Reminder Summary Done", "type": "main", "index": 0 }],
+        [{ "node": "Log Reminder Failure", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata"
+  }
+}

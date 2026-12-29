@@ -57,8 +57,16 @@ export function AuthProvider({ children }) {
     setActiveHospitalId(hospId);
   };
 
+  const authHeader = () => {
+    const token = localStorage.getItem('techhanu_token');
+    return {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      'x-hospital-id': activeHospitalId || localStorage.getItem('techhanu_hospital_id') || 'hosp_techhanu_001'
+    };
+  };
+
   return (
-    <AuthContext.Provider value={{ user, activeHospitalId, login, logout, switchHospitalContext }}>
+    <AuthContext.Provider value={{ user, activeHospitalId, login, logout, switchHospitalContext, authHeader }}>
       {children}
     </AuthContext.Provider>
   );

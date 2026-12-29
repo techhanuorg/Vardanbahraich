@@ -8,9 +8,15 @@ const JWT_SECRET = process.env.JWT_SECRET || 'techhanu_super_secure_jwt_secret_2
 function authenticateToken(req, res, next) {
   const authHeader = req.headers['authorization'];
   const token = authHeader && authHeader.split(' ')[1];
+  const strictAuth = process.env.REQUIRE_AUTH === 'true';
 
-  // For quick dev testing/preview mode, if no token provided, set default hospital admin user
   if (!token) {
+    if (strictAuth) {
+      return res.status(401).json({
+        success: false,
+        error: { code: 'UNAUTHORIZED', message: 'Authentication required' }
+      });
+    }
     req.user = {
       id: 'usr_hosp_admin',
       hospital_id: req.headers['x-hospital-id'] || process.env.DEFAULT_HOSPITAL_ID || 'hosp_techhanu_001',
@@ -23,7 +29,12 @@ function authenticateToken(req, res, next) {
 
   jwt.verify(token, JWT_SECRET, (err, user) => {
     if (err) {
-      // In dev/local deployment, if token expired or secret rotated, fallback gracefully
+      if (strictAuth) {
+        return res.status(403).json({
+          success: false,
+          error: { code: 'FORBIDDEN', message: 'Invalid or expired token' }
+        });
+      }
       req.user = {
         id: 'usr_hosp_admin',
         hospital_id: req.headers['x-hospital-id'] || process.env.DEFAULT_HOSPITAL_ID || 'hosp_techhanu_001',

@@ -122,21 +122,21 @@ class ConversationManager {
     console.log(`[ConversationManager] Phone: ${cleanPhone} | Step: ${state.step} | Msg: "${text}"`);
 
     // -------------------------------------------------------------
-    // 1. HUMAN HANDOFF CHECK & TAKEOVER
+    // 1. HUMAN HANDOFF CHECK & TAKEOVER (SQLite + memory persistent)
     // -------------------------------------------------------------
-    const activeHandoff = mockDb.human_handoffs.find(
-      (h) => h.hospital_id === hospitalId && (h.phone === cleanPhone || h.phone === '+' + cleanPhone) && h.status !== 'resolved'
-    );
+    const activeHandoff = await HandoffService.hasActiveHandoff(hospitalId, cleanPhone);
 
     if (activeHandoff || state.isHumanHandoff) {
       if (input === 'reset' || input === 'bot' || input === 'restart') {
-        await HandoffService.resolveHandoff(hospitalId, activeHandoff?.id);
+        await HandoffService.resolveHandoff(hospitalId, activeHandoff?.id, cleanPhone);
         state.isHumanHandoff = false;
         this.resetSession(cleanPhone);
         return `🤖 **Vardan Hospital Automated WhatsApp Assistant Re-activated**\n\n` + getWelcomeMenu(state.language || 'hinglish');
       }
       return null;
     }
+
+    const existingPatient = await PatientService.findByPhone(hospitalId, cleanPhone).catch(() => null);
 
     // -------------------------------------------------------------
     // 2. INSTANT GREETINGS & MENU TRIGGER (0ms Latency)
@@ -152,7 +152,11 @@ class ConversationManager {
     // -------------------------------------------------------------
     const emergencyKeywords = ['chest pain', 'sine me dard', 'saans nahi aari', 'unconscious', 'behoshi', 'blood loss', 'heart attack', 'accident', 'emergency', 'khoon beh raha hai'];
     if (emergencyKeywords.some((kw) => input.includes(kw))) {
-      await HandoffService.triggerHandoff(hospitalId, { phone: cleanPhone, reason: 'Medical Emergency Detected' });
+      await HandoffService.triggerHandoff(hospitalId, {
+        patientId: existingPatient?.id || null,
+        phone: cleanPhone,
+        reason: 'Medical Emergency Detected'
+      });
       return `⚠️ **VARDAN HOSPITAL EMERGENCY (24x7)**\n\nKripya turant hospital emergency room mein pahuche:\n📍 **RTO Office Road, Next to Adnan Complex, Nazir Pura, Bahraich** (Pin: 271801)\n📞 **Emergency Line: +91 83181 41915**\n\nHospital Medical Staff ko alert bhej diya gaya hai.`;
     }
 
@@ -161,8 +165,12 @@ class ConversationManager {
     // -------------------------------------------------------------
     const medicalAdviceKeywords = ['konsi dawa khau', 'prescribe', 'diagnose', 'dawa batao', 'treatment batao', 'tablet name'];
     if (medicalAdviceKeywords.some((kw) => input.includes(kw))) {
-      await HandoffService.triggerHandoff(hospitalId, { phone: cleanPhone, reason: 'Medical prescription advice request' });
-      return `Namaste. Hum ek prashasnik (administrative) hospital assistant hain. Chikitsakiy salah ya prescription ke liye kripya doctor se consult karein.\n\nVardan Hospital Receptionist ko soochit kar diya gaya hai. Baath karne ke liye prateeksha karein.`;
+      await HandoffService.triggerHandoff(hospitalId, {
+        patientId: existingPatient?.id || null,
+        phone: cleanPhone,
+        reason: 'Medical prescription advice request'
+      });
+      return `Namaste. Hum ek prashasnik (administrative) hospital assistant hain. Chikitsakiy salah ya prescription ke liye kripya doctor se consult karein.\n\nVardan Hospital Receptionist ko soochit kar diya gaya hai. Baat karne ke liye prateeksha karein.`;
     }
 
     // -------------------------------------------------------------
@@ -170,7 +178,11 @@ class ConversationManager {
     // -------------------------------------------------------------
     const handoffKeywords = ['receptionist', 'reception', 'human', 'staff', 'baat karni hai', 'call', 'agent', 'manager', 'shikayat'];
     if (handoffKeywords.some((kw) => input.includes(kw)) || (state.step === 'IDLE' && input === '5')) {
-      await HandoffService.triggerHandoff(hospitalId, { phone: cleanPhone, reason: 'Patient requested receptionist' });
+      await HandoffService.triggerHandoff(hospitalId, {
+        patientId: existingPatient?.id || null,
+        phone: cleanPhone,
+        reason: 'Patient requested receptionist'
+      });
       state.isHumanHandoff = true;
       return `Namaste ji 🙏\n\n**Vardan Hospital Bahraich Receptionist/Staff** ko aapse connect kiya jaa raha hai. Kripya thodi der prateeksha karein.\n\n(Bot restart karne ke liye **reset** reply karein).`;
     }
@@ -207,10 +219,16 @@ class ConversationManager {
     // -------------------------------------------------------------
     if (state.step === 'IDLE' && (input === '4' || input.includes('meri appointment') || input.includes('check appointment') || input.includes('my appointment'))) {
       const apts = await AppointmentService.listAppointments(hospitalId, {});
-      const userApts = apts.filter((a) => a.patient_id === 'pat_' + cleanPhone || (a.notes && a.notes.includes(cleanPhone)));
+      const last10 = cleanPhone.slice(-10);
+      const userApts = apts.filter((a) =>
+        (existingPatient && a.patient_id === existingPatient.id) ||
+        a.patient_id === 'pat_' + cleanPhone ||
+        (a.patient_phone && a.patient_phone.includes(last10)) ||
+        (a.notes && a.notes.includes(last10))
+      );
       if (userApts.length > 0) {
         const latest = userApts[0];
-        return `📅 **Aapka Upcoming Appointment - Vardan Hospital**\n\nPatient: **${latest.patient_name}**\nDoctor: **${latest.doctor_name}**\nDate: **${latest.appointment_date}**\nTime: **${latest.appointment_time}**\nToken: **${latest.token_number}**\nStatus: **${latest.status.toUpperCase()}**\nCode: **${latest.appointment_code}**\n\n📍 RTO Office Road, Nazir Pura, Bahraich (24x7 Open)`;
+        return `📅 **Aapka Upcoming Appointment - Vardan Hospital**\n\nPatient: **${latest.patient_name}**\nDoctor: **${latest.doctor_name}**\nDate: **${latest.appointment_date}**\nTime: **${latest.appointment_time}**\nToken: **${latest.token_number}**\nStatus: **${String(latest.status || 'confirmed').toUpperCase()}**\nCode: **${latest.appointment_code}**\n\n📍 RTO Office Road, Nazir Pura, Bahraich (24x7 Open)`;
       } else {
         return `Aapka koi active appointment record nahi mila. Naya appointment book karne ke liye **1** reply karein.`;
       }
@@ -233,10 +251,10 @@ class ConversationManager {
       }
       if (!liveDoctors || liveDoctors.length === 0) {
         liveDoctors = [
-          { name: 'Dr. Amit Sharma', specialization: 'General Physician & General Medicine Specialist', consultation_fee: 400, available_hours: { start: '09:00', end: '20:00' } },
-          { name: 'Dr. Neha Verma', specialization: 'Visiting Senior Neurologist (Special Camp)', consultation_fee: 1000, available_hours: { start: '09:00', end: '20:00' } },
-          { name: 'Dr. Priya Gupta', specialization: 'Pediatrician & Child Health Specialist', consultation_fee: 400, available_hours: { start: '09:00', end: '20:00' } },
-          { name: 'Dr. Raj Kumar', specialization: 'General Physician & Emergency Medical Officer', consultation_fee: 300, available_hours: { start: '09:00', end: '20:00' } }
+          { name: 'Dr. Naseeb Ali', specialization: 'General Physician & Fever Clinic Specialist', consultation_fee: 300, available_hours: { start: '09:00', end: '20:00' } },
+          { name: 'Dr. Praveen Kumar Jha', specialization: 'Senior Urologist & Renal Transplant Specialist', consultation_fee: 500, available_hours: { start: '09:00', end: '14:00' } },
+          { name: 'Dr. M. S. Siddiqui', specialization: 'Orthopedic & Joint Replacement Surgeon', consultation_fee: 500, available_hours: { start: '12:00', end: '17:00' } },
+          { name: 'Dr. Atul Kumar Pandey', specialization: 'Consultant Neurologist (KGMU)', consultation_fee: 800, available_hours: { start: '10:00', end: '16:00' } }
         ];
       }
       const docList = liveDoctors.map((d, i) => `${i + 1}. **${d.name}** (${d.specialization})\n   Timing: ${d.available_hours?.start || '09:00'} - ${d.available_hours?.end || '20:00'} | Fee: ₹${d.consultation_fee}`).join('\n\n');
@@ -259,10 +277,10 @@ class ConversationManager {
       }
       if (!liveDoctors || liveDoctors.length === 0) {
         liveDoctors = [
-          { id: 'doc_amit_sharma', name: 'Dr. Amit Sharma', specialization: 'General Physician & General Medicine Specialist' },
-          { id: 'doc_neha_verma', name: 'Dr. Neha Verma', specialization: 'Visiting Senior Neurologist (Special Camp)' },
-          { id: 'doc_priya_gupta', name: 'Dr. Priya Gupta', specialization: 'Pediatrician & Child Health Specialist' },
-          { id: 'doc_raj_kumar', name: 'Dr. Raj Kumar', specialization: 'General Physician & Emergency Medical Officer' }
+          { id: 'doc_naseeb_ali', name: 'Dr. Naseeb Ali', specialization: 'General Physician & Fever Clinic Specialist' },
+          { id: 'doc_praveen_jha', name: 'Dr. Praveen Kumar Jha', specialization: 'Senior Urologist & Renal Transplant Specialist' },
+          { id: 'doc_ms_siddiqui', name: 'Dr. M. S. Siddiqui', specialization: 'Orthopedic & Joint Replacement Surgeon' },
+          { id: 'doc_atul_pandey', name: 'Dr. Atul Kumar Pandey', specialization: 'Consultant Neurologist (KGMU)' }
         ];
       }
 

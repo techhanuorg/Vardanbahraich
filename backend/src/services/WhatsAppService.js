@@ -1,8 +1,24 @@
-const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, Browsers } = require('@whiskeysockets/baileys');
+const {
+  default: makeWASocket,
+  DisconnectReason,
+  fetchLatestBaileysVersion,
+  Browsers,
+  initAuthCreds,
+  BufferJSON,
+  proto,
+  downloadMediaMessage
+} = require('@whiskeysockets/baileys');
 const pino = require('pino');
 const QRCode = require('qrcode');
 const path = require('path');
 const fs = require('fs');
+const axios = require('axios');
+const { mockDb, run, get, all, syncMemoryCache } = require('../db');
+const { normalizePhoneNumber } = require('../utils/phoneNormalizer');
+const HospitalInfoService = require('./HospitalInfoService');
+const PatientService = require('./PatientService');
+
+const OPT_OUT_FOOTER = '\n\n_Updates band karne ke liye STOP likhein._';
 
 class WhatsAppService {
   constructor() {
@@ -11,15 +27,170 @@ class WhatsAppService {
     this.qrCodeData = null;
     this.pairingCode = null;
     this.pairingPhone = null;
-    this.sessionStatus = 'DISCONNECTED'; // 'DISCONNECTED' | 'WAITING_FOR_SCAN' | 'PAIRING' | 'CONNECTING' | 'CONNECTED'
+    this.sessionStatus = 'DISCONNECTED'; // 'DISCONNECTED' | 'WAITING_FOR_SCAN' | 'PAIRING' | 'CONNECTING' | 'RECONNECTING' | 'CONNECTED'
     this.connectedPhone = null;
     this.connectedUser = null;
     this.batteryLevel = '100%';
     this.connectedAt = null;
     this.isInitializing = false;
+    this.reconnectAttempts = 0;
+    this.reconnectTimer = null;
+    this.manualDisconnect = false;
 
-    // Initialize Baileys socket on startup
-    this.initBaileys();
+    // Loop prevention & duplicate delivery guards
+    this.sentMessageIds = new Set();
+    this.processedInboundIds = new Set();
+    this.authWriteChain = Promise.resolve();
+
+    // Auto-init safely after boot only outside test mode
+    if (process.env.NODE_ENV !== 'test' && process.env.DISABLE_WA_AUTO_INIT !== 'true') {
+      const bootTimer = setTimeout(() => {
+        if (!this.sock && !this.isInitializing) {
+          this.initBaileys();
+        }
+      }, 1500);
+      if (typeof bootTimer.unref === 'function') bootTimer.unref();
+    }
+  }
+
+  trackSentMessageId(id) {
+    if (!id) return;
+    this.sentMessageIds.add(id);
+    if (this.sentMessageIds.size > 2000) {
+      const first = this.sentMessageIds.values().next().value;
+      if (first) this.sentMessageIds.delete(first);
+    }
+  }
+
+  trackProcessedInboundId(id) {
+    if (!id) return false;
+    if (this.processedInboundIds.has(id)) return true;
+    this.processedInboundIds.add(id);
+    if (this.processedInboundIds.size > 2000) {
+      const first = this.processedInboundIds.values().next().value;
+      if (first) this.processedInboundIds.delete(first);
+    }
+    return false;
+  }
+
+  /**
+   * Persistent SQLite-backed Auth State for Baileys (survives ephemeral filesystem restarts)
+   */
+  async useSQLiteAuthState() {
+    await run(
+      `CREATE TABLE IF NOT EXISTS whatsapp_auth (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL,
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      )`
+    );
+
+    const readData = async (key) => {
+      try {
+        const row = await get('SELECT value FROM whatsapp_auth WHERE key = ?', [key]);
+        if (!row || !row.value) return null;
+        return JSON.parse(row.value, BufferJSON.reviver);
+      } catch (err) {
+        return null;
+      }
+    };
+
+    const writeData = (key, data) => {
+      this.authWriteChain = this.authWriteChain
+        .then(async () => {
+          const serialized = JSON.stringify(data, BufferJSON.replacer);
+          await run(
+            `INSERT OR REPLACE INTO whatsapp_auth (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)`,
+            [key, serialized]
+          );
+        })
+        .catch((err) => {
+          console.warn('[WhatsApp Auth SQLite Write Warning]', err.message);
+        });
+      return this.authWriteChain;
+    };
+
+    const removeData = (key) => {
+      this.authWriteChain = this.authWriteChain
+        .then(async () => {
+          await run('DELETE FROM whatsapp_auth WHERE key = ?', [key]);
+        })
+        .catch((err) => {
+          console.warn('[WhatsApp Auth SQLite Delete Warning]', err.message);
+        });
+      return this.authWriteChain;
+    };
+
+    // One-time migration from legacy disk auth directory if SQLite creds not yet stored
+    let creds = await readData('creds');
+    if (!creds && fs.existsSync(path.join(this.authPath, 'creds.json'))) {
+      try {
+        const files = fs.readdirSync(this.authPath).filter((f) => f.endsWith('.json'));
+        for (const file of files) {
+          const raw = fs.readFileSync(path.join(this.authPath, file), 'utf8');
+          const key = file.replace(/\.json$/, '');
+          const parsed = JSON.parse(raw, BufferJSON.reviver);
+          await writeData(key, parsed);
+          if (key === 'creds') creds = parsed;
+        }
+        console.log('[Baileys Engine] Migrated existing disk auth files into SQLite whatsapp_auth.');
+      } catch (migErr) {
+        console.warn('[Baileys Auth Migration Warning]', migErr.message);
+      }
+    }
+
+    if (!creds) {
+      creds = initAuthCreds();
+    }
+
+    return {
+      state: {
+        creds,
+        keys: {
+          get: async (type, ids) => {
+            const result = {};
+            await Promise.all(
+              ids.map(async (id) => {
+                let value = await readData(`${type}-${id}`);
+                if (type === 'app-state-sync-key' && value && proto?.Message?.AppStateSyncKeyData) {
+                  value = proto.Message.AppStateSyncKeyData.fromObject(value);
+                }
+                result[id] = value;
+              })
+            );
+            return result;
+          },
+          set: async (data) => {
+            const tasks = [];
+            for (const category of Object.keys(data)) {
+              for (const id of Object.keys(data[category])) {
+                const value = data[category][id];
+                const key = `${category}-${id}`;
+                tasks.push(value ? writeData(key, value) : removeData(key));
+              }
+            }
+            await Promise.all(tasks);
+          }
+        }
+      },
+      saveCreds: async () => {
+        await writeData('creds', creds);
+      },
+      readData,
+      writeData,
+      removeData
+    };
+  }
+
+  async clearAuthState() {
+    try {
+      await run('DELETE FROM whatsapp_auth');
+    } catch (e) {}
+    try {
+      if (fs.existsSync(this.authPath)) {
+        fs.rmSync(this.authPath, { recursive: true, force: true });
+      }
+    } catch (e) {}
   }
 
   /**
@@ -27,7 +198,13 @@ class WhatsAppService {
    */
   async initBaileys() {
     if (this.isInitializing) return;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+
     this.isInitializing = true;
+    this.manualDisconnect = false;
 
     try {
       if (this.sock) {
@@ -38,11 +215,7 @@ class WhatsAppService {
         this.sock = null;
       }
 
-      if (!fs.existsSync(this.authPath)) {
-        fs.mkdirSync(this.authPath, { recursive: true });
-      }
-
-      const { state, saveCreds } = await useMultiFileAuthState(this.authPath);
+      const { state, saveCreds } = await this.useSQLiteAuthState();
       let version;
       try {
         const vInfo = await fetchLatestBaileysVersion();
@@ -76,14 +249,17 @@ class WhatsAppService {
         }
       });
 
-      // Handle Connection Updates (QR Code & Connection Status)
       this.sock.ev.on('connection.update', async (update) => {
         const { connection, lastDisconnect, qr } = update;
 
         if (qr) {
           console.log('[Baileys Engine] 📲 New Real WhatsApp Web QR Code ready for scanning.');
           try {
-            this.qrCodeData = await QRCode.toDataURL(qr, { margin: 2, scale: 8, color: { dark: '#000000', light: '#ffffff' } });
+            this.qrCodeData = await QRCode.toDataURL(qr, {
+              margin: 2,
+              scale: 8,
+              color: { dark: '#000000', light: '#ffffff' }
+            });
             this.sessionStatus = 'WAITING_FOR_SCAN';
           } catch (e) {
             console.error('[Baileys QR Generation Error]', e);
@@ -91,125 +267,612 @@ class WhatsAppService {
         }
 
         if (connection === 'connecting') {
-          console.log('[Baileys Engine] Connecting to WhatsApp servers...');
           if (this.sessionStatus !== 'WAITING_FOR_SCAN' && this.sessionStatus !== 'PAIRING') {
             this.sessionStatus = 'CONNECTING';
           }
         }
 
         if (connection === 'open') {
+          this.reconnectAttempts = 0;
           this.sessionStatus = 'CONNECTED';
           this.qrCodeData = null;
           this.pairingCode = null;
           this.pairingPhone = null;
           this.connectedAt = new Date().toISOString();
 
-          // Extract connected user info dynamically from whichever device was scanned
-          const userJid = this.sock.user?.id || '';
+          const userJid = this.sock?.user?.id || '';
           const phoneOnly = userJid.split(':')[0].split('@')[0];
           this.connectedPhone = phoneOnly ? '+' + phoneOnly : null;
-          this.connectedUser = this.sock.user?.name || 'Vardan Hospital WhatsApp Official';
+          this.connectedUser = this.sock?.user?.name || 'Vardan Hospital WhatsApp Official';
 
-          console.log(`[Baileys Engine] ✅ WhatsApp Connected Successfully! Active Phone: ${this.connectedPhone} (${this.connectedUser})`);
+          console.log(`[Baileys Engine] ✅ WhatsApp Connected: ${this.connectedPhone} (${this.connectedUser})`);
+
+          // Drain queued messages that accumulated while offline
+          const drainTimer = setTimeout(() => {
+            this.flushOutboundQueue('hosp_techhanu_001').catch(() => {});
+          }, 2000);
+          if (typeof drainTimer.unref === 'function') drainTimer.unref();
         }
 
         if (connection === 'close') {
           const statusCode = lastDisconnect?.error?.output?.statusCode;
           const isLoggedOut = statusCode === DisconnectReason.loggedOut;
+          const isRestartRequired = statusCode === DisconnectReason.restartRequired;
 
           console.log(`[Baileys Engine] Connection closed (Status: ${statusCode}, Reason: ${lastDisconnect?.error?.message}).`);
 
+          try {
+            this.sock?.ev?.removeAllListeners();
+          } catch (e) {}
+          this.sock = null;
+
           if (isLoggedOut) {
-            console.warn('⚠️ [Baileys Engine] WhatsApp session was logged out. Clearing auth directory for a new scan...');
-            try {
-              if (fs.existsSync(this.authPath)) {
-                fs.rmSync(this.authPath, { recursive: true, force: true });
-                fs.mkdirSync(this.authPath, { recursive: true });
-              }
-            } catch (e) {}
+            console.warn('⚠️ [Baileys Engine] Logged out from device. Clearing SQLite auth state...');
+            await this.clearAuthState();
             this.sessionStatus = 'DISCONNECTED';
             this.connectedPhone = null;
             this.connectedUser = null;
             this.qrCodeData = null;
             this.pairingCode = null;
             this.pairingPhone = null;
+          } else {
+            this.sessionStatus = isRestartRequired ? 'CONNECTING' : 'RECONNECTING';
           }
 
-          console.log('🔄 [Baileys Engine] Reconnecting in 3 seconds to ensure 24/7 continuous operation...');
-          setTimeout(() => this.initBaileys(), 3000);
+          if (!this.manualDisconnect && process.env.NODE_ENV !== 'test') {
+            const delayMs = isRestartRequired
+              ? 1000
+              : Math.min(30000, 3000 * Math.pow(2, Math.min(this.reconnectAttempts++, 4)));
+            console.log(`🔄 [Baileys Engine] Reconnecting in ${delayMs}ms...`);
+            this.reconnectTimer = setTimeout(() => this.initBaileys(), delayMs);
+            if (typeof this.reconnectTimer.unref === 'function') this.reconnectTimer.unref();
+          }
         }
       });
 
-      // Handle Incoming WhatsApp Messages & Auto-Reply
+      // Handle Incoming WhatsApp Messages (Text, Voice Notes, Prescription Images, Opt-Outs, Admin Commands)
       this.sock.ev.on('messages.upsert', async ({ messages, type }) => {
-        if (type !== 'notify') return;
-
-        const { mockDb } = require('../db');
+        if (type !== 'notify' || !Array.isArray(messages)) return;
 
         for (const msg of messages) {
-          if (!msg.message || msg.key.fromMe) continue;
+          if (!msg.message) continue;
+          if (msg.key?.id && this.trackProcessedInboundId(msg.key.id)) continue;
 
           const rawJid = msg.key.remoteJid || '';
-          if (rawJid.endsWith('@g.us')) continue; // Ignore group messages
+          if (!rawJid || rawJid === 'status@broadcast' || rawJid.endsWith('@g.us') || rawJid.endsWith('@newsletter')) {
+            continue;
+          }
 
           const targetJid = rawJid.replace(/^\+/, '');
-          const cleanPhone = rawJid.split('@')[0].replace(/[^\d]/g, '');
+          const rawDigits = rawJid.split('@')[0].split(':')[0].replace(/[^\d]/g, '');
+          const norm = normalizePhoneNumber(rawDigits);
+          const cleanPhone = norm.valid ? norm.normalized : rawDigits;
           const senderPhone = '+' + cleanPhone;
+          const hospitalId = process.env.DEFAULT_HOSPITAL_ID || 'hosp_techhanu_001';
 
-          const messageText = 
-            msg.message?.conversation || 
-            msg.message?.extendedTextMessage?.text || 
-            msg.message?.imageMessage?.caption || 
-            msg.message?.videoMessage?.caption || 
-            msg.message?.buttonsResponseMessage?.selectedButtonId || 
-            msg.message?.listResponseMessage?.singleSelectReply?.selectedRowId || '';
+          let messageText =
+            msg.message?.conversation ||
+            msg.message?.extendedTextMessage?.text ||
+            msg.message?.imageMessage?.caption ||
+            msg.message?.videoMessage?.caption ||
+            msg.message?.documentMessage?.caption ||
+            msg.message?.buttonsResponseMessage?.selectedButtonId ||
+            msg.message?.listResponseMessage?.singleSelectReply?.selectedRowId ||
+            '';
 
-          if (!messageText.trim()) continue;
+          // Loop guard for own / manual staff messages
+          if (msg.key.fromMe) {
+            if (msg.key.id && this.sentMessageIds.has(msg.key.id)) {
+              continue; // Bot's own outbound message
+            }
 
-          console.log(`[Baileys Inbound WhatsApp Message from ${targetJid} (${senderPhone})]: ${messageText}`);
+            const ownDigits = (this.sock?.user?.id || '').split(':')[0].split('@')[0].replace(/[^\d]/g, '');
+            const ownNorm = normalizePhoneNumber(ownDigits);
+            const ownClean = ownNorm.valid ? ownNorm.normalized : ownDigits;
+            const trimmedCmd = messageText.trim().toLowerCase();
 
-          // Save Inbound Message to Live Store
-          const inboundMsgObj = {
-            id: 'msg_in_' + Date.now() + Math.random().toString(36).substr(2, 4),
-            hospital_id: 'hosp_techhanu_001',
-            sender_phone: senderPhone,
+            // Allow admin self-chat quick diagnostics (#status, #quota, #help)
+            if (ownClean && cleanPhone === ownClean && trimmedCmd.startsWith('#')) {
+              const adminReply = await this.handleAdminSelfCommand(hospitalId, trimmedCmd);
+              if (adminReply) {
+                await this.sendText(targetJid, adminReply, { isAutoReply: true, hospitalId, persist: false });
+              }
+            } else if (messageText.trim()) {
+              // Persist manual staff reply written directly from connected phone
+              await this.recordMessage({
+                hospitalId,
+                senderPhone,
+                recipientPhone: senderPhone,
+                direction: 'outbound',
+                messageText: messageText.trim(),
+                waMessageId: msg.key.id
+              });
+            }
+            continue;
+          }
+
+          const AIService = require('./AIService');
+          const patient = await PatientService.findByPhone(hospitalId, cleanPhone).catch(() => null);
+
+          // Voice Note (Audio Message -> Groq Whisper Transcription)
+          if (msg.message?.audioMessage && !messageText.trim()) {
+            try {
+              const audioBuffer = await downloadMediaMessage(
+                msg,
+                'buffer',
+                {},
+                { logger: pino({ level: 'silent' }), reuploadRequest: this.sock.updateMediaMessage }
+              );
+              const mime = msg.message.audioMessage.mimetype || 'audio/ogg';
+              const transcript = await AIService.transcribeAudioBuffer(audioBuffer, mime);
+              if (transcript) {
+                messageText = transcript;
+              } else {
+                await this.recordMessage({
+                  hospitalId,
+                  patientId: patient?.id,
+                  senderPhone,
+                  direction: 'inbound',
+                  messageType: 'audio',
+                  messageText: '[Voice Note received - transcription unavailable]',
+                  waMessageId: msg.key.id
+                });
+                await this.sendText(
+                  targetJid,
+                  'Namaste ji 🙏 Aapka voice note mila, lekin abhi clear sunai nahi diya. Kripya apna sawal chhote text me likhkar bhejein ya +91 83181 41915 par call karein.',
+                  { isAutoReply: true, hospitalId, patientId: patient?.id }
+                );
+                continue;
+              }
+            } catch (audErr) {
+              console.warn('[WhatsApp Audio Download Error]', audErr.message);
+            }
+          }
+
+          // Prescription / Medical Image (Groq Vision -> Summary & Safe Medical Guardrail)
+          if (msg.message?.imageMessage) {
+            const captionText = messageText.trim();
+            await this.recordMessage({
+              hospitalId,
+              patientId: patient?.id,
+              senderPhone,
+              direction: 'inbound',
+              messageType: 'image',
+              messageText: captionText ? `[Image] ${captionText}` : '[Image uploaded by patient]',
+              waMessageId: msg.key.id
+            });
+
+            if (!/^(1|book|appointment)$/i.test(captionText)) {
+              try {
+                const imgBuffer = await downloadMediaMessage(
+                  msg,
+                  'buffer',
+                  {},
+                  { logger: pino({ level: 'silent' }), reuploadRequest: this.sock.updateMediaMessage }
+                );
+                const mime = msg.message.imageMessage.mimetype || 'image/jpeg';
+                const analysis = await AIService.analyzeImageBuffer(imgBuffer, mime, captionText);
+                const imgReply =
+                  analysis ||
+                  '📸 Aapki photo Vardan Hospital desk par prapt hui hai. Kripya follow-up schedule ke liye din likhein (e.g. "7 din baad") ya reception +91 83181 41915 par sampark karein.';
+
+                await this.sendText(targetJid, imgReply, {
+                  isAutoReply: true,
+                  hospitalId,
+                  patientId: patient?.id
+                });
+                continue;
+              } catch (imgErr) {
+                console.warn('[WhatsApp Image Analysis Warning]', imgErr.message);
+              }
+            }
+          }
+
+          if (!messageText || !messageText.trim()) continue;
+          const cleanText = messageText.trim();
+
+          // Persist inbound message in SQLite + memory
+          await this.recordMessage({
+            hospitalId,
+            patientId: patient?.id,
+            senderPhone,
             direction: 'inbound',
-            message_text: messageText,
-            timestamp: new Date().toISOString()
-          };
-          mockDb.messages.push(inboundMsgObj);
+            messageText: cleanText,
+            waMessageId: msg.key.id
+          });
 
-          // Auto Conversation Manager Reply
+          // Handle STOP / START Opt-Out Commands First
+          const optOutResult = await this.handleOptOutCommand(hospitalId, cleanPhone, cleanText);
+          if (optOutResult.handled) {
+            if (optOutResult.replyText) {
+              await this.sendText(targetJid, optOutResult.replyText, {
+                isAutoReply: true,
+                hospitalId,
+                patientId: patient?.id
+              });
+            }
+            continue;
+          }
+
+          // Process via ConversationManager (booking, FAQs, AI fallback, handoff)
           try {
             const ConversationManager = require('./ConversationManager');
-            const replyText = await ConversationManager.processIncomingMessage('hosp_techhanu_001', cleanPhone, messageText);
+            const replyText = await ConversationManager.processIncomingMessage(hospitalId, cleanPhone, cleanText);
 
             if (replyText) {
-              console.log(`[Baileys Auto Reply -> ${targetJid}]: ${replyText}`);
-              await this.sendText(targetJid, replyText);
-
-              // Save Outbound AI Reply to Live Store
-              const outboundMsgObj = {
-                id: 'msg_out_' + Date.now() + Math.random().toString(36).substr(2, 4),
-                hospital_id: 'hosp_techhanu_001',
-                sender_phone: senderPhone,
-                direction: 'outbound',
-                message_text: replyText,
-                timestamp: new Date().toISOString()
-              };
-              mockDb.messages.push(outboundMsgObj);
+              await this.sendText(targetJid, replyText, {
+                isAutoReply: true,
+                hospitalId,
+                patientId: patient?.id
+              });
             }
+
+            // Optional async push to external n8n workflow (non-blocking)
+            this.notifyN8nInbound({
+              hospitalId,
+              phone: senderPhone,
+              message: cleanText,
+              replyText: replyText || '',
+              waMessageId: msg.key.id
+            }).catch(() => {});
           } catch (err) {
             console.error('[Baileys Message Processing Error]', err.message);
           }
         }
       });
-
     } catch (err) {
       console.error('[Baileys Init Error]', err);
     } finally {
       this.isInitializing = false;
     }
+  }
+
+  async handleAdminSelfCommand(hospitalId, cmdText) {
+    if (cmdText.startsWith('#quota')) {
+      const q = await this.getDailyQuotaStatus(hospitalId);
+      return `📊 *Vardan WA Anti-Ban Quota (${q.date})*\n\n• Sent Today: ${q.sentCount}/${q.dailyCap}\n• Broadcasts: ${q.broadcastCount}\n• Reminders: ${q.reminderCount}\n• Remaining: ${q.remaining}\n• IST Business Hours (${q.businessHours.start}:00-${q.businessHours.end}:00): ${q.withinBusinessHours ? 'OPEN' : 'PAUSED'}`;
+    }
+    if (cmdText.startsWith('#status')) {
+      const q = await this.getDailyQuotaStatus(hospitalId);
+      const pendingHandoffs = mockDb.human_handoffs.filter((h) => h.hospital_id === hospitalId && h.status !== 'resolved').length;
+      return `🏥 *Vardan Hospital Bot Status*\n\n• WhatsApp: ${this.sessionStatus} (${this.connectedPhone || 'N/A'})\n• Patients Tracked: ${mockDb.patients.length}\n• Appointments: ${mockDb.appointments.length}\n• Pending Human Handoffs: ${pendingHandoffs}\n• Daily WA Quota: ${q.sentCount}/${q.dailyCap}`;
+    }
+    return `🤖 *Vardan Hospital Self-Chat Commands*\n\n• *#status* — Live system & handoff stats\n• *#quota* — Daily anti-ban WhatsApp cap\n• *#help* — Show command list`;
+  }
+
+  async handleOptOutCommand(hospitalId, phone, rawText = '') {
+    const cleanText = String(rawText || '').trim();
+    if (/^(stop|unsubscribe|band karo|cancel updates|opt out|optout)$/i.test(cleanText)) {
+      await PatientService.setConsentStatus(hospitalId, phone, 'opted_out');
+      return {
+        handled: true,
+        action: 'opted_out',
+        replyText:
+          'Aapko Vardan Hospital ke promotional aur reminder WhatsApp updates se hata diya gaya hai. Dubara chalu karne ke liye START likhein. Apna emergency appointment/help chalu rahega.'
+      };
+    }
+
+    if (/^(start|subscribe|chalu karo)$/i.test(cleanText)) {
+      const currentlyOptedOut = await PatientService.isOptedOut(hospitalId, phone);
+      if (currentlyOptedOut) {
+        await PatientService.setConsentStatus(hospitalId, phone, 'opted_in');
+        return {
+          handled: true,
+          action: 'opted_in',
+          replyText:
+            '✅ Aapke Vardan Hospital WhatsApp updates dubara chalu kar diye gaye hain. Welcome back!'
+        };
+      }
+    }
+
+    return { handled: false };
+  }
+
+  async notifyN8nInbound(payload) {
+    const n8nUrl = process.env.N8N_WEBHOOK_URL;
+    if (!n8nUrl) return false;
+    try {
+      await axios.post(n8nUrl, payload, {
+        headers: {
+          'Content-Type': 'application/json',
+          ...(process.env.N8N_WEBHOOK_SECRET ? { 'x-webhook-secret': process.env.N8N_WEBHOOK_SECRET } : {})
+        },
+        timeout: 4000
+      });
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  /**
+   * Persist chat message to SQLite messages table & memory store
+   */
+  async recordMessage({
+    hospitalId = 'hosp_techhanu_001',
+    patientId = null,
+    senderPhone = '',
+    recipientPhone = null,
+    direction = 'outbound',
+    messageType = 'text',
+    messageText = '',
+    waMessageId = null,
+    status = null
+  }) {
+    const nowIso = new Date().toISOString();
+    const id = 'msg_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+    const resolvedStatus = status || (direction === 'inbound' ? 'received' : 'sent');
+    const cleanPhone = senderPhone || recipientPhone || '';
+
+    try {
+      await run(
+        `INSERT INTO messages (id, hospital_id, patient_id, wa_message_id, sender_phone, recipient_phone, direction, message_type, message_text, content, status, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          id,
+          hospitalId,
+          patientId,
+          waMessageId,
+          cleanPhone,
+          recipientPhone || cleanPhone,
+          direction,
+          messageType,
+          messageText,
+          messageText,
+          resolvedStatus,
+          nowIso
+        ]
+      );
+      syncMemoryCache('messages');
+    } catch (err) {
+      console.warn('[WhatsAppService.recordMessage SQLite Warning]', err.message);
+      mockDb.messages.unshift({
+        id,
+        hospital_id: hospitalId,
+        patient_id: patientId,
+        wa_message_id: waMessageId,
+        sender_phone: cleanPhone,
+        recipient_phone: recipientPhone || cleanPhone,
+        direction,
+        message_type: messageType,
+        message_text: messageText,
+        content: messageText,
+        status: resolvedStatus,
+        created_at: nowIso,
+        timestamp: nowIso
+      });
+    }
+
+    return {
+      id,
+      hospital_id: hospitalId,
+      patient_id: patientId,
+      sender_phone: cleanPhone,
+      direction,
+      message_text: messageText,
+      content: messageText,
+      status: resolvedStatus,
+      created_at: nowIso,
+      timestamp: nowIso
+    };
+  }
+
+  async listMessages(hospitalId, { phone = '', limit = 200 } = {}) {
+    const cleanFilter = String(phone || '').replace(/[^\d]/g, '').slice(-10);
+    let rows = [];
+    try {
+      if (cleanFilter) {
+        rows = await all(
+          `SELECT * FROM messages WHERE hospital_id = ? AND (sender_phone LIKE ? OR recipient_phone LIKE ?) ORDER BY created_at ASC LIMIT ?`,
+          [hospitalId, `%${cleanFilter}%`, `%${cleanFilter}%`, Number(limit)]
+        );
+      } else {
+        rows = await all(
+          `SELECT * FROM messages WHERE hospital_id = ? ORDER BY created_at DESC LIMIT ?`,
+          [hospitalId, Number(limit)]
+        );
+      }
+    } catch (e) {
+      console.warn('[WhatsAppService.listMessages SQLite Warning]', e.message);
+    }
+
+    if (!rows || rows.length === 0) {
+      rows = mockDb.messages.filter((m) => m.hospital_id === hospitalId);
+      if (cleanFilter) {
+        rows = rows.filter(
+          (m) =>
+            String(m.sender_phone || '').includes(cleanFilter) ||
+            String(m.recipient_phone || '').includes(cleanFilter)
+        );
+      }
+    }
+
+    return rows.map((m) => ({
+      ...m,
+      content: m.content || m.message_text || '',
+      message_text: m.message_text || m.content || '',
+      timestamp: m.timestamp || m.created_at
+    }));
+  }
+
+  /**
+   * Daily Anti-Ban Quota & IST Business Hours Controls
+   */
+  getBusinessHoursConfig() {
+    const start = Number(process.env.WA_BUSINESS_HOUR_START ?? 9);
+    const end = Number(process.env.WA_BUSINESS_HOUR_END ?? 20);
+    return { start, end };
+  }
+
+  isWithinBusinessHours() {
+    const { hour } = HospitalInfoService.getKolkataCurrentTimeInfo();
+    const { start, end } = this.getBusinessHoursConfig();
+    return hour >= start && hour < end;
+  }
+
+  async getDailyQuotaStatus(hospitalId = 'hosp_techhanu_001', dailyCapOverride = null) {
+    const dateStr = HospitalInfoService.getKolkataCurrentDateInfo().dateStr;
+    const dailyCap = Number(dailyCapOverride ?? process.env.DAILY_WA_CAP ?? 50);
+    const { hour } = HospitalInfoService.getKolkataCurrentTimeInfo();
+    const businessHours = this.getBusinessHoursConfig();
+
+    let row = null;
+    try {
+      row = await get(
+        `SELECT * FROM wa_daily_usage WHERE usage_date = ? AND hospital_id = ?`,
+        [dateStr, hospitalId]
+      );
+    } catch (e) {}
+
+    const sentCount = Number(row?.sent_count || 0);
+    const broadcastCount = Number(row?.broadcast_count || 0);
+    const reminderCount = Number(row?.reminder_count || 0);
+
+    return {
+      date: dateStr,
+      hospital_id: hospitalId,
+      dailyCap,
+      sentCount,
+      broadcastCount,
+      reminderCount,
+      remaining: Math.max(0, dailyCap - sentCount),
+      withinBusinessHours: hour >= businessHours.start && hour < businessHours.end,
+      currentHourIST: hour,
+      businessHours
+    };
+  }
+
+  async consumeDailyQuota(hospitalId = 'hosp_techhanu_001', kind = 'broadcast', dailyCapOverride = null) {
+    const status = await this.getDailyQuotaStatus(hospitalId, dailyCapOverride);
+    if (status.sentCount >= status.dailyCap) {
+      return { allowed: false, ...status };
+    }
+
+    const incBroadcast = kind === 'broadcast' ? 1 : 0;
+    const incReminder = kind === 'reminder' ? 1 : 0;
+    const nextSent = status.sentCount + 1;
+    const nextBroadcast = status.broadcastCount + incBroadcast;
+    const nextReminder = status.reminderCount + incReminder;
+
+    try {
+      await run(
+        `INSERT INTO wa_daily_usage (usage_date, hospital_id, sent_count, broadcast_count, reminder_count, updated_at)
+         VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+         ON CONFLICT(usage_date, hospital_id) DO UPDATE SET
+           sent_count = sent_count + 1,
+           broadcast_count = broadcast_count + ?,
+           reminder_count = reminder_count + ?,
+           updated_at = CURRENT_TIMESTAMP`,
+        [status.date, hospitalId, nextSent, nextBroadcast, nextReminder, incBroadcast, incReminder]
+      );
+      syncMemoryCache('wa_daily_usage');
+    } catch (e) {
+      console.warn('[WhatsApp Quota Update Warning]', e.message);
+    }
+
+    return {
+      allowed: true,
+      date: status.date,
+      dailyCap: status.dailyCap,
+      sentCount: nextSent,
+      broadcastCount: nextBroadcast,
+      reminderCount: nextReminder,
+      remaining: Math.max(0, status.dailyCap - nextSent)
+    };
+  }
+
+  /**
+   * Queue Outbound Message persistently for automatic retry on reconnect
+   */
+  async queueOutboundMessage({
+    hospitalId = 'hosp_techhanu_001',
+    recipientPhone,
+    messageText,
+    messageType = 'text',
+    mediaUrl = null,
+    source = 'system',
+    lastError = null
+  }) {
+    const id = 'waq_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+    const norm = normalizePhoneNumber(recipientPhone);
+    const cleanPhone = norm.valid ? norm.normalized : String(recipientPhone || '').replace(/[^\d]/g, '');
+
+    try {
+      await run(
+        `INSERT INTO wa_outbound_queue (id, hospital_id, recipient_phone, message_text, message_type, media_url, source, status, attempts, max_attempts, last_error, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', 0, 3, ?, CURRENT_TIMESTAMP)`,
+        [id, hospitalId, cleanPhone, messageText, messageType, mediaUrl, source, lastError]
+      );
+      syncMemoryCache('wa_outbound_queue');
+    } catch (e) {
+      mockDb.wa_outbound_queue.push({
+        id,
+        hospital_id: hospitalId,
+        recipient_phone: cleanPhone,
+        message_text: messageText,
+        message_type: messageType,
+        media_url: mediaUrl,
+        source,
+        status: 'pending',
+        attempts: 0,
+        last_error: lastError,
+        created_at: new Date().toISOString()
+      });
+    }
+
+    return id;
+  }
+
+  async flushOutboundQueue(hospitalId = 'hosp_techhanu_001') {
+    if (!this.sock || this.sessionStatus !== 'CONNECTED') {
+      return { flushed: 0, remaining: 0, reason: 'not_connected' };
+    }
+
+    let pending = [];
+    try {
+      pending = await all(
+        `SELECT * FROM wa_outbound_queue WHERE hospital_id = ? AND status = 'pending' AND attempts < max_attempts ORDER BY created_at ASC LIMIT 10`,
+        [hospitalId]
+      );
+    } catch (e) {}
+
+    let flushed = 0;
+    for (const item of pending) {
+      if (!this.sock || this.sessionStatus !== 'CONNECTED') break;
+      const isQuotaTracked = item.source === 'broadcast' || item.source === 'reminder';
+      const res = await this.sendText(item.recipient_phone, item.message_text, {
+        hospitalId,
+        isBroadcast: item.source === 'broadcast',
+        isReminder: item.source === 'reminder',
+        respectOptOut: isQuotaTracked,
+        queueIfDisconnected: false
+      });
+
+      if (res.success) {
+        await run(
+          `UPDATE wa_outbound_queue SET status = 'sent', sent_at = ?, attempts = attempts + 1 WHERE id = ?`,
+          [new Date().toISOString(), item.id]
+        ).catch(() => {});
+        flushed++;
+      } else if (res.status === 'opted_out') {
+        await run(
+          `UPDATE wa_outbound_queue SET status = 'cancelled', last_error = 'Patient opted out' WHERE id = ?`,
+          [item.id]
+        ).catch(() => {});
+      } else if (res.status === 'quota_exceeded') {
+        break;
+      } else {
+        await run(
+          `UPDATE wa_outbound_queue SET attempts = attempts + 1, status = CASE WHEN attempts + 1 >= max_attempts THEN 'failed' ELSE 'pending' END, last_error = ? WHERE id = ?`,
+          [res.error || 'Send failed', item.id]
+        ).catch(() => {});
+      }
+
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+
+    syncMemoryCache('wa_outbound_queue');
+    return { flushed, checked: pending.length };
   }
 
   /**
@@ -225,14 +888,21 @@ class WhatsAppService {
       this.connectedPhone = phoneOnly ? '+' + phoneOnly : null;
       this.connectedUser = this.sock.user.name || 'Vardan Hospital WhatsApp Official';
     } else if (this.sessionStatus === 'CONNECTED') {
-      // Check if credentials actually exist on disk
-      const credsPath = path.join(this.authPath, 'creds.json');
-      if (!fs.existsSync(credsPath)) {
+      let hasSavedCreds = fs.existsSync(path.join(this.authPath, 'creds.json'));
+      if (!hasSavedCreds) {
+        try {
+          const row = await get(`SELECT key FROM whatsapp_auth WHERE key = 'creds'`);
+          hasSavedCreds = Boolean(row);
+        } catch (e) {}
+      }
+      if (!hasSavedCreds) {
         this.sessionStatus = this.qrCodeData ? 'WAITING_FOR_SCAN' : 'DISCONNECTED';
         this.connectedPhone = null;
         this.connectedUser = null;
       }
     }
+
+    const quota = await this.getDailyQuotaStatus('hosp_techhanu_001');
 
     return {
       success: true,
@@ -240,15 +910,23 @@ class WhatsAppService {
         status: this.sessionStatus,
         connectedPhone: this.connectedPhone,
         sessionName: this.connectedUser,
-        deviceModel: 'WhatsApp Web (@whiskeysockets/baileys v2.30)',
+        deviceModel: 'WhatsApp Web (@whiskeysockets/baileys + SQLite Auth)',
         batteryLevel: '95%',
         isCharging: true,
         connectedAt: this.connectedAt,
         qrCodeData: this.qrCodeData,
         pairingCode: this.pairingCode,
-        pairingPhone: this.pairingPhone
+        pairingPhone: this.pairingPhone,
+        dailyQuota: quota
       }
     };
+  }
+
+  async connectSession(phone = null) {
+    if (phone && String(phone).trim()) {
+      return await this.generatePairingCode(phone);
+    }
+    return await this.generateQRCode(false);
   }
 
   /**
@@ -256,15 +934,14 @@ class WhatsAppService {
    */
   async generateQRCode(forceRefresh = false) {
     if (this.sessionStatus === 'CONNECTED' && this.sock?.user?.id) {
-      return { 
-        success: true, 
-        status: 'CONNECTED', 
+      return {
+        success: true,
+        status: 'CONNECTED',
         connectedPhone: this.connectedPhone,
-        message: 'Already connected to WhatsApp' 
+        message: 'Already connected to WhatsApp'
       };
     }
 
-    // If we already have a valid QR code in memory and not forcing reset, return it immediately
     if (this.qrCodeData && !forceRefresh) {
       return {
         success: true,
@@ -278,17 +955,14 @@ class WhatsAppService {
       this.qrCodeData = null;
       this.pairingCode = null;
       this.sessionStatus = 'CONNECTING';
-
-      // Re-initialize socket for a fresh QR stream
       await this.initBaileys();
     } else if (!this.sock) {
       await this.initBaileys();
     }
 
-    // Wait up to 8000ms for WhatsApp WebSocket to emit real QR event
     let attempts = 0;
     while (!this.qrCodeData && attempts < 40) {
-      await new Promise(r => setTimeout(r, 200));
+      await new Promise((r) => setTimeout(r, 200));
       attempts++;
     }
 
@@ -308,8 +982,7 @@ class WhatsAppService {
       throw new Error('Phone number is required');
     }
 
-    // Clean phone number format e.g. 919812345678
-    const cleanPhone = phoneNumber.replace(/[^\d]/g, '');
+    const cleanPhone = String(phoneNumber).replace(/[^\d]/g, '');
     if (cleanPhone.length < 10) {
       throw new Error('Invalid phone number length. Please include country code, e.g. +91 94511 83429');
     }
@@ -320,10 +993,9 @@ class WhatsAppService {
       await this.initBaileys();
     }
 
-    // Warm-up wait if socket is brand new
     let attempts = 0;
     while (!this.sock?.ws?.isOpen && attempts < 15) {
-      await new Promise(r => setTimeout(r, 200));
+      await new Promise((r) => setTimeout(r, 200));
       attempts++;
     }
 
@@ -332,19 +1004,15 @@ class WhatsAppService {
       code = await this.sock.requestPairingCode(cleanPhone);
     } catch (e) {
       console.warn('[Baileys pairing code first attempt]:', e.message);
-      // Brief pause and retry
-      await new Promise(r => setTimeout(r, 1500));
+      await new Promise((r) => setTimeout(r, 1500));
       code = await this.sock.requestPairingCode(cleanPhone);
     }
 
-    // Format 8-digit code e.g. 1234-5678
     const formattedCode = code && code.length === 8 ? `${code.slice(0, 4)}-${code.slice(4)}` : code;
 
     this.sessionStatus = 'PAIRING';
     this.pairingCode = formattedCode;
     this.pairingPhone = '+' + cleanPhone;
-
-    console.log(`[Baileys Engine] ✅ Real WhatsApp Pairing Code Received: ${formattedCode}`);
 
     return {
       success: true,
@@ -356,29 +1024,278 @@ class WhatsAppService {
   }
 
   /**
-   * Send Real WhatsApp Text Message
+   * Verify whether a number exists on WhatsApp when connected
    */
-  async sendText(recipient, text) {
+  async verifyWhatsAppNumber(phone) {
+    const norm = normalizePhoneNumber(phone);
+    const cleanPhone = norm.valid ? norm.normalized : String(phone || '').replace(/[^\d]/g, '');
+    if (!cleanPhone || cleanPhone.length < 10) {
+      return { valid: false, reason: 'Invalid phone length' };
+    }
+    if (!this.sock || this.sessionStatus !== 'CONNECTED' || typeof this.sock.onWhatsApp !== 'function') {
+      return { valid: true, skippedCheck: true, phone: cleanPhone };
+    }
+    try {
+      const [check] = await this.sock.onWhatsApp(cleanPhone);
+      if (check && check.exists) {
+        return { valid: true, jid: check.jid, phone: cleanPhone };
+      }
+      return { valid: false, reason: 'Number is not registered on WhatsApp', phone: cleanPhone };
+    } catch (e) {
+      return { valid: true, skippedCheck: true, phone: cleanPhone };
+    }
+  }
+
+  /**
+   * Send Real WhatsApp Text Message (with typing indicator, opt-out guard, daily quota, & persistent queue)
+   */
+  async sendText(recipient, text, options = {}) {
+    const hospitalId = options.hospitalId || 'hosp_techhanu_001';
     try {
       let jid = String(recipient || '').trim().replace(/^\+/, '');
+      let cleanPhone = jid.split('@')[0].split(':')[0].replace(/[^\d]/g, '');
+
       if (!jid.includes('@')) {
-        const cleanPhone = jid.replace(/[^\d]/g, '');
+        const norm = normalizePhoneNumber(jid);
+        cleanPhone = norm.valid ? norm.normalized : cleanPhone;
         jid = `${cleanPhone}@s.whatsapp.net`;
+      } else {
+        const norm = normalizePhoneNumber(cleanPhone);
+        if (norm.valid) cleanPhone = norm.normalized;
       }
 
-      console.log(`[Baileys Outbound WhatsApp Text -> ${jid}]: ${text}`);
+      if (options.respectOptOut) {
+        const optedOut = await PatientService.isOptedOut(hospitalId, cleanPhone);
+        if (optedOut) {
+          return { success: false, status: 'opted_out', error: 'Patient opted out (STOP)' };
+        }
+      }
+
+      if (options.isBroadcast || options.isReminder || options.enforceDailyCap) {
+        const quotaBefore = await this.getDailyQuotaStatus(hospitalId, options.dailyCap);
+        if (quotaBefore.remaining <= 0) {
+          return {
+            success: false,
+            status: 'quota_exceeded',
+            error: `Daily WhatsApp cap (${quotaBefore.dailyCap}) reached`
+          };
+        }
+      }
 
       if (this.sock && this.sessionStatus === 'CONNECTED') {
+        if (!options.skipPresence) {
+          try {
+            await this.sock.presenceSubscribe(jid);
+            await this.sock.sendPresenceUpdate('composing', jid);
+            await new Promise((r) => setTimeout(r, Number(options.typingMs ?? 450)));
+            await this.sock.sendPresenceUpdate('paused', jid);
+          } catch (presErr) {}
+        }
+
         const result = await this.sock.sendMessage(jid, { text });
-        return { success: true, messageId: result?.key?.id || 'msg_' + Date.now(), status: 'sent' };
+        const messageId = result?.key?.id || 'msg_' + Date.now();
+        this.trackSentMessageId(messageId);
+
+        if (options.isBroadcast || options.isReminder || options.trackQuota) {
+          await this.consumeDailyQuota(hospitalId, options.isReminder ? 'reminder' : 'broadcast', options.dailyCap);
+        }
+
+        if (options.persist !== false) {
+          await this.recordMessage({
+            hospitalId,
+            patientId: options.patientId || null,
+            senderPhone: '+' + cleanPhone,
+            recipientPhone: '+' + cleanPhone,
+            direction: 'outbound',
+            messageText: text,
+            waMessageId: messageId,
+            status: 'sent'
+          });
+        }
+
+        return { success: true, messageId, status: 'sent' };
       } else {
-        console.warn(`[Baileys Engine (${this.sessionStatus})] Live socket not open. Message queued.`);
-        return { success: true, status: 'queued', messageId: 'msg_' + Date.now() };
+        let queueId = null;
+        if (options.queueIfDisconnected !== false) {
+          queueId = await this.queueOutboundMessage({
+            hospitalId,
+            recipientPhone: cleanPhone,
+            messageText: text,
+            source: options.isBroadcast ? 'broadcast' : options.isReminder ? 'reminder' : 'system',
+            lastError: `Socket status: ${this.sessionStatus}`
+          });
+        }
+        return {
+          success: false,
+          queued: Boolean(queueId),
+          status: 'queued',
+          messageId: queueId || 'msg_q_' + Date.now()
+        };
       }
     } catch (err) {
       console.error('[Baileys Send Error]', err.message);
-      return { success: false, error: err.message };
+      return { success: false, status: 'failed', error: err.message };
     }
+  }
+
+  /**
+   * Anti-Ban Bulk Broadcast Sender with jitter, batch pauses, personalization, opt-out guard, and daily cap
+   */
+  async sendBulkMessage(recipients = [], messageTemplate = '', optionsOrBatchSize = {}, legacyBatchPauseMs, legacyProgressCb) {
+    const opts =
+      typeof optionsOrBatchSize === 'number'
+        ? {
+            batchSize: optionsOrBatchSize,
+            batchPauseMs: legacyBatchPauseMs ?? Number(process.env.WA_BATCH_PAUSE_MS || 180000),
+            onProgress: legacyProgressCb
+          }
+        : optionsOrBatchSize || {};
+
+    const hospitalId = opts.hospitalId || 'hosp_techhanu_001';
+    const minDelayMs = Number(opts.minDelayMs ?? process.env.WA_MIN_DELAY_MS ?? 15000);
+    const maxDelayMs = Number(opts.maxDelayMs ?? process.env.WA_MAX_DELAY_MS ?? 45000);
+    const batchSize = Math.max(1, Number(opts.batchSize ?? process.env.WA_BATCH_SIZE ?? 10));
+    const batchPauseMs = Number(opts.batchPauseMs ?? process.env.WA_BATCH_PAUSE_MS ?? 180000);
+    const bypassBusinessHours = Boolean(opts.bypassBusinessHours);
+    const includeOptOutFooter = opts.includeOptOutFooter !== false;
+    const dailyCapOverride = opts.dailyCap;
+
+    let sentCount = 0;
+    let failedCount = 0;
+    let skippedOptOutCount = 0;
+    let invalidNumberCount = 0;
+    let deferredCount = 0;
+    let stopReason = null;
+    const results = [];
+
+    for (let i = 0; i < recipients.length; i++) {
+      if (typeof opts.shouldStop === 'function' && (await opts.shouldStop())) {
+        deferredCount += recipients.length - i;
+        stopReason = 'paused_or_cancelled';
+        break;
+      }
+
+      if (!bypassBusinessHours && !this.isWithinBusinessHours()) {
+        deferredCount += recipients.length - i;
+        stopReason = 'outside_business_hours';
+        break;
+      }
+
+      const rawItem = recipients[i];
+      const recObj = typeof rawItem === 'string' ? { phone: rawItem, name: 'Patient' } : rawItem;
+      const norm = normalizePhoneNumber(recObj.phone);
+      const cleanPhone = norm.valid ? norm.normalized : String(recObj.phone || '').replace(/[^\d]/g, '');
+
+      // Skip opted-out patients strictly
+      const optedOut = recObj.consent_status === 'opted_out' || (await PatientService.isOptedOut(hospitalId, cleanPhone));
+      if (optedOut) {
+        skippedOptOutCount++;
+        const r = { ...recObj, phone: cleanPhone, status: 'opted_out', reason: 'Patient opted out' };
+        results.push(r);
+        if (opts.onRecipientResult) await opts.onRecipientResult(r);
+        continue;
+      }
+
+      // Enforce shared DAILY_WA_CAP
+      const quotaStatus = await this.getDailyQuotaStatus(hospitalId, dailyCapOverride);
+      if (quotaStatus.remaining <= 0) {
+        deferredCount += recipients.length - i;
+        stopReason = 'daily_cap_reached';
+        break;
+      }
+
+      // Validate WhatsApp registration when live socket connected (skipped cleanly if custom senderFn mock injected)
+      if (!opts.senderFn && this.sock && this.sessionStatus === 'CONNECTED') {
+        const waCheck = await this.verifyWhatsAppNumber(cleanPhone);
+        if (!waCheck.valid) {
+          invalidNumberCount++;
+          failedCount++;
+          const r = { ...recObj, phone: cleanPhone, status: 'invalid_number', reason: waCheck.reason };
+          results.push(r);
+          if (opts.onRecipientResult) await opts.onRecipientResult(r);
+          continue;
+        }
+      }
+
+      // Personalize template ({{name}}, {{phone}}, {{hospital}})
+      let personalizedMsg = String(messageTemplate || '')
+        .replace(/\{\{\s*name\s*\}\}/gi, recObj.name || 'Patient')
+        .replace(/\{\{\s*phone\s*\}\}/gi, '+' + cleanPhone)
+        .replace(/\{\{\s*hospital\s*\}\}/gi, 'Vardan Hospital Bahraich');
+
+      if (includeOptOutFooter && !/\bSTOP\b/i.test(personalizedMsg)) {
+        personalizedMsg += OPT_OUT_FOOTER;
+      }
+
+      let sendRes;
+      if (typeof opts.senderFn === 'function') {
+        sendRes = await opts.senderFn(cleanPhone, personalizedMsg, recObj);
+        if (sendRes?.success) {
+          await this.consumeDailyQuota(hospitalId, 'broadcast', dailyCapOverride);
+        }
+      } else {
+        sendRes = await this.sendText(cleanPhone, personalizedMsg, {
+          hospitalId,
+          patientId: recObj.patientId || null,
+          isBroadcast: true,
+          respectOptOut: true,
+          dailyCap: dailyCapOverride,
+          queueIfDisconnected: opts.queueIfDisconnected !== false
+        });
+      }
+
+      if (sendRes?.status === 'quota_exceeded') {
+        deferredCount += recipients.length - i;
+        stopReason = 'daily_cap_reached';
+        break;
+      }
+
+      if (sendRes?.success) {
+        sentCount++;
+        const r = { ...recObj, phone: cleanPhone, status: 'sent', messageId: sendRes.messageId };
+        results.push(r);
+        if (opts.onRecipientResult) await opts.onRecipientResult(r);
+      } else if (sendRes?.status === 'queued') {
+        deferredCount++;
+        const r = { ...recObj, phone: cleanPhone, status: 'deferred', reason: 'WhatsApp offline - queued' };
+        results.push(r);
+        if (opts.onRecipientResult) await opts.onRecipientResult(r);
+      } else {
+        failedCount++;
+        const r = { ...recObj, phone: cleanPhone, status: 'failed', reason: sendRes?.error || 'Send failed' };
+        results.push(r);
+        if (opts.onRecipientResult) await opts.onRecipientResult(r);
+      }
+
+      if (opts.onProgress) {
+        await opts.onProgress({ sentCount, failedCount, skippedOptOutCount, deferredCount, invalidNumberCount, processedCount: i + 1, total: recipients.length });
+      }
+
+      // Anti-ban human-like pacing between messages
+      if (i < recipients.length - 1) {
+        if (sentCount > 0 && sentCount % batchSize === 0 && batchPauseMs > 0) {
+          await new Promise((r) => setTimeout(r, batchPauseMs));
+        } else if (maxDelayMs > 0) {
+          const low = Math.min(minDelayMs, maxDelayMs);
+          const high = Math.max(minDelayMs, maxDelayMs);
+          const delay = Math.floor(Math.random() * (high - low + 1)) + low;
+          if (delay > 0) {
+            await new Promise((r) => setTimeout(r, delay));
+          }
+        }
+      }
+    }
+
+    return {
+      success: true,
+      sentCount,
+      failedCount,
+      skippedOptOutCount,
+      invalidNumberCount,
+      deferredCount,
+      stopReason,
+      results
+    };
   }
 
   /**
@@ -386,14 +1303,16 @@ class WhatsAppService {
    */
   async sendImage(recipientPhone, imageUrl, caption = '') {
     try {
-      const cleanPhone = recipientPhone.replace(/[^\d]/g, '');
+      const norm = normalizePhoneNumber(recipientPhone);
+      const cleanPhone = norm.valid ? norm.normalized : String(recipientPhone).replace(/[^\d]/g, '');
       const jid = `${cleanPhone}@s.whatsapp.net`;
 
       if (this.sock && this.sessionStatus === 'CONNECTED') {
         const result = await this.sock.sendMessage(jid, { image: { url: imageUrl }, caption });
-        return { success: true, messageId: result.key.id };
+        this.trackSentMessageId(result?.key?.id);
+        return { success: true, messageId: result?.key?.id };
       }
-      return { success: true, queued: true };
+      return { success: false, queued: true, status: 'queued' };
     } catch (e) {
       return { success: false, error: e.message };
     }
@@ -404,6 +1323,12 @@ class WhatsAppService {
    */
   async disconnectSession() {
     console.log('[Baileys Engine] Disconnecting WhatsApp session & purging auth tokens...');
+    this.manualDisconnect = true;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+
     try {
       if (this.sock) {
         try {
@@ -421,15 +1346,7 @@ class WhatsAppService {
       console.warn('[Baileys Logout Warning]', e.message);
     }
 
-    // Purge auth credentials directory completely
-    try {
-      if (fs.existsSync(this.authPath)) {
-        fs.rmSync(this.authPath, { recursive: true, force: true });
-        fs.mkdirSync(this.authPath, { recursive: true });
-      }
-    } catch (e) {
-      console.warn('[Baileys Auth Purge Warning]', e.message);
-    }
+    await this.clearAuthState();
 
     this.sessionStatus = 'DISCONNECTED';
     this.connectedPhone = null;
@@ -438,15 +1355,15 @@ class WhatsAppService {
     this.pairingCode = null;
     this.pairingPhone = null;
     this.connectedAt = null;
+    this.reconnectAttempts = 0;
 
-    // Immediately start fresh Baileys socket to stream a new QR code
-    this.initBaileys();
-
-    // Wait up to 5 seconds for new QR code
-    let attempts = 0;
-    while (!this.qrCodeData && attempts < 25) {
-      await new Promise(r => setTimeout(r, 200));
-      attempts++;
+    if (process.env.NODE_ENV !== 'test' && process.env.DISABLE_WA_AUTO_INIT !== 'true') {
+      this.initBaileys();
+      let attempts = 0;
+      while (!this.qrCodeData && attempts < 25) {
+        await new Promise((r) => setTimeout(r, 200));
+        attempts++;
+      }
     }
 
     return {

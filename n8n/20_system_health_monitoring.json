@@ -1,0 +1,93 @@
+{
+  "name": "20_System_Health_Monitoring",
+  "nodes": [
+    {
+      "id": "c0000000-0000-4000-8000-000000000001",
+      "name": "Every 5 Minutes Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 300],
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "minutes", "minutesInterval": 5 }]
+        }
+      }
+    },
+    {
+      "id": "c0000000-0000-4000-8000-000000000002",
+      "name": "Ping Vardan Health Endpoint",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [460, 300],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput",
+      "notes": "Why HTTP: Monitors Render/local backend uptime & keeps container warm",
+      "parameters": {
+        "method": "GET",
+        "url": "={{ ($env.VARDAN_BACKEND_URL || 'http://localhost:5000') + '/api/health-check' }}",
+        "options": { "timeout": 8000 }
+      }
+    },
+    {
+      "id": "c0000000-0000-4000-8000-000000000003",
+      "name": "Check Online Status",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [700, 220],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": false, "leftValue": "", "typeValidation": "loose" },
+          "conditions": [
+            {
+              "id": "cond-online",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "online",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "c0000000-0000-4000-8000-000000000004",
+      "name": "System Healthy",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [940, 140],
+      "parameters": {}
+    },
+    {
+      "id": "c0000000-0000-4000-8000-000000000005",
+      "name": "Log Outage Alert",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [940, 340],
+      "parameters": {}
+    }
+  ],
+  "connections": {
+    "Every 5 Minutes Trigger": {
+      "main": [[{ "node": "Ping Vardan Health Endpoint", "type": "main", "index": 0 }]]
+    },
+    "Ping Vardan Health Endpoint": {
+      "main": [
+        [{ "node": "Check Online Status", "type": "main", "index": 0 }],
+        [{ "node": "Log Outage Alert", "type": "main", "index": 0 }]
+      ]
+    },
+    "Check Online Status": {
+      "main": [
+        [{ "node": "System Healthy", "type": "main", "index": 0 }],
+        [{ "node": "Log Outage Alert", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata"
+  }
+}

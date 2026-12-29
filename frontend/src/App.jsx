@@ -20,6 +20,7 @@ import LabRadiologyPage from './pages/LabRadiologyPage';
 import ExpensesPage from './pages/ExpensesPage';
 import StaffPage from './pages/StaffPage';
 import ImportCenterPage from './pages/ImportCenterPage';
+import MessagesPage from './pages/MessagesPage';
 import CampaignsPage from './pages/CampaignsPage';
 import GoogleSheetsPage from './pages/GoogleSheetsPage';
 import ReportsPage from './pages/ReportsPage';
@@ -55,6 +56,7 @@ function DashboardLayout() {
             <Route path="/expenses" element={<ExpensesPage />} />
             <Route path="/staff" element={<StaffPage />} />
             <Route path="/imports" element={<ImportCenterPage />} />
+            <Route path="/messages" element={<MessagesPage />} />
             <Route path="/campaigns" element={<CampaignsPage />} />
             <Route path="/google-sheets" element={<GoogleSheetsPage />} />
             <Route path="/faqs" element={<FaqsPage />} />

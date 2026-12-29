@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Wallet, Plus, RefreshCw, Trash2, Tag, Calendar, UserCheck } from 'lucide-react';
 import api from '../services/api';
+import { getISTDateString } from '../utils/istDate';
 
 export default function ExpensesPage() {
   const [expenses, setExpenses] = useState([]);
@@ -12,21 +13,20 @@ export default function ExpensesPage() {
   const [amount, setAmount] = useState('');
   const [description, setDescription] = useState('');
   const [paymentMode, setPaymentMode] = useState('Cash');
-  const [approvedBy, setApprovedBy] = useState('Dr. Amit Sharma');
+  const [approvedBy, setApprovedBy] = useState('Dr. Naseeb Ali');
   const [submitting, setSubmitting] = useState(false);
 
   const [dateFilter, setDateFilter] = useState('all'); // 'all' | 'today' | 'yesterday' | 'custom'
-  const [customDate, setCustomDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [customDate, setCustomDate] = useState(() => getISTDateString(0));
 
   const fetchExpenses = async (filterMode = dateFilter, cDate = customDate) => {
     setLoading(true);
     let url = '/expenses';
     const params = [];
     if (filterMode === 'today') {
-      params.push(`date=${new Date().toISOString().split('T')[0]}`);
+      params.push(`date=${getISTDateString(0)}`);
     } else if (filterMode === 'yesterday') {
-      const yDate = new Date(Date.now() - 86400000).toISOString().split('T')[0];
-      params.push(`date=${yDate}`);
+      params.push(`date=${getISTDateString(-1)}`);
     } else if (filterMode === 'custom' && cDate) {
       params.push(`date=${cDate}`);
     }

@@ -1,0 +1,154 @@
+{
+  "name": "15_Human_Handoff_Router",
+  "nodes": [
+    {
+      "id": "b5555555-5555-4555-8555-555555555501",
+      "name": "Handoff Trigger Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 300],
+      "webhookId": "c5555555-5555-4555-8555-555555555501",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "vardan-handoff",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "b5555555-5555-4555-8555-555555555502",
+      "name": "Route Handoff Severity",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [480, 300],
+      "parameters": {
+        "mode": "rules",
+        "rules": {
+          "values": [
+            {
+              "outputKey": "Emergency",
+              "renameOutput": true,
+              "conditions": {
+                "options": { "caseSensitive": false, "leftValue": "", "typeValidation": "loose" },
+                "conditions": [
+                  {
+                    "id": "rule-emg",
+                    "leftValue": "={{ String($json.body?.reason || '').toLowerCase() }}",
+                    "rightValue": "emergency",
+                    "operator": { "type": "string", "operation": "contains" }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "outputKey": "Receptionist",
+              "renameOutput": true,
+              "conditions": {
+                "options": { "caseSensitive": false, "leftValue": "", "typeValidation": "loose" },
+                "conditions": [
+                  {
+                    "id": "rule-rec",
+                    "leftValue": "={{ String($json.body?.phone || '') }}",
+                    "rightValue": "",
+                    "operator": { "type": "string", "operation": "notEmpty" }
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "Invalid"
+        }
+      }
+    },
+    {
+      "id": "b5555555-5555-4555-8555-555555555503",
+      "name": "Notify Reception Staff WA",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [760, 220],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput",
+      "notes": "Why HTTP: Alerts Receptionist/Emergency WhatsApp desk number",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.VARDAN_BACKEND_URL || 'http://localhost:5000') + '/api/whatsapp/send' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Content-Type", "value": "application/json" },
+            { "name": "x-hospital-id", "value": "hosp_techhanu_001" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { phone: $env.STAFF_ALERT_PHONE || '918318141915', bypassOptOut: true, text: '🚨 VARDAN HANDOFF ALERT\\nPatient: ' + ($json.body?.phone || 'Unknown') + '\\nReason: ' + ($json.body?.reason || 'Staff help requested') } }}",
+        "options": { "timeout": 10000 }
+      }
+    },
+    {
+      "id": "b5555555-5555-4555-8555-555555555504",
+      "name": "Respond 200 Handled",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1020, 140],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success: true, status: 'staff_notified' } }}",
+        "options": { "responseCode": 200 }
+      }
+    },
+    {
+      "id": "b5555555-5555-4555-8555-555555555505",
+      "name": "Respond 502 Staff Notify Failed",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1020, 300],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { error: 'upstream_error', message: 'Failed to deliver staff handoff WhatsApp alert' } }}",
+        "options": { "responseCode": 502 }
+      }
+    },
+    {
+      "id": "b5555555-5555-4555-8555-555555555506",
+      "name": "Respond 400 Invalid Handoff",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [760, 420],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { error: 'validation_error', message: 'Missing patient phone in handoff webhook payload.' } }}",
+        "options": { "responseCode": 400 }
+      }
+    }
+  ],
+  "connections": {
+    "Handoff Trigger Webhook": {
+      "main": [[{ "node": "Route Handoff Severity", "type": "main", "index": 0 }]]
+    },
+    "Route Handoff Severity": {
+      "main": [
+        [{ "node": "Notify Reception Staff WA", "type": "main", "index": 0 }],
+        [{ "node": "Notify Reception Staff WA", "type": "main", "index": 0 }],
+        [{ "node": "Respond 400 Invalid Handoff", "type": "main", "index": 0 }]
+      ]
+    },
+    "Notify Reception Staff WA": {
+      "main": [
+        [{ "node": "Respond 200 Handled", "type": "main", "index": 0 }],
+        [{ "node": "Respond 502 Staff Notify Failed", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata"
+  }
+}

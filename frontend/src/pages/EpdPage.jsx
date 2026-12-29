@@ -26,7 +26,7 @@ export default function EpdPage() {
   const [broughtBy, setBroughtBy] = useState('108 Ambulance');
   const [triagePriority, setTriagePriority] = useState('Severe');
   const [symptoms, setSymptoms] = useState('');
-  const [attendingDoctor, setAttendingDoctor] = useState('Dr. Raj Kumar');
+  const [attendingDoctor, setAttendingDoctor] = useState('Dr. Naseeb Ali');
   const [vitals, setVitals] = useState('BP 110/70, HR 88, SpO2 96%');
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -77,7 +77,7 @@ export default function EpdPage() {
     setBroughtBy('108 Ambulance');
     setTriagePriority('Severe');
     setSymptoms('');
-    setAttendingDoctor('Dr. Raj Kumar');
+    setAttendingDoctor('Dr. Naseeb Ali');
     setVitals('BP 110/70, HR 88, SpO2 96%');
     setNotes('');
     setShowRegisterModal(true);

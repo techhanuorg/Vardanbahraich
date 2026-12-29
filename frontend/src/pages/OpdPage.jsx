@@ -5,6 +5,7 @@ import {
   Search, Calendar, IndianRupee, Sparkles
 } from 'lucide-react';
 import api from '../services/api';
+import { getISTDateString } from '../utils/istDate';
 
 export default function OpdPage() {
   const [appointments, setAppointments] = useState([]);
@@ -26,7 +27,7 @@ export default function OpdPage() {
   const [manualGender, setManualGender] = useState('Male');
   const [regPatientId, setRegPatientId] = useState('');
   const [regDoctorId, setRegDoctorId] = useState('');
-  const [regFee, setRegFee] = useState(400);
+  const [regFee, setRegFee] = useState(300);
   const [regPaymentMode, setRegPaymentMode] = useState('Cash');
   const [regChiefComplaint, setRegChiefComplaint] = useState('');
   const [regSendWhatsApp, setRegSendWhatsApp] = useState(true);
@@ -40,7 +41,7 @@ export default function OpdPage() {
   const [rxFollowupDays, setRxFollowupDays] = useState(7);
   const [rxSubmitting, setRxSubmitting] = useState(false);
 
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = getISTDateString(0);
 
   const fetchData = async (showLoading = false) => {
     if (showLoading) setLoading(true);
@@ -425,7 +426,7 @@ export default function OpdPage() {
                         </p>
                       </td>
                       <td className="py-2.5 px-3">
-                        <p className="font-semibold text-gray-900">{apt.doctor_name || 'Dr. Amit Sharma'}</p>
+                        <p className="font-semibold text-gray-900">{apt.doctor_name || 'Dr. Naseeb Ali'}</p>
                         <p className="text-[10px] text-gray-500">{apt.department_name || 'General Medicine'}</p>
                       </td>
                       <td className="py-2.5 px-3 font-mono font-medium text-gray-700">

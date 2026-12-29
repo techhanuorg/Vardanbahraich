@@ -2,7 +2,11 @@ const fs = require('fs');
 const path = require('path');
 const { all, run, syncMemoryCache, get } = require('./index');
 
-const BACKUP_FILE = path.resolve(__dirname, 'persistent_data_backup.json');
+const BACKUP_FILE = process.env.PERSISTENT_BACKUP_PATH
+  ? path.resolve(process.env.PERSISTENT_BACKUP_PATH)
+  : (process.env.SQLITE_DB_PATH
+      ? `${path.resolve(process.env.SQLITE_DB_PATH)}.backup.json`
+      : path.resolve(__dirname, 'persistent_data_backup.json'));
 
 /**
  * Baseline initial seed records so fresh deployments always have existing patient records.

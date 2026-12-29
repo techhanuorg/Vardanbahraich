@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { CreditCard, Plus, RefreshCw, Printer, CheckCircle2, Clock, AlertCircle, FileText, Calendar } from 'lucide-react';
 import api from '../services/api';
+import { getISTDateString } from '../utils/istDate';
 
 export default function BillingPage() {
   const [bills, setBills] = useState([]);
@@ -13,17 +14,17 @@ export default function BillingPage() {
   // Filter state
   const [statusFilter, setStatusFilter] = useState('all');
   const [dateFilter, setDateFilter] = useState('all'); // 'all' | 'today' | 'yesterday' | 'custom'
-  const [customDate, setCustomDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [customDate, setCustomDate] = useState(() => getISTDateString(0));
 
   // Create Bill Form
   const [patientName, setPatientName] = useState('');
   const [patientPhone, setPatientPhone] = useState('');
   const [billType, setBillType] = useState('OPD Consultation');
   const [items, setItems] = useState([
-    { name: 'Doctor Consultation Fee', price: 400, qty: 1 }
+    { name: 'Doctor Consultation Fee', price: 300, qty: 1 }
   ]);
   const [discountAmount, setDiscountAmount] = useState(0);
-  const [paidAmount, setPaidAmount] = useState(400);
+  const [paidAmount, setPaidAmount] = useState(300);
   const [paymentMode, setPaymentMode] = useState('Cash');
   const [submitting, setSubmitting] = useState(false);
 
@@ -37,10 +38,9 @@ export default function BillingPage() {
     let url = '/bills';
     const params = [];
     if (filterMode === 'today') {
-      params.push(`date=${new Date().toISOString().split('T')[0]}`);
+      params.push(`date=${getISTDateString(0)}`);
     } else if (filterMode === 'yesterday') {
-      const yDate = new Date(Date.now() - 86400000).toISOString().split('T')[0];
-      params.push(`date=${yDate}`);
+      params.push(`date=${getISTDateString(-1)}`);
     } else if (filterMode === 'custom' && cDate) {
       params.push(`date=${cDate}`);
     }

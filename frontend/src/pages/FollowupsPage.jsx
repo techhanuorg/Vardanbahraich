@@ -5,6 +5,7 @@ import {
   MessageSquare, UserPlus, Users
 } from 'lucide-react';
 import api from '../services/api';
+import { getISTDateString } from '../utils/istDate';
 
 export default function FollowupsPage() {
   const [activeTab, setActiveTab] = useState('Due Today');
@@ -212,8 +213,8 @@ export default function FollowupsPage() {
     }
   };
 
-  const todayStr = new Date().toISOString().split('T')[0];
-  const tomorrowStr = new Date(Date.now() + 86400000).toISOString().split('T')[0];
+  const todayStr = getISTDateString(0);
+  const tomorrowStr = getISTDateString(1);
 
   const filtered = followups.filter(f => {
     if (activeTab === 'Due Today') return f.followup_date === todayStr && f.status !== 'completed';
@@ -356,7 +357,7 @@ export default function FollowupsPage() {
                         </p>
                       </td>
                       <td className="py-2.5 px-3 font-medium text-gray-800">
-                        {f.doctor_name || 'Dr. Amit Sharma'}
+                        {f.doctor_name || 'Dr. Naseeb Ali'}
                       </td>
                       <td className="py-2.5 px-3">
                         <span className="font-mono text-xs font-bold text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded">
@@ -549,10 +550,10 @@ export default function FollowupsPage() {
                     ))
                   ) : (
                     <>
-                      <option value="doc_amit_sharma">Dr. Amit Sharma (General Physician)</option>
-                      <option value="doc_neha_verma">Dr. Neha Verma (Neurology)</option>
-                      <option value="doc_priya_gupta">Dr. Priya Gupta (Pediatrics)</option>
-                      <option value="doc_raj_kumar">Dr. Raj Kumar (Emergency)</option>
+                      <option value="doc_naseeb_ali">Dr. Naseeb Ali (General Physician)</option>
+                      <option value="doc_praveen_jha">Dr. Praveen Kumar Jha (Urology & Renal)</option>
+                      <option value="doc_ms_siddiqui">Dr. M. S. Siddiqui (Orthopedics)</option>
+                      <option value="doc_atul_pandey">Dr. Atul Kumar Pandey (Neurologist)</option>
                     </>
                   )}
                 </select>
@@ -568,8 +569,7 @@ export default function FollowupsPage() {
                       const days = Number(e.target.value);
                       setDurationDays(days);
                       if (days > 0) {
-                        const target = new Date(Date.now() + (days * 86400000));
-                        setCustomFollowupDate(target.toISOString().split('T')[0]);
+                        setCustomFollowupDate(getISTDateString(days));
                       }
                     }}
                     className="border border-gray-300 rounded px-2.5 py-1.5 text-xs bg-white w-full font-medium"
@@ -598,7 +598,7 @@ export default function FollowupsPage() {
                 <input
                   type="text"
                   value={reason}
-                  onChange={(e) => setNewReason ? setReason(e.target.value) : setReason(e.target.value)}
+                  onChange={(e) => setReason(e.target.value)}
                   className="border border-gray-300 rounded px-2.5 py-1.5 text-xs bg-white w-full"
                   placeholder="e.g. Doctor Visit Prescription Review, Blood Test Check"
                 />

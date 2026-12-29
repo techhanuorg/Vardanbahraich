@@ -175,6 +175,13 @@ class ImportService {
     let invalidCount = 0;
     let duplicateCount = 0;
 
+    const { all, run, syncMemoryCache } = require('../db');
+    let dbPatients = [];
+    try {
+      dbPatients = await all('SELECT * FROM patients WHERE hospital_id = ?', [hospitalId]);
+    } catch (e) {}
+    const allKnownPatients = dbPatients.length > 0 ? dbPatients : mockDb.patients.filter(p => p.hospital_id === hospitalId);
+
     const processedRows = rawRows.map((row, idx) => {
       // Normalize row keys using header dictionary
       const normalizedRow = {};
@@ -201,7 +208,9 @@ class ImportService {
         errorDetails = 'Invalid Indian phone number format';
         invalidCount++;
       } else {
-        const existingPatient = mockDb.patients.find(p => p.hospital_id === hospitalId && p.phone === phoneNorm.normalized);
+        const existingPatient =
+          allKnownPatients.find(p => p.phone === phoneNorm.normalized || p.phone === '+' + phoneNorm.normalized) ||
+          mockDb.patients.find(p => p.hospital_id === hospitalId && (p.phone === phoneNorm.normalized || p.phone === '+' + phoneNorm.normalized));
         if (existingPatient) {
           rowStatus = 'duplicate';
           errorDetails = `Patient phone already registered (${existingPatient.name})`;
@@ -283,7 +292,11 @@ class ImportService {
         row.status = 'imported';
         importedCount++;
       } else if (row.status === 'duplicate' && mergeDuplicates) {
-        const existingPatient = mockDb.patients.find(p => p.hospital_id === hospitalId && p.phone === row.normalized_data.phone);
+        let existingPatient = mockDb.patients.find(p => p.hospital_id === hospitalId && p.phone === row.normalized_data.phone);
+        if (!existingPatient) {
+          existingPatient = await PatientService.findByPhone(hospitalId, row.normalized_data.phone);
+          if (existingPatient) mockDb.patients.unshift(existingPatient);
+        }
         if (existingPatient) {
           if (!existingPatient.name || existingPatient.name === 'Unknown Patient' || existingPatient.name === 'vCard Contact') {
             if (row.normalized_data.name) existingPatient.name = row.normalized_data.name;
@@ -298,6 +311,14 @@ class ImportService {
             existingPatient.address = row.normalized_data.address;
           }
           existingPatient.updated_at = new Date();
+          try {
+            const { run, syncMemoryCache } = require('../db');
+            await run(
+              `UPDATE patients SET name = ?, age = ?, gender = ?, address = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND hospital_id = ?`,
+              [existingPatient.name, existingPatient.age, existingPatient.gender, existingPatient.address, existingPatient.id, hospitalId]
+            );
+            syncMemoryCache('patients');
+          } catch (e) {}
           row.status = 'merged';
           mergedCount++;
         }

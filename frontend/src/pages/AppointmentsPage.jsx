@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { Plus, List, Calendar as CalendarIcon, Filter, Clock, CheckCircle2, User, Eye, RefreshCw } from 'lucide-react';
 import api from '../services/api';
+import { getISTDateString } from '../utils/istDate';
 
 export default function AppointmentsPage() {
   const [appointments, setAppointments] = useState([]);
@@ -17,7 +18,7 @@ export default function AppointmentsPage() {
     age: 30,
     gender: 'Male',
     doctorId: '',
-    appointmentDate: new Date().toISOString().split('T')[0],
+    appointmentDate: getISTDateString(0),
     appointmentTime: '11:00:00'
   });
 
@@ -74,7 +75,7 @@ export default function AppointmentsPage() {
         age: 30,
         gender: 'Male',
         doctorId: '',
-        appointmentDate: new Date().toISOString().split('T')[0],
+        appointmentDate: getISTDateString(0),
         appointmentTime: '11:00:00'
       });
     } catch (err) {
@@ -84,7 +85,7 @@ export default function AppointmentsPage() {
     }
   };
 
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = getISTDateString(0);
   const filtered = appointments.filter(a => {
     if (timeFilter === 'Today' && a.appointment_date !== todayStr) return false;
     if (doctorFilter !== 'All' && a.doctor_id !== doctorFilter) return false;

@@ -141,7 +141,7 @@ export default function IpdPage() {
 
     if (doctors.length > 0) setSelectedDoctorId(doctors[0].id);
     setProvisionalDiagnosis('');
-    const expDate = new Date(Date.now() + 3 * 86400000).toISOString().split('T')[0];
+    const expDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(Date.now() + 3 * 86400000));
     setExpectedDischargeDate(expDate);
     setAdvanceDeposit(2000);
     setNotes('');
@@ -196,7 +196,7 @@ export default function IpdPage() {
       }
 
       const docObj = doctors.find(d => d.id === selectedDoctorId);
-      const doctorName = docObj ? docObj.name : 'Dr. Amit Sharma';
+      const doctorName = docObj ? docObj.name : 'Dr. Naseeb Ali';
 
       const admissionNotes = `IPD Admission | Diagnosis: ${provisionalDiagnosis || 'Clinical Observation'} | Consultant: ${doctorName} | Advance: ₹${advanceDeposit}`;
 

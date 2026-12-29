@@ -1,0 +1,132 @@
+{
+  "name": "17_Failed_WhatsApp_Queue_Retry",
+  "nodes": [
+    {
+      "id": "b7777777-7777-4777-8777-777777777701",
+      "name": "Every 15 Minutes Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 300],
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "minutes", "minutesInterval": 15 }]
+        }
+      }
+    },
+    {
+      "id": "b7777777-7777-4777-8777-777777777702",
+      "name": "Check WhatsApp Session Status",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, 300],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput",
+      "notes": "Why HTTP: Checks if Baileys socket is CONNECTED before flushing queue",
+      "parameters": {
+        "method": "GET",
+        "url": "={{ ($env.VARDAN_BACKEND_URL || 'http://localhost:5000') + '/api/whatsapp/status' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "x-hospital-id", "value": "hosp_techhanu_001" }]
+        },
+        "options": { "timeout": 10000 }
+      }
+    },
+    {
+      "id": "b7777777-7777-4777-8777-777777777703",
+      "name": "Is Socket Connected",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [680, 220],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": false, "leftValue": "", "typeValidation": "loose" },
+          "conditions": [
+            {
+              "id": "cond-connected",
+              "leftValue": "={{ $json.data?.status }}",
+              "rightValue": "CONNECTED",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b7777777-7777-4777-8777-777777777704",
+      "name": "Flush Outbound Queue",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [920, 140],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput",
+      "notes": "Why HTTP: Retries queued wa_outbound_queue records with rate limit safety",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.VARDAN_BACKEND_URL || 'http://localhost:5000') + '/api/whatsapp/flush-queue' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "x-hospital-id", "value": "hosp_techhanu_001" }]
+        },
+        "options": { "timeout": 30000 }
+      }
+    },
+    {
+      "id": "b7777777-7777-4777-8777-777777777705",
+      "name": "Queue Flushed Done",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [1160, 100],
+      "parameters": {}
+    },
+    {
+      "id": "b7777777-7777-4777-8777-777777777706",
+      "name": "Skip When Disconnected",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [920, 320],
+      "parameters": {}
+    },
+    {
+      "id": "b7777777-7777-4777-8777-777777777707",
+      "name": "Log Retry Error",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [1160, 260],
+      "parameters": {}
+    }
+  ],
+  "connections": {
+    "Every 15 Minutes Trigger": {
+      "main": [[{ "node": "Check WhatsApp Session Status", "type": "main", "index": 0 }]]
+    },
+    "Check WhatsApp Session Status": {
+      "main": [
+        [{ "node": "Is Socket Connected", "type": "main", "index": 0 }],
+        [{ "node": "Log Retry Error", "type": "main", "index": 0 }]
+      ]
+    },
+    "Is Socket Connected": {
+      "main": [
+        [{ "node": "Flush Outbound Queue", "type": "main", "index": 0 }],
+        [{ "node": "Skip When Disconnected", "type": "main", "index": 0 }]
+      ]
+    },
+    "Flush Outbound Queue": {
+      "main": [
+        [{ "node": "Queue Flushed Done", "type": "main", "index": 0 }],
+        [{ "node": "Log Retry Error", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata"
+  }
+}

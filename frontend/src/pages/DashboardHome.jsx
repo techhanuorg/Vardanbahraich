@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import WhatsAppConnectModal from '../components/WhatsAppConnectModal';
 import api from '../services/api';
+import { getISTDateString } from '../utils/istDate';
 
 export default function DashboardHome() {
   const [showWhatsAppModal, setShowWhatsAppModal] = useState(false);
@@ -21,7 +22,7 @@ export default function DashboardHome() {
   });
 
   const [selectedDateFilter, setSelectedDateFilter] = useState('today'); // 'today' | 'yesterday' | 'custom'
-  const [customDate, setCustomDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [customDate, setCustomDate] = useState(() => getISTDateString(0));
 
   const fetchSummary = async (showLoading = false, filterMode = null, specificDate = null) => {
     if (showLoading) setLoading(true);
@@ -30,8 +31,7 @@ export default function DashboardHome() {
     
     let url = '/dashboard/summary';
     if (mode === 'yesterday') {
-      const yDate = new Date(Date.now() - 86400000).toISOString().split('T')[0];
-      url += `?date=${yDate}`;
+      url += `?date=${getISTDateString(-1)}`;
     } else if (mode === 'custom' && dateVal) {
       url += `?date=${dateVal}`;
     }

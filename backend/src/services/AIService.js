@@ -1,4 +1,18 @@
-require('dotenv').config();
+const fs = require('fs');
+const path = require('path');
+const dotenv = require('dotenv');
+dotenv.config();
+if (process.env.NODE_ENV !== 'test') {
+  for (const envCandidate of [
+    path.resolve(__dirname, '../../.env'),
+    path.resolve(__dirname, '../../../save/api_keys.env'),
+    path.resolve(__dirname, '../../../save/.env')
+  ]) {
+    if (fs.existsSync(envCandidate)) {
+      dotenv.config({ path: envCandidate, override: false });
+    }
+  }
+}
 const axios = require('axios');
 const { normalizePhoneNumber } = require('../utils/phoneNormalizer');
 const HospitalInfoService = require('./HospitalInfoService');
@@ -7,41 +21,63 @@ const FaqService = require('./FaqService');
 
 class AIService {
   constructor() {
-    this.provider = process.env.AI_PROVIDER || 'openrouter';
-    this.primaryModel = process.env.AI_MODEL || 'openai/gpt-4o-mini';
+    this.provider = process.env.AI_PROVIDER || 'groq';
+    this.primaryModel = process.env.AI_MODEL || 'llama-3.3-70b-versatile';
+    this.groqModel = process.env.GROQ_MODEL || 'llama-3.3-70b-versatile';
+    this.groqWhisperModel = process.env.GROQ_WHISPER_MODEL || 'whisper-large-v3';
+    this.groqVisionModel = process.env.GROQ_VISION_MODEL || 'meta-llama/llama-4-scout-17b-16e-instruct';
+
+    this.groqKeyPool = [];
+    if (process.env.GROQ_API_KEY && !process.env.GROQ_API_KEY.startsWith('your_')) {
+      this.groqKeyPool.push(process.env.GROQ_API_KEY.trim());
+    }
+    if (process.env.GROQ_API_KEYS) {
+      for (const k of process.env.GROQ_API_KEYS.split(',')) {
+        if (k.trim() && !k.trim().startsWith('your_')) this.groqKeyPool.push(k.trim());
+      }
+    }
+    this.currentGroqKeyIndex = 0;
 
     this.geminiKeyPool = [];
+    if (process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.startsWith('AIzaSy')) {
+      this.geminiKeyPool.push(process.env.GEMINI_API_KEY.trim());
+    }
+    if (process.env.GEMINI_API_KEYS) {
+      for (const k of process.env.GEMINI_API_KEYS.split(',')) {
+        if (k.trim().startsWith('AIzaSy')) this.geminiKeyPool.push(k.trim());
+      }
+    }
     for (let i = 1; i <= 50; i++) {
       const key = process.env[`GEMINI_API_KEY_${i}`];
-      // Only accept real Google AI Studio keys (start with AIzaSy)
       if (key && key.startsWith('AIzaSy')) {
-        this.geminiKeyPool.push(key);
+        this.geminiKeyPool.push(key.trim());
       }
     }
     this.currentGeminiKeyIndex = 0;
 
     this.openrouterKeyPool = [];
+    if (process.env.OPENROUTER_API_KEY && !process.env.OPENROUTER_API_KEY.startsWith('your_')) {
+      this.openrouterKeyPool.push(process.env.OPENROUTER_API_KEY.trim());
+    }
+    if (process.env.OPENROUTER_API_KEYS) {
+      for (const k of process.env.OPENROUTER_API_KEYS.split(',')) {
+        if (k.trim() && !k.trim().startsWith('your_')) this.openrouterKeyPool.push(k.trim());
+      }
+    }
     for (let i = 1; i <= 50; i++) {
       const key = process.env[`OPENROUTER_API_KEY_${i}`];
       if (key && !key.startsWith('your_')) {
-        this.openrouterKeyPool.push(key);
+        this.openrouterKeyPool.push(key.trim());
       }
     }
-    if (this.openrouterKeyPool.length === 0) {
-      this.openrouterKeyPool = [
-        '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',
-        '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',
-        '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',
-        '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',
-        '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',
-        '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',
-        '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',
-        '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',
-        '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',
-        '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'
-      ];
-    }
     this.currentOpenrouterKeyIndex = 0;
+  }
+
+  getGroqApiKey() {
+    if (this.groqKeyPool.length === 0) return null;
+    const key = this.groqKeyPool[this.currentGroqKeyIndex];
+    this.currentGroqKeyIndex = (this.currentGroqKeyIndex + 1) % this.groqKeyPool.length;
+    return key;
   }
 
   getGeminiApiKey() {
@@ -96,8 +132,15 @@ class AIService {
       });
 
       if (docMatch) {
-        const isToday = input.includes('aaj') || (!input.includes('kal') && !input.includes('sunday') && !input.includes('monday') && !input.includes('tuesday') && !input.includes('wednesday') && !input.includes('thursday') && !input.includes('friday') && !input.includes('saturday'));
-        const targetDay = isToday ? kolkataInfo.dayName : (input.includes('kal') ? HospitalInfoService.getDayNameForDate(new Date(kolkataInfo.timestamp.getTime() + 86400000).toISOString().split('T')[0]) : kolkataInfo.dayName);
+        const weekdays = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+        const explicitDay = weekdays.find(d => input.includes(d));
+        const isToday = input.includes('aaj') || (!input.includes('kal') && !explicitDay);
+        const tomorrowDateKolkata = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(kolkataInfo.timestamp.getTime() + 86400000));
+        const targetDay = explicitDay
+          ? explicitDay.charAt(0).toUpperCase() + explicitDay.slice(1)
+          : isToday
+          ? kolkataInfo.dayName
+          : (input.includes('kal') ? HospitalInfoService.getDayNameForDate(tomorrowDateKolkata) : kolkataInfo.dayName);
         const isAvail = docMatch.available_days.some(day => day.toLowerCase() === targetDay.toLowerCase());
 
         let reply = '';
@@ -140,18 +183,21 @@ class AIService {
     // PRIORITY 2 — FAQ / KNOWLEDGE BASE SEARCH
     // -------------------------------------------------------------
     try {
+      const stopWords = new Set(['hai', 'hain', 'kya', 'kab', 'kaun', 'kaise', 'kahan', 'aap', 'the', 'for', 'and', 'are', 'you', 'this', 'that', 'mein', 'liye', 'aate', 'milenge', 'hota', 'hoti', 'doctor', 'hospital']);
       const activeFaqs = await FaqService.listFaqs(hospitalId, { status: 'active' });
       const matchedFaq = activeFaqs.find(f => {
         const q = f.question.toLowerCase();
         const ans = f.answer.toLowerCase();
-        const kwList = (f.keywords || '').toLowerCase().split(',').map(k => k.trim()).filter(Boolean);
-        
+        const kwList = (f.keywords || '').toLowerCase().split(',').map(k => k.trim()).filter(k => k.length >= 3);
+
         if (q.includes(input) || input.includes(q)) return true;
-        
-        const inputWords = input.split(/\s+/).filter(w => w.length >= 3);
-        const matchKeyword = kwList.some(kw => input.includes(kw));
+
+        const inputWords = input.split(/\s+/).filter(w => w.length >= 3 && !stopWords.has(w));
+        if (inputWords.length === 0) return false;
+
+        const matchKeyword = kwList.some(kw => new RegExp(`\\b${kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(input));
         const matchQuestionWord = inputWords.filter(w => q.includes(w) || ans.includes(w)).length >= 2;
-        
+
         return matchKeyword || matchQuestionWord;
       });
 
@@ -213,15 +259,17 @@ CRITICAL NO-HALLUCINATION RULE:
 
     let replyText = null;
     if (this.provider === 'openrouter') {
-      replyText = await this.callOpenRouter(userMessage, systemPrompt);
-      if (!replyText) {
-        replyText = await this.callGemini(userMessage, systemPrompt);
-      }
+      replyText = (await this.callOpenRouter(userMessage, systemPrompt))
+        || (await this.callGroq(userMessage, systemPrompt))
+        || (await this.callGemini(userMessage, systemPrompt));
+    } else if (this.provider === 'gemini') {
+      replyText = (await this.callGemini(userMessage, systemPrompt))
+        || (await this.callGroq(userMessage, systemPrompt))
+        || (await this.callOpenRouter(userMessage, systemPrompt));
     } else {
-      replyText = await this.callGemini(userMessage, systemPrompt);
-      if (!replyText) {
-        replyText = await this.callOpenRouter(userMessage, systemPrompt);
-      }
+      replyText = (await this.callGroq(userMessage, systemPrompt))
+        || (await this.callGemini(userMessage, systemPrompt))
+        || (await this.callOpenRouter(userMessage, systemPrompt));
     }
 
     if (!replyText) {
@@ -375,6 +423,172 @@ CRITICAL NO-HALLUCINATION RULE:
       rawExtracted: { name, phone, age, gender },
       isComplete: Boolean(name && age && gender)
     };
+  }
+
+  async callGroq(userMessage, systemPrompt) {
+    if (this.groqKeyPool.length === 0) return null;
+
+    for (let attempt = 0; attempt < Math.min(this.groqKeyPool.length, 3); attempt++) {
+      const apiKey = this.getGroqApiKey();
+      if (!apiKey) continue;
+
+      try {
+        const res = await axios.post(
+          'https://api.groq.com/openai/v1/chat/completions',
+          {
+            model: this.groqModel,
+            messages: [
+              { role: 'system', content: systemPrompt },
+              { role: 'user', content: userMessage }
+            ],
+            temperature: 0.2,
+            max_tokens: 450
+          },
+          {
+            headers: {
+              'Authorization': `Bearer ${apiKey}`,
+              'Content-Type': 'application/json'
+            },
+            timeout: 6000
+          }
+        );
+
+        const content = res.data?.choices?.[0]?.message?.content;
+        if (content && content.trim()) {
+          return content.trim();
+        }
+      } catch (err) {
+        // Rate limit or transient error: try next key or fallback provider
+      }
+    }
+    return null;
+  }
+
+  async transcribeAudioBuffer(audioBuffer, mimeType = 'audio/ogg') {
+    if (!audioBuffer || this.groqKeyPool.length === 0) return null;
+
+    const ext = mimeType.includes('mp4') || mimeType.includes('m4a')
+      ? 'm4a'
+      : mimeType.includes('mpeg') || mimeType.includes('mp3')
+      ? 'mp3'
+      : mimeType.includes('wav')
+      ? 'wav'
+      : mimeType.includes('webm')
+      ? 'webm'
+      : 'ogg';
+
+    for (let attempt = 0; attempt < Math.min(this.groqKeyPool.length, 3); attempt++) {
+      const apiKey = this.getGroqApiKey();
+      if (!apiKey) continue;
+
+      try {
+        const form = new FormData();
+        const blob = new Blob([audioBuffer], { type: mimeType || 'audio/ogg' });
+        form.append('file', blob, `voice_note.${ext}`);
+        form.append('model', this.groqWhisperModel);
+        form.append('temperature', '0');
+
+        const response = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+          method: 'POST',
+          headers: { 'Authorization': `Bearer ${apiKey}` },
+          body: form,
+          signal: AbortSignal.timeout(12000)
+        });
+
+        if (response.ok) {
+          const data = await response.json();
+          if (data && data.text && data.text.trim()) {
+            return data.text.trim();
+          }
+        }
+      } catch (err) {
+        // Try next key on failure
+      }
+    }
+    return null;
+  }
+
+  async analyzeImageBuffer(imageBuffer, mimeType = 'image/jpeg', caption = '') {
+    if (!imageBuffer) return null;
+    const base64Data = Buffer.isBuffer(imageBuffer)
+      ? imageBuffer.toString('base64')
+      : Buffer.from(imageBuffer).toString('base64');
+    const safeMime = mimeType && mimeType.startsWith('image/') ? mimeType : 'image/jpeg';
+
+    const visionPrompt = `You are Vardan Hospital Bahraich WhatsApp Assistant.
+Read this patient-sent image (prescription, lab report, OPD slip, or symptom photo).
+${caption ? `Patient caption: "${caption}"` : ''}
+Summarize clearly in concise Hinglish (Roman Hindi):
+- If it's a prescription/report: state patient name (if visible), test/medicine notes, and remind them not to self-medicate and confirm with Vardan Hospital doctor.
+- Never invent unreadable text or doctor names.
+- Offer option to book an OPD appointment or talk to reception (+91 83181 41915).`;
+
+    if (this.groqKeyPool.length > 0) {
+      for (let attempt = 0; attempt < Math.min(this.groqKeyPool.length, 3); attempt++) {
+        const apiKey = this.getGroqApiKey();
+        if (!apiKey) continue;
+
+        try {
+          const res = await axios.post(
+            'https://api.groq.com/openai/v1/chat/completions',
+            {
+              model: this.groqVisionModel,
+              messages: [
+                {
+                  role: 'user',
+                  content: [
+                    { type: 'text', text: visionPrompt },
+                    { type: 'image_url', image_url: { url: `data:${safeMime};base64,${base64Data}` } }
+                  ]
+                }
+              ],
+              temperature: 0.2,
+              max_tokens: 450
+            },
+            {
+              headers: {
+                'Authorization': `Bearer ${apiKey}`,
+                'Content-Type': 'application/json'
+              },
+              timeout: 12000
+            }
+          );
+
+          const text = res.data?.choices?.[0]?.message?.content;
+          if (text && text.trim()) return text.trim();
+        } catch (err) {
+          // Fallback to next key or Gemini
+        }
+      }
+    }
+
+    if (this.geminiKeyPool.length > 0) {
+      const apiKey = this.getGeminiApiKey();
+      if (apiKey) {
+        try {
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`;
+          const res = await axios.post(
+            url,
+            {
+              contents: [
+                {
+                  role: 'user',
+                  parts: [
+                    { text: visionPrompt },
+                    { inline_data: { mime_type: safeMime, data: base64Data } }
+                  ]
+                }
+              ]
+            },
+            { headers: { 'Content-Type': 'application/json' }, timeout: 12000 }
+          );
+          const text = res.data?.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (text && text.trim()) return text.trim();
+        } catch (err) {}
+      }
+    }
+
+    return null;
   }
 
   async callGemini(userMessage, systemPrompt) {

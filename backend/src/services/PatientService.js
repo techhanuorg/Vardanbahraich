@@ -74,8 +74,8 @@ class PatientService {
     const dob = patientData.date_of_birth || null;
     const gender = patientData.gender || 'unknown';
     const lang = patientData.preferred_language || 'hi';
-    const address = patientData.address || 'Bahraich';
-    const city = patientData.city || 'Bahraich';
+    const address = patientData.address !== undefined && patientData.address !== null ? patientData.address : 'Bahraich';
+    const city = patientData.city !== undefined && patientData.city !== null ? patientData.city : 'Bahraich';
     const source = patientData.source || 'whatsapp';
     const consent = patientData.consent_status || 'opted_in';
     const notes = patientData.notes || '';
@@ -86,9 +86,12 @@ class PatientService {
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [patientId, hospitalId, patientCode, name, normalizedPhone, altPhone, age, gender, lang, address, city, source, consent, notes]
       );
-      syncMemoryCache();
 
       const created = await get('SELECT * FROM patients WHERE id = ?', [patientId]);
+      if (created && !mockDb.patients.some((p) => p.id === created.id)) {
+        mockDb.patients.unshift(created);
+      }
+      syncMemoryCache('patients');
       try {
         const GoogleSheetsService = require('./GoogleSheetsService');
         GoogleSheetsService.syncPatient(created).catch(() => {});
@@ -208,6 +211,94 @@ class PatientService {
       if (!patient) return null;
       return { patient, appointments: [], followups: [], timeline: [] };
     }
+  }
+
+  async setConsentStatus(hospitalId, rawPhone, consentStatus = 'opted_out') {
+    const norm = normalizePhoneNumber(rawPhone);
+    const searchPhone = norm.valid ? norm.normalized : String(rawPhone || '').replace(/[^\d]/g, '');
+    const last10 = searchPhone.slice(-10);
+    const nowIso = new Date().toISOString();
+    const optOutAt = consentStatus === 'opted_out' ? nowIso : null;
+
+    if (!last10 || last10.length < 10) return { updated: 0 };
+
+    let updated = 0;
+    try {
+      const candidates = await all(
+        `SELECT id, phone FROM patients WHERE hospital_id = ?`,
+        [hospitalId]
+      );
+      for (const row of candidates) {
+        const pNorm = normalizePhoneNumber(row.phone);
+        const pDigits = pNorm.valid ? pNorm.normalized : String(row.phone || '').replace(/[^\d]/g, '');
+        if (pDigits.slice(-10) === last10) {
+          await run(
+            `UPDATE patients SET consent_status = ?, wa_opt_out_at = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND hospital_id = ?`,
+            [consentStatus, optOutAt, row.id, hospitalId]
+          );
+          updated++;
+        }
+      }
+
+      if (consentStatus === 'opted_out') {
+        const allPending = await all(
+          `SELECT id, phone FROM campaign_recipients WHERE hospital_id = ? AND status IN ('pending', 'deferred')`,
+          [hospitalId]
+        );
+        for (const cr of allPending) {
+          const crDigits = String(cr.phone || '').replace(/[^\d]/g, '');
+          if (crDigits.slice(-10) === last10) {
+            await run(
+              `UPDATE campaign_recipients SET status = 'opted_out', last_error = 'Patient sent STOP opt-out' WHERE id = ?`,
+              [cr.id]
+            );
+          }
+        }
+      }
+
+      syncMemoryCache('patients');
+      syncMemoryCache('campaign_recipients');
+      const { scheduleSavePersistentBackup } = require('../db/persistent_backup');
+      scheduleSavePersistentBackup();
+    } catch (e) {
+      console.warn('[PatientService.setConsentStatus Error]', e.message);
+    }
+
+    for (const p of mockDb.patients) {
+      if (p.hospital_id === hospitalId) {
+        const pDigits = String(p.phone || '').replace(/[^\d]/g, '');
+        if (pDigits.slice(-10) === last10) {
+          p.consent_status = consentStatus;
+          p.wa_opt_out_at = optOutAt;
+        }
+      }
+    }
+
+    return { updated, consent_status: consentStatus, phone: searchPhone };
+  }
+
+  async isOptedOut(hospitalId, rawPhone) {
+    const norm = normalizePhoneNumber(rawPhone);
+    const searchPhone = norm.valid ? norm.normalized : String(rawPhone || '').replace(/[^\d]/g, '');
+    const last10 = searchPhone.slice(-10);
+    if (!last10 || last10.length < 10) return false;
+
+    try {
+      const candidates = await all(
+        `SELECT phone, consent_status FROM patients WHERE hospital_id = ? AND consent_status = 'opted_out'`,
+        [hospitalId]
+      );
+      if (candidates.some((p) => String(p.phone || '').replace(/[^\d]/g, '').slice(-10) === last10)) {
+        return true;
+      }
+    } catch (e) {}
+
+    return mockDb.patients.some(
+      (p) =>
+        p.hospital_id === hospitalId &&
+        p.consent_status === 'opted_out' &&
+        String(p.phone || '').replace(/[^\d]/g, '').slice(-10) === last10
+    );
   }
 
   async deletePatient(hospitalId, patientId) {
