@@ -1,55 +1,87 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { Building2, Lock, ArrowRight, Activity } from 'lucide-react';
+import { Lock, ArrowRight, AlertCircle, Cross } from 'lucide-react';
 
 export default function LoginPage() {
   const { login } = useAuth();
-  const [email, setEmail] = useState('admin@techhanuhospital.com');
-  const [password, setPassword] = useState('HospitalAdmin@2026');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    document.title = 'Login — Vardan Hospital Bahraich';
+  }, []);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    setErrorMsg('');
     setLoading(true);
-    await login(email, password);
+    const res = await login(username, password);
+    if (!res?.success) {
+      setErrorMsg(res?.message || 'Invalid username or password');
+    }
     setLoading(false);
   };
 
   return (
-    <div className="min-h-screen bg-[#f0f0f1] flex items-center justify-center p-4">
-      <div className="max-w-md w-full bg-white border border-[#c3c4c7] rounded-sm p-6 shadow-md space-y-6">
-        {/* WordPress Style Header */}
-        <div className="text-center space-y-2 border-b border-[#c3c4c7] pb-4">
-          <div className="w-12 h-12 bg-[#2271b1] text-white flex items-center justify-center font-bold text-xl rounded mx-auto shadow-xs">
-            T
+    <main className="min-h-screen bg-[#f8fafc] flex items-center justify-center p-4">
+      <div className="max-w-md w-full bg-white border border-gray-300 rounded-lg p-6 shadow-md space-y-6">
+        {/* Hospital Header */}
+        <div className="text-center space-y-2 border-b border-gray-200 pb-4">
+          <div className="w-12 h-12 bg-blue-700 text-white flex items-center justify-center font-bold rounded-xl mx-auto shadow-sm">
+            <Cross className="w-6 h-6" aria-hidden="true" />
           </div>
-          <h2 className="text-xl font-bold text-[#2c3338] tracking-tight">TECHHANU HOSPITAL</h2>
-          <p className="text-xs text-gray-500">WhatsApp Automation & Management Platform</p>
+          <h1 className="text-xl font-bold text-blue-800 tracking-tight leading-unitless">
+            VARDAN HOSPITAL
+          </h1>
+          <p className="text-xs text-gray-700 font-medium leading-unitless">
+            Bahraich, <abbr title="Uttar Pradesh" className="no-underline">UP</abbr> — Hospital &amp; WhatsApp Management System
+          </p>
         </div>
+
+        {/* Error Message */}
+        {errorMsg && (
+          <div
+            role="alert"
+            className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-md text-xs flex items-center gap-2"
+          >
+            <AlertCircle className="w-4 h-4 text-rose-800 shrink-0" aria-hidden="true" />
+            <span>{errorMsg}</span>
+          </div>
+        )}
 
         {/* Login Form */}
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-xs font-semibold text-[#2c3338] mb-1">Username or Email Address</label>
+            <label htmlFor="login-username" className="block text-xs font-semibold text-gray-900 mb-1">
+              Username
+            </label>
             <input
-              type="email"
+              id="login-username"
+              type="text"
               required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="wp-input"
-              placeholder="admin@techhanuhospital.com"
+              autoComplete="username"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              className="admin-input text-sm"
+              placeholder="Enter username"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-[#2c3338] mb-1">Password</label>
+            <label htmlFor="login-password" className="block text-xs font-semibold text-gray-900 mb-1">
+              Password
+            </label>
             <input
+              id="login-password"
               type="password"
               required
+              autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="wp-input"
-              placeholder="••••••••••••"
+              className="admin-input text-sm"
+              placeholder="Enter password"
             />
           </div>
 
@@ -57,22 +89,15 @@ export default function LoginPage() {
             <button
               type="submit"
               disabled={loading}
-              className="wp-button-primary w-full py-2 flex items-center justify-center gap-2 text-sm"
+              className="btn-primary w-full py-2.5 justify-center text-sm"
             >
-              {loading ? 'Authenticating...' : 'Log In to Hospital Admin'} <ArrowRight className="w-4 h-4" />
+              <Lock className="w-4 h-4" aria-hidden="true" />
+              {loading ? 'Signing in...' : 'Log In to Hospital Admin'}
+              <ArrowRight className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
         </form>
-
-        {/* Quick Credentials Info Box */}
-        <div className="p-3 bg-blue-50/70 border border-blue-200 rounded text-xs text-[#2c3338] space-y-1">
-          <p className="font-bold text-[#2271b1] flex items-center gap-1">
-            <Lock className="w-3.5 h-3.5" /> Demo Login Credentials:
-          </p>
-          <p>• <b>Hospital Admin</b>: <code>admin@techhanuhospital.com</code></p>
-          <p>• <b>Password</b>: <code>HospitalAdmin@2026</code></p>
-        </div>
       </div>
-    </div>
+    </main>
   );
 }

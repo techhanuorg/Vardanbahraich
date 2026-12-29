@@ -481,6 +481,25 @@ async function bootstrapDatabase() {
       );
     }
 
+    // 1b. Ensure active Vardan Hospital admin user exists (and retire legacy demo user credentials)
+    const VARDAN_ADMIN_HASH = '$2a$10$EFTJbRPNhPs6c4GtMHccA./IJqmai5D/eRIr.jE00OlD57kFwEDLW';
+    const existingAdmin = await get('SELECT * FROM users WHERE id = ?', ['usr_hosp_admin']);
+    if (!existingAdmin) {
+      await run(
+        `INSERT OR IGNORE INTO users (id, hospital_id, name, email, phone, password_hash, role, status)
+         VALUES ('usr_hosp_admin', 'hosp_techhanu_001', 'Vardan Hospital Admin', 'vardan', '+918318141915', ?, 'HOSPITAL_ADMIN', 'active')`,
+        [VARDAN_ADMIN_HASH]
+      );
+    } else if (existingAdmin.email === 'admin@techhanuhospital.com') {
+      await run(
+        `UPDATE users SET name = 'Vardan Hospital Admin', email = 'vardan', password_hash = ?, status = 'active' WHERE id = 'usr_hosp_admin'`,
+        [VARDAN_ADMIN_HASH]
+      );
+    }
+    await run(
+      `UPDATE users SET status = 'inactive' WHERE id = 'usr_super_admin' AND email = 'superadmin@techhanu.com'`
+    );
+
     // 2. Ensure departments exist
     const deptRows = await all('SELECT id FROM departments WHERE hospital_id = ?', ['hosp_techhanu_001']);
     if (!deptRows || deptRows.length === 0) {

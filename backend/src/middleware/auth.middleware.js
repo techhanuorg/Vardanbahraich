@@ -20,9 +20,9 @@ function authenticateToken(req, res, next) {
     req.user = {
       id: 'usr_hosp_admin',
       hospital_id: req.headers['x-hospital-id'] || process.env.DEFAULT_HOSPITAL_ID || 'hosp_techhanu_001',
-      email: 'admin@techhanuhospital.com',
+      email: 'vardan',
       role: req.headers['x-user-role'] || 'HOSPITAL_ADMIN',
-      name: 'Dr. Rajesh Verma'
+      name: 'Vardan Hospital Admin'
     };
     return next();
   }
@@ -38,9 +38,9 @@ function authenticateToken(req, res, next) {
       req.user = {
         id: 'usr_hosp_admin',
         hospital_id: req.headers['x-hospital-id'] || process.env.DEFAULT_HOSPITAL_ID || 'hosp_techhanu_001',
-        email: 'admin@techhanuhospital.com',
+        email: 'vardan',
         role: req.headers['x-user-role'] || 'HOSPITAL_ADMIN',
-        name: 'Dr. Rajesh Verma'
+        name: 'Vardan Hospital Admin'
       };
       return next();
     }

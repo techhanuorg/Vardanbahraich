@@ -21,30 +21,26 @@ const AlertService = require('../services/AlertService');
 
 // --- AUTH CONTROLLERS ---
 async function login(req, res) {
-  const { email, password } = req.body || {};
-  if (!email) {
-    return res.status(400).json({ success: false, error: { code: 'BAD_REQUEST', message: 'Email is required' } });
+  const { email, username, password } = req.body || {};
+  const identifier = String(username || email || '').trim().toLowerCase();
+  if (!identifier || !password) {
+    return res.status(400).json({ success: false, error: { code: 'BAD_REQUEST', message: 'Username and password are required' } });
   }
 
-  let user = mockDb.users.find(u => u.email === email);
+  let user = mockDb.users.find(
+    u => String(u.email || '').trim().toLowerCase() === identifier && (u.status || 'active') === 'active'
+  );
   try {
     if (!user) {
-      user = await get('SELECT * FROM users WHERE email = ? LIMIT 1', [email]);
+      user = await get(
+        "SELECT * FROM users WHERE LOWER(email) = ? AND COALESCE(status, 'active') = 'active' LIMIT 1",
+        [identifier]
+      );
     }
   } catch (e) {}
 
-  if (!user && process.env.REQUIRE_AUTH !== 'true' && (email === 'admin@techhanuhospital.com' || email === 'superadmin@techhanu.com')) {
-    user = {
-      id: email === 'superadmin@techhanu.com' ? 'usr_super_admin' : 'usr_hosp_admin',
-      hospital_id: 'hosp_techhanu_001',
-      name: email === 'superadmin@techhanu.com' ? 'Super Admin' : 'Dr. Rajesh Verma',
-      email,
-      role: email === 'superadmin@techhanu.com' ? 'SUPER_ADMIN' : 'HOSPITAL_ADMIN'
-    };
-  }
-
   if (!user) {
-    return res.status(401).json({ success: false, error: { code: 'INVALID_CREDENTIALS', message: 'Invalid email or password' } });
+    return res.status(401).json({ success: false, error: { code: 'INVALID_CREDENTIALS', message: 'Invalid username or password' } });
   }
 
   const hasValidBcryptHash =
@@ -52,12 +48,8 @@ async function login(req, res) {
     /^\$2[aby]\$\d{2}\$/.test(user.password_hash) &&
     user.password_hash.length === 60;
 
-  if (hasValidBcryptHash) {
-    if (!password || !bcrypt.compareSync(password, user.password_hash)) {
-      return res.status(401).json({ success: false, error: { code: 'INVALID_CREDENTIALS', message: 'Invalid email or password' } });
-    }
-  } else if (process.env.REQUIRE_AUTH === 'true' && !password) {
-    return res.status(401).json({ success: false, error: { code: 'INVALID_CREDENTIALS', message: 'Password is required' } });
+  if (!hasValidBcryptHash || !bcrypt.compareSync(String(password), user.password_hash)) {
+    return res.status(401).json({ success: false, error: { code: 'INVALID_CREDENTIALS', message: 'Invalid username or password' } });
   }
 
   const token = jwt.sign(

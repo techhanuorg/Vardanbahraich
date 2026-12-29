@@ -1,12 +1,14 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
-import { Bell, Search, Smartphone, Menu, Download } from 'lucide-react';
+import { Bell, Search, Smartphone, Menu, Download, LogOut } from 'lucide-react';
 import WhatsAppConnectModal from './WhatsAppConnectModal';
 import InstallAppModal from './InstallAppModal';
 import { usePwaInstall } from '../utils/usePwaInstall';
+import { useAuth } from '../context/AuthContext';
 
 export default function Header({ onOpenSidebar }) {
   const location = useLocation();
+  const { user, logout } = useAuth();
   const [showWhatsAppModal, setShowWhatsAppModal] = useState(false);
   const [showInstallModal, setShowInstallModal] = useState(false);
   const whatsappBtnRef = useRef(null);
@@ -129,15 +131,26 @@ export default function Header({ onOpenSidebar }) {
             <span className="absolute top-1 right-1 w-2 h-2 bg-rose-700 rounded-full" aria-hidden="true"></span>
           </button>
 
-          {/* User Profile Avatar Widget */}
-          <div className="hidden sm:flex items-center space-x-2.5 pl-2 border-l border-gray-200">
-            <div className="w-8 h-8 bg-blue-700 text-white font-bold rounded-full flex items-center justify-center text-xs shadow-sm">
-              A
+          {/* User Profile Avatar Widget & Logout */}
+          <div className="flex items-center space-x-2 pl-2 border-l border-gray-200">
+            <div className="hidden sm:flex items-center space-x-2.5">
+              <div className="w-8 h-8 bg-blue-700 text-white font-bold rounded-full flex items-center justify-center text-xs shadow-sm uppercase">
+                {(user?.email || 'V')[0]}
+              </div>
+              <div className="text-left">
+                <p className="text-xs font-bold text-gray-900 leading-unitless">{user?.email || 'vardan'}</p>
+                <p className="text-xs text-gray-700 leading-unitless">Hospital Administrator</p>
+              </div>
             </div>
-            <div className="text-left">
-              <p className="text-xs font-bold text-gray-900 leading-unitless">Admin</p>
-              <p className="text-xs text-gray-700 leading-unitless">Hospital Administrator</p>
-            </div>
+            <button
+              type="button"
+              onClick={logout}
+              className="text-gray-700 hover:text-rose-800 p-1.5 rounded-md hover:bg-gray-100"
+              title="Log out"
+              aria-label="Log out"
+            >
+              <LogOut className="w-4 h-4" aria-hidden="true" />
+            </button>
           </div>
         </div>
       </header>

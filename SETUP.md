@@ -37,7 +37,6 @@ Dashboard UI will be available at `http://localhost:3000`.
 
 ---
 
-## Default Login Credentials
+## Login Credentials
 
-- **Hospital Admin**: `admin@techhanuhospital.com` / `HospitalAdmin@2026`
-- **Super Admin**: `superadmin@techhanu.com` / `HospitalAdmin@2026`
+- **Hospital Admin Username**: `vardan` (password stored as a bcrypt hash in the `users` table)

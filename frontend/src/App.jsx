@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import Sidebar from './components/Sidebar';
 import Header from './components/Header';
+import LoginPage from './pages/LoginPage';
 
 import DashboardHome from './pages/DashboardHome';
 import OpdPage from './pages/OpdPage';
@@ -31,7 +32,7 @@ import HelpDeskPage from './pages/HelpDeskPage';
 function DashboardLayout() {
   const { user } = useAuth();
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-  if (!user) return <Navigate to="/" replace />;
+  if (!user) return <LoginPage />;
 
   return (
     <div className="flex min-h-screen bg-[#f8fafc] overflow-x-hidden">
