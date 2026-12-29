@@ -1,12 +1,28 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
-import { Bell, Search, Smartphone, Menu } from 'lucide-react';
+import { Bell, Search, Smartphone, Menu, Download } from 'lucide-react';
 import WhatsAppConnectModal from './WhatsAppConnectModal';
+import InstallAppModal from './InstallAppModal';
+import { usePwaInstall } from '../utils/usePwaInstall';
 
 export default function Header({ onOpenSidebar }) {
   const location = useLocation();
   const [showWhatsAppModal, setShowWhatsAppModal] = useState(false);
+  const [showInstallModal, setShowInstallModal] = useState(false);
   const whatsappBtnRef = useRef(null);
+  const installBtnRef = useRef(null);
+  const { canPromptNative, isStandalone, platform, promptInstall } = usePwaInstall();
+
+  const handleInstallClick = async () => {
+    if (canPromptNative) {
+      const res = await promptInstall();
+      if (res.outcome === 'manual') {
+        setShowInstallModal(true);
+      }
+    } else {
+      setShowInstallModal(true);
+    }
+  };
 
   const getPageTitle = () => {
     const path = location.pathname;
@@ -59,6 +75,21 @@ export default function Header({ onOpenSidebar }) {
 
         {/* Right Controls */}
         <div className="flex items-center flex-wrap gap-2 sm:gap-3 min-w-0 max-w-full">
+          {/* PWA Install App Button (Desktop, Laptop & Phone) */}
+          {!isStandalone && (
+            <button
+              ref={installBtnRef}
+              type="button"
+              onClick={handleInstallClick}
+              className="btn-secondary py-1.5 px-2.5 sm:px-3 text-xs shrink-0"
+              title="Install Vardan Hospital App on Desktop or Phone"
+              aria-label="Install App"
+            >
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">Install App</span>
+            </button>
+          )}
+
           {/* WhatsApp Connect Button */}
           <button
             ref={whatsappBtnRef}
@@ -116,6 +147,14 @@ export default function Header({ onOpenSidebar }) {
         isOpen={showWhatsAppModal}
         onClose={() => setShowWhatsAppModal(false)}
         returnFocusRef={whatsappBtnRef}
+      />
+
+      {/* PWA Install Instructions Modal (iOS / Fallback Desktop/Mobile) */}
+      <InstallAppModal
+        isOpen={showInstallModal}
+        onClose={() => setShowInstallModal(false)}
+        platform={platform}
+        returnFocusRef={installBtnRef}
       />
     </>
   );
