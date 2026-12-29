@@ -51,7 +51,8 @@ a:hover {
 }
 
 /* Primary Button */
-.btn-primary {
+.btn-primary,
+.wp-button-primary {
   background-color: #2563eb;
   color: #ffffff;
   border: 1px solid #1d4ed8;
@@ -61,12 +62,13 @@ a:hover {
   font-weight: 600;
   cursor: pointer;
   display: inline-flex;
-  items-center: center;
+  align-items: center;
   gap: 6px;
   transition: background-color 0.15s ease;
 }
 
-.btn-primary:hover {
+.btn-primary:hover,
+.wp-button-primary:hover {
   background-color: #1d4ed8;
 }
 
@@ -81,7 +83,7 @@ a:hover {
   font-weight: 600;
   cursor: pointer;
   display: inline-flex;
-  items-center: center;
+  align-items: center;
   gap: 6px;
   transition: background-color 0.15s ease;
 }
@@ -101,7 +103,7 @@ a:hover {
   font-weight: 600;
   cursor: pointer;
   display: inline-flex;
-  items-center: center;
+  align-items: center;
   gap: 6px;
 }
 
@@ -140,7 +142,7 @@ a:hover {
   color: #4b5563;
   font-weight: 600;
   text-transform: uppercase;
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0.05em;
   padding: 10px 14px;
   border-bottom: 1px solid #e5e7eb;
@@ -166,7 +168,7 @@ a:hover {
   align-items: center;
   padding: 2px 8px;
   border-radius: 4px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   line-height: 1.4;
 }

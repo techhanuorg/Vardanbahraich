@@ -1,17 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { 
-  Users, Calendar, Clock, MessageSquare, CheckCircle2, AlertCircle, 
-  Smartphone, RefreshCw, Activity, Heart, Shield, BedDouble, 
-  TrendingUp, TrendingDown, ArrowUpRight, IndianRupee, Layers, ChevronRight,
-  Wallet
+  Users, Calendar, Clock, 
+  RefreshCw, Activity, BedDouble, 
+  TrendingUp, TrendingDown, IndianRupee, Layers, ChevronRight,
+  Wallet, Check
 } from 'lucide-react';
-import WhatsAppConnectModal from '../components/WhatsAppConnectModal';
 import api from '../services/api';
 import { getISTDateString } from '../utils/istDate';
 
 export default function DashboardHome() {
-  const [showWhatsAppModal, setShowWhatsAppModal] = useState(false);
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
   const [hoveredVitalIdx, setHoveredVitalIdx] = useState(null);
@@ -120,11 +118,26 @@ export default function DashboardHome() {
 
   // SVG Chart Dimensions & Calculations
   const chartWidth = 700;
-  const chartHeight = 160;
-  const paddingX = 40;
-  const paddingY = 25;
+  const chartHeight = 172;
+  const paddingX = 54;
+  const paddingY = 24;
   const plotWidth = chartWidth - paddingX * 2;
   const plotHeight = chartHeight - paddingY * 2;
+
+  const activeMetricConfigs = [
+    visibleVitals.heartRate && { key: 'heartRate', min: 50, max: 110, unit: 'bpm' },
+    visibleVitals.bloodPressure && { key: 'bloodPressure', min: 90, max: 150, unit: 'mmHg' },
+    visibleVitals.spo2 && { key: 'spo2', min: 85, max: 100, unit: '%' }
+  ].filter(Boolean);
+  const singleMetric = activeMetricConfigs.length === 1 ? activeMetricConfigs[0] : null;
+  const yAxisTicks = [0, 0.25, 0.5, 0.75, 1];
+  const formatYAxisTick = (ratio) => {
+    if (singleMetric) {
+      const val = Math.round(singleMetric.min + ratio * (singleMetric.max - singleMetric.min));
+      return `${val}${singleMetric.unit === '%' ? '%' : ''}`;
+    }
+    return `${Math.round(ratio * 100)}%`;
+  };
 
   // Normalization helpers for 3 metrics:
   // Heart Rate: 50 - 110 bpm
@@ -155,72 +168,71 @@ export default function DashboardHome() {
   return (
     <div className="space-y-4">
       {/* Dashboard Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-2 border-b border-[#e5e7eb]">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-2 border-b border-gray-200">
         <div>
           <div className="flex items-center gap-2">
-            <h2 className="text-2xl font-bold text-[#111827]">Hospital Dashboard</h2>
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+            <h2 className="text-2xl font-bold text-gray-900">Hospital Dashboard</h2>
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse" aria-hidden="true"></span>
               Live 24x7 System
             </span>
           </div>
-          <p className="text-xs text-[#6b7280] mt-0.5">Vardan Hospital Bahraich real-time clinical activity, beds & appointments.</p>
+          <p className="text-xs text-gray-600 mt-0.5">Vardan Hospital Bahraich real-time clinical activity, beds & appointments.</p>
         </div>
 
         <div className="flex items-center space-x-2 mt-2 sm:mt-0">
-          <button onClick={() => fetchSummary(true)} className="btn-secondary text-xs flex items-center gap-1">
-            <RefreshCw className="w-3.5 h-3.5" /> Refresh
-          </button>
-          <button 
-            onClick={() => setShowWhatsAppModal(true)}
-            className="wp-button-primary flex items-center gap-1.5 text-xs"
-          >
-            <Smartphone className="w-4 h-4" /> Link WhatsApp Device
+          <button type="button" onClick={() => fetchSummary(true)} className="btn-secondary text-xs">
+            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" /> Refresh
           </button>
         </div>
       </div>
 
       {/* Financial & Activity Date Filter Bar (Custom Date Selection & Data Persistence) */}
-      <div className="bg-white rounded-xl border border-gray-200 p-3 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
+      <div className="bg-white rounded-xl border border-gray-200 p-3 flex flex-wrap items-center justify-between gap-3 shadow-sm">
         <div className="flex items-center gap-2">
-          <Calendar className="w-4 h-4 text-blue-600" />
+          <Calendar className="w-4 h-4 text-blue-700" aria-hidden="true" />
           <span className="text-xs font-semibold text-gray-700">Financial & Activity Date:</span>
           <span className="text-xs font-bold text-gray-900 bg-blue-50 border border-blue-200 px-2.5 py-1 rounded-md">
             {metrics.selectedDate || 'Today'}
           </span>
-          <span className="text-[11px] text-emerald-600 font-medium hidden md:inline">
+          <span className="text-xs text-emerald-700 font-medium hidden md:inline">
             • Data is permanently stored & never deleted
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => handleSelectDateFilter('today')}
-            className={`px-3 py-1 text-xs font-semibold rounded-md border transition-colors ${
-              selectedDateFilter === 'today'
-                ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
-                : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'
-            }`}
-          >
-            Today
-          </button>
-          <button
-            onClick={() => handleSelectDateFilter('yesterday')}
-            className={`px-3 py-1 text-xs font-semibold rounded-md border transition-colors ${
-              selectedDateFilter === 'yesterday'
-                ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
-                : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'
-            }`}
-          >
-            Yesterday
-          </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-md bg-gray-100 p-0.5 border border-gray-200" role="group" aria-label="Quick date filters">
+            <button
+              type="button"
+              onClick={() => handleSelectDateFilter('today')}
+              className={`px-3 py-1 text-xs font-semibold rounded transition-colors ${
+                selectedDateFilter === 'today'
+                  ? 'bg-white text-blue-700 shadow-sm'
+                  : 'text-gray-700 hover:text-gray-900'
+              }`}
+            >
+              Today
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSelectDateFilter('yesterday')}
+              className={`px-3 py-1 text-xs font-semibold rounded transition-colors ${
+                selectedDateFilter === 'yesterday'
+                  ? 'bg-white text-blue-700 shadow-sm'
+                  : 'text-gray-700 hover:text-gray-900'
+              }`}
+            >
+              Yesterday
+            </button>
+          </div>
           <div className="flex items-center gap-1.5 pl-2 border-l border-gray-200">
-            <span className="text-xs text-gray-500 font-medium">Custom Date:</span>
+            <label htmlFor="dashboard-custom-date" className="text-xs text-gray-700 font-medium">Custom Date:</label>
             <input
+              id="dashboard-custom-date"
               type="date"
               value={customDate}
               onChange={(e) => handleCustomDateChange(e.target.value)}
-              className="text-xs border border-gray-300 rounded px-2 py-1 bg-white focus:outline-blue-500 font-medium"
+              className="text-xs border border-gray-300 rounded px-2 py-1 bg-white text-gray-900 focus:outline-blue-600 font-medium"
             />
           </div>
         </div>
@@ -231,15 +243,15 @@ export default function DashboardHome() {
         {/* Metric 1: Patients Registered */}
         <div className="admin-card p-3.5 flex flex-col justify-between hover:shadow-md transition-shadow">
           <div className="flex items-center justify-between">
-            <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Patients</p>
-            <div className="p-1.5 bg-blue-50 text-blue-600 rounded-lg border border-blue-100">
-              <Users className="w-4 h-4" />
+            <p className="text-xs font-semibold text-gray-600 uppercase tracking-wider">Patients</p>
+            <div className="p-1.5 bg-blue-50 text-blue-700 rounded-lg border border-blue-100">
+              <Users className="w-4 h-4" aria-hidden="true" />
             </div>
           </div>
           <div className="mt-2">
-            <p className="text-2xl font-extrabold text-[#111827]">{metrics.totalPatients}</p>
-            <div className="flex items-center gap-1 text-[10px] text-emerald-600 font-semibold mt-0.5">
-              <TrendingUp className="w-2.5 h-2.5" />
+            <p className="text-2xl font-extrabold text-gray-900">{metrics.totalPatients}</p>
+            <div className="flex items-center gap-1 text-xs text-emerald-700 font-semibold mt-0.5">
+              <TrendingUp className="w-3 h-3" aria-hidden="true" />
               <span>{metrics.totalPatients > 0 ? `${metrics.totalPatients} registered` : 'Active database'}</span>
             </div>
           </div>
@@ -248,15 +260,15 @@ export default function DashboardHome() {
         {/* Metric 2: Appointments */}
         <div className="admin-card p-3.5 flex flex-col justify-between hover:shadow-md transition-shadow">
           <div className="flex items-center justify-between">
-            <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Appointments</p>
-            <div className="p-1.5 bg-emerald-50 text-emerald-600 rounded-lg border border-emerald-100">
-              <Calendar className="w-4 h-4" />
+            <p className="text-xs font-semibold text-gray-600 uppercase tracking-wider">Appointments</p>
+            <div className="p-1.5 bg-emerald-50 text-emerald-700 rounded-lg border border-emerald-100">
+              <Calendar className="w-4 h-4" aria-hidden="true" />
             </div>
           </div>
           <div className="mt-2">
-            <p className="text-2xl font-extrabold text-[#111827]">{metrics.todayAppointmentsCount}</p>
-            <div className="flex items-center gap-1 text-[10px] text-blue-600 font-semibold mt-0.5">
-              <Clock className="w-2.5 h-2.5" />
+            <p className="text-2xl font-extrabold text-gray-900">{metrics.todayAppointmentsCount}</p>
+            <div className="flex items-center gap-1 text-xs text-blue-700 font-semibold mt-0.5">
+              <Clock className="w-3 h-3" aria-hidden="true" />
               <span>{metrics.todayAppointmentsCount > 0 ? `${metrics.todayAppointmentsCount} on ${metrics.selectedDate || 'Today'}` : 'None scheduled'}</span>
             </div>
           </div>
@@ -265,19 +277,19 @@ export default function DashboardHome() {
         {/* Metric 3: Bed Occupancy */}
         <div className="admin-card p-3.5 flex flex-col justify-between hover:shadow-md transition-shadow">
           <div className="flex items-center justify-between">
-            <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Bed Occupancy</p>
-            <div className="p-1.5 bg-amber-50 text-amber-600 rounded-lg border border-amber-100">
-              <BedDouble className="w-4 h-4" />
+            <p className="text-xs font-semibold text-gray-600 uppercase tracking-wider">Bed Occupancy</p>
+            <div className="p-1.5 bg-amber-50 text-amber-700 rounded-lg border border-amber-100">
+              <BedDouble className="w-4 h-4" aria-hidden="true" />
             </div>
           </div>
           <div className="mt-2">
             <div className="flex items-baseline gap-1">
-              <p className="text-2xl font-extrabold text-amber-600">{metrics.bedOccupancyRate}%</p>
-              <span className="text-[11px] text-gray-500">({metrics.occupiedBeds}/{metrics.totalBeds})</span>
+              <p className="text-2xl font-extrabold text-amber-700">{metrics.bedOccupancyRate}%</p>
+              <span className="text-xs text-gray-600">({metrics.occupiedBeds}/{metrics.totalBeds})</span>
             </div>
             <div className="w-full bg-gray-100 rounded-full h-1.5 mt-1 overflow-hidden">
-              <div 
-                className="bg-amber-500 h-1.5 rounded-full" 
+              <div
+                className="bg-amber-500 h-1.5 rounded-full"
                 style={{ width: `${metrics.bedOccupancyRate}%` }}
               ></div>
             </div>
@@ -285,56 +297,56 @@ export default function DashboardHome() {
         </div>
 
         {/* Metric 4: Revenue Collected */}
-        <div className="admin-card p-3.5 flex flex-col justify-between hover:shadow-md transition-shadow border-l-3 border-l-purple-500">
+        <div className="admin-card p-3.5 flex flex-col justify-between hover:shadow-md transition-shadow border-l-4 border-l-blue-600">
           <div className="flex items-center justify-between">
-            <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Revenue</p>
-            <div className="p-1.5 bg-purple-50 text-purple-600 rounded-lg border border-purple-100">
-              <IndianRupee className="w-4 h-4" />
+            <p className="text-xs font-semibold text-gray-600 uppercase tracking-wider">Revenue</p>
+            <div className="p-1.5 bg-blue-50 text-blue-700 rounded-lg border border-blue-100">
+              <IndianRupee className="w-4 h-4" aria-hidden="true" />
             </div>
           </div>
           <div className="mt-2">
-            <p className="text-2xl font-extrabold text-[#111827]">{metrics.revenueFormatted}</p>
-            <div className="flex items-center gap-1 text-[10px] text-purple-700 font-semibold mt-0.5">
+            <p className="text-2xl font-extrabold text-gray-900">{metrics.revenueFormatted}</p>
+            <div className="flex items-center gap-1 text-xs text-blue-700 font-semibold mt-0.5">
               <span>{metrics.revenue > 0 ? 'Bills Paid' : 'No collections'}</span>
             </div>
           </div>
         </div>
 
         {/* Metric 5: Hospital Expenses */}
-        <div className="admin-card p-3.5 flex flex-col justify-between hover:shadow-md transition-shadow border-l-3 border-l-rose-500">
+        <div className="admin-card p-3.5 flex flex-col justify-between hover:shadow-md transition-shadow border-l-4 border-l-rose-600">
           <div className="flex items-center justify-between">
-            <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Expenses</p>
-            <div className="p-1.5 bg-rose-50 text-rose-600 rounded-lg border border-rose-100">
-              <Wallet className="w-4 h-4" />
+            <p className="text-xs font-semibold text-gray-600 uppercase tracking-wider">Expenses</p>
+            <div className="p-1.5 bg-rose-50 text-rose-700 rounded-lg border border-rose-100">
+              <Wallet className="w-4 h-4" aria-hidden="true" />
             </div>
           </div>
           <div className="mt-2">
-            <p className="text-2xl font-extrabold text-rose-600">{metrics.expenseFormatted}</p>
-            <div className="flex items-center gap-1 text-[10px] text-rose-700 font-semibold mt-0.5">
+            <p className="text-2xl font-extrabold text-rose-700">{metrics.expenseFormatted}</p>
+            <div className="flex items-center gap-1 text-xs text-rose-700 font-semibold mt-0.5">
               <span>{metrics.expense > 0 ? 'Operational Cost' : 'Zero expense'}</span>
             </div>
           </div>
         </div>
 
         {/* Metric 6: Net Profit */}
-        <div className={`admin-card p-3.5 flex flex-col justify-between hover:shadow-md transition-shadow border-l-3 ${
-          metrics.netProfit >= 0 ? 'border-l-emerald-500 bg-emerald-50/20' : 'border-l-rose-500 bg-rose-50/20'
+        <div className={`admin-card p-3.5 flex flex-col justify-between hover:shadow-md transition-shadow border-l-4 ${
+          metrics.netProfit >= 0 ? 'border-l-emerald-600 bg-emerald-50/20' : 'border-l-rose-600 bg-rose-50/20'
         }`}>
           <div className="flex items-center justify-between">
-            <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Net Profit</p>
+            <p className="text-xs font-semibold text-gray-600 uppercase tracking-wider">Net Profit</p>
             <div className={`p-1.5 rounded-lg border ${
-              metrics.netProfit >= 0 
-                ? 'bg-emerald-50 text-emerald-600 border-emerald-100' 
-                : 'bg-rose-50 text-rose-600 border-rose-100'
+              metrics.netProfit >= 0
+                ? 'bg-emerald-50 text-emerald-700 border-emerald-100'
+                : 'bg-rose-50 text-rose-700 border-rose-100'
             }`}>
-              {metrics.netProfit >= 0 ? <TrendingUp className="w-4 h-4" /> : <TrendingDown className="w-4 h-4" />}
+              {metrics.netProfit >= 0 ? <TrendingUp className="w-4 h-4" aria-hidden="true" /> : <TrendingDown className="w-4 h-4" aria-hidden="true" />}
             </div>
           </div>
           <div className="mt-2">
             <p className={`text-2xl font-extrabold ${metrics.netProfit >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
               {metrics.netProfitFormatted}
             </p>
-            <div className="flex items-center gap-1 text-[10px] font-semibold mt-0.5 text-gray-600">
+            <div className="flex items-center gap-1 text-xs font-semibold mt-0.5 text-gray-600">
               <span>Rev - Exp</span>
             </div>
           </div>
@@ -346,43 +358,63 @@ export default function DashboardHome() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-gray-100 pb-3">
           <div>
             <div className="flex items-center gap-2">
-              <Activity className="w-4 h-4 text-rose-500" />
-              <h3 className="font-bold text-[#111827] text-sm">24h Patient Vitals Monitor</h3>
+              <Activity className="w-4 h-4 text-rose-700" aria-hidden="true" />
+              <h3 className="font-bold text-gray-900 text-sm">24h Patient Vitals Monitor</h3>
             </div>
-            <p className="text-xs text-gray-500 mt-0.5">
-              Continuously aggregated patient biometrics across ICU, Emergency & General Wards.
+            <p className="text-xs text-gray-600 mt-0.5">
+              {singleMetric
+                ? `Showing ${singleMetric.key === 'heartRate' ? 'Heart Rate' : singleMetric.key === 'bloodPressure' ? 'Blood Pressure' : 'SpO2'} (${singleMetric.min}–${singleMetric.max} ${singleMetric.unit}).`
+                : 'Normalized 0–100% scale (HR: 50–110 bpm, BP: 90–150 mmHg, SpO2: 85–100%).'}
             </p>
           </div>
 
-          {/* Interactive Legend Toggles */}
-          <div className="flex items-center gap-2 text-xs">
-            <button 
+          {/* Interactive Legend Toggles (checkbox-style indicators, non-CTA styling) */}
+          <div className="flex flex-wrap items-center gap-2 text-xs" role="group" aria-label="Toggle vitals series">
+            <button
+              type="button"
+              aria-pressed={visibleVitals.heartRate}
               onClick={() => setVisibleVitals(v => ({ ...v, heartRate: !v.heartRate }))}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full border transition-colors ${
-                visibleVitals.heartRate ? 'bg-rose-50 text-rose-700 border-rose-300 font-bold' : 'bg-gray-50 text-gray-400 border-gray-200'
+              className={`inline-flex items-center gap-1.5 px-2 py-1 rounded transition-colors hover:bg-gray-100 ${
+                visibleVitals.heartRate ? 'text-gray-900 font-semibold' : 'text-gray-600 opacity-60 line-through'
               }`}
             >
-              <span className="w-2 h-2 rounded-full bg-rose-500"></span>
+              <span className={`w-3.5 h-3.5 rounded border flex items-center justify-center ${
+                visibleVitals.heartRate ? 'bg-rose-600 border-rose-600 text-white' : 'bg-white border-gray-400'
+              }`} aria-hidden="true">
+                {visibleVitals.heartRate && <Check className="w-2.5 h-2.5" />}
+              </span>
               Heart Rate (bpm)
             </button>
 
-            <button 
+            <button
+              type="button"
+              aria-pressed={visibleVitals.bloodPressure}
               onClick={() => setVisibleVitals(v => ({ ...v, bloodPressure: !v.bloodPressure }))}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full border transition-colors ${
-                visibleVitals.bloodPressure ? 'bg-blue-50 text-blue-700 border-blue-300 font-bold' : 'bg-gray-50 text-gray-400 border-gray-200'
+              className={`inline-flex items-center gap-1.5 px-2 py-1 rounded transition-colors hover:bg-gray-100 ${
+                visibleVitals.bloodPressure ? 'text-gray-900 font-semibold' : 'text-gray-600 opacity-60 line-through'
               }`}
             >
-              <span className="w-2 h-2 rounded-full bg-blue-600"></span>
+              <span className={`w-3.5 h-3.5 rounded border flex items-center justify-center ${
+                visibleVitals.bloodPressure ? 'bg-blue-600 border-blue-600 text-white' : 'bg-white border-gray-400'
+              }`} aria-hidden="true">
+                {visibleVitals.bloodPressure && <Check className="w-2.5 h-2.5" />}
+              </span>
               Blood Pressure (mmHg)
             </button>
 
-            <button 
+            <button
+              type="button"
+              aria-pressed={visibleVitals.spo2}
               onClick={() => setVisibleVitals(v => ({ ...v, spo2: !v.spo2 }))}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full border transition-colors ${
-                visibleVitals.spo2 ? 'bg-emerald-50 text-emerald-700 border-emerald-300 font-bold' : 'bg-gray-50 text-gray-400 border-gray-200'
+              className={`inline-flex items-center gap-1.5 px-2 py-1 rounded transition-colors hover:bg-gray-100 ${
+                visibleVitals.spo2 ? 'text-gray-900 font-semibold' : 'text-gray-600 opacity-60 line-through'
               }`}
             >
-              <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
+              <span className={`w-3.5 h-3.5 rounded border flex items-center justify-center ${
+                visibleVitals.spo2 ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-white border-gray-400'
+              }`} aria-hidden="true">
+                {visibleVitals.spo2 && <Check className="w-2.5 h-2.5" />}
+              </span>
               SpO2 (%)
             </button>
           </div>
@@ -390,44 +422,58 @@ export default function DashboardHome() {
 
         {/* SVG Multi-line Graph Container */}
         <div className="relative w-full overflow-x-auto">
-          <svg viewBox={`0 0 ${chartWidth} ${chartHeight}`} className="w-full h-44 select-none">
-            {/* Grid horizontal lines */}
-            {[0.2, 0.4, 0.6, 0.8].map((ratio, idx) => {
+          <svg
+            viewBox={`0 0 ${chartWidth} ${chartHeight}`}
+            className="w-full h-48 select-none"
+            role="img"
+            aria-label="24-hour patient vitals monitor chart"
+          >
+            {/* Grid horizontal lines & Y-axis labels */}
+            {yAxisTicks.map((ratio, idx) => {
               const y = chartHeight - paddingY - ratio * plotHeight;
               return (
-                <line 
-                  key={idx} 
-                  x1={paddingX} 
-                  y1={y} 
-                  x2={chartWidth - paddingX} 
-                  y2={y} 
-                  stroke="#f1f5f9" 
-                  strokeWidth="1" 
-                  strokeDasharray="4 3" 
-                />
+                <g key={idx}>
+                  <line
+                    x1={paddingX}
+                    y1={y}
+                    x2={chartWidth - paddingX}
+                    y2={y}
+                    stroke={ratio === 0 ? '#cbd5e1' : '#f1f5f9'}
+                    strokeWidth="1"
+                    strokeDasharray={ratio === 0 ? undefined : '4 3'}
+                  />
+                  <text
+                    x={paddingX - 8}
+                    y={y + 4}
+                    textAnchor="end"
+                    className="text-xs fill-gray-600 font-mono"
+                  >
+                    {formatYAxisTick(ratio)}
+                  </text>
+                </g>
               );
             })}
 
-            {/* X-axis line */}
-            <line 
-              x1={paddingX} 
-              y1={chartHeight - paddingY} 
-              x2={chartWidth - paddingX} 
-              y2={chartHeight - paddingY} 
-              stroke="#e2e8f0" 
-              strokeWidth="1" 
+            {/* Y-axis line */}
+            <line
+              x1={paddingX}
+              y1={paddingY}
+              x2={paddingX}
+              y2={chartHeight - paddingY}
+              stroke="#cbd5e1"
+              strokeWidth="1"
             />
 
             {/* X-axis labels */}
             {vitalsSeries.map((d, i) => {
               const x = paddingX + (i / (vitalsSeries.length - 1)) * plotWidth;
               return (
-                <text 
-                  key={i} 
-                  x={x} 
-                  y={chartHeight - 8} 
-                  textAnchor="middle" 
-                  className="text-[10px] fill-gray-400 font-mono"
+                <text
+                  key={i}
+                  x={x}
+                  y={chartHeight - 6}
+                  textAnchor="middle"
+                  className="text-xs fill-gray-600 font-mono"
                 >
                   {d.time}
                 </text>
@@ -526,12 +572,12 @@ export default function DashboardHome() {
           {/* Interactive Info Pill at Hover */}
           {hoveredVitalIdx !== null && (
             <div 
-              className="absolute top-2 right-4 bg-white/95 backdrop-blur-xs p-2 rounded-lg border border-gray-200 shadow-md text-xs flex items-center gap-3 z-10"
+              className="absolute top-2 right-4 bg-white/95 p-2 rounded-lg border border-gray-200 shadow-md text-xs flex items-center gap-3 z-10"
             >
               <span className="font-bold font-mono text-gray-700">{vitalsSeries[hoveredVitalIdx].time}</span>
-              <span className="text-rose-600 font-bold">HR: {vitalsSeries[hoveredVitalIdx].heartRate} bpm</span>
-              <span className="text-blue-600 font-bold">BP: {vitalsSeries[hoveredVitalIdx].bloodPressure} mmHg</span>
-              <span className="text-emerald-600 font-bold">SpO2: {vitalsSeries[hoveredVitalIdx].spo2}%</span>
+              <span className="text-rose-700 font-bold">HR: {vitalsSeries[hoveredVitalIdx].heartRate} bpm</span>
+              <span className="text-blue-700 font-bold">BP: {vitalsSeries[hoveredVitalIdx].bloodPressure} mmHg</span>
+              <span className="text-emerald-700 font-bold">SpO2: {vitalsSeries[hoveredVitalIdx].spo2}%</span>
             </div>
           )}
         </div>
@@ -543,11 +589,11 @@ export default function DashboardHome() {
         <div className="admin-card p-4 space-y-3">
           <div className="flex items-center justify-between border-b border-gray-100 pb-2.5">
             <div className="flex items-center gap-1.5">
-              <BedDouble className="w-4 h-4 text-amber-600" />
-              <h3 className="font-bold text-[#111827] text-sm">Bed Occupancy by Ward</h3>
+              <BedDouble className="w-4 h-4 text-amber-700" aria-hidden="true" />
+              <h3 className="font-bold text-gray-900 text-sm">Bed Occupancy by Ward</h3>
             </div>
-            <Link to="/beds" className="text-xs text-blue-600 hover:underline font-semibold flex items-center gap-0.5">
-              Manage <ChevronRight className="w-3 h-3" />
+            <Link to="/beds" className="text-xs text-blue-700 hover:underline font-semibold flex items-center gap-0.5">
+              Manage <ChevronRight className="w-3 h-3" aria-hidden="true" />
             </Link>
           </div>
 
@@ -557,8 +603,8 @@ export default function DashboardHome() {
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-medium text-gray-700">{ward.name}</span>
                   <div className="flex items-center gap-1.5">
-                    <span className="font-mono text-gray-500 font-semibold">{ward.occupied_beds || 0}/{ward.total_beds}</span>
-                    <span className="font-bold text-gray-800">{ward.occupancy_percent || 0}%</span>
+                    <span className="font-mono text-gray-600 font-semibold">{ward.occupied_beds || 0}/{ward.total_beds}</span>
+                    <span className="font-bold text-gray-900">{ward.occupancy_percent || 0}%</span>
                   </div>
                 </div>
                 <div className="w-full bg-gray-100 rounded-full h-2 overflow-hidden">
@@ -579,10 +625,10 @@ export default function DashboardHome() {
         <div className="admin-card p-4 space-y-3">
           <div className="flex items-center justify-between border-b border-gray-100 pb-2.5">
             <div className="flex items-center gap-1.5">
-              <Layers className="w-4 h-4 text-blue-600" />
-              <h3 className="font-bold text-[#111827] text-sm">Department Workload</h3>
+              <Layers className="w-4 h-4 text-blue-700" aria-hidden="true" />
+              <h3 className="font-bold text-gray-900 text-sm">Department Workload</h3>
             </div>
-            <span className="text-[11px] font-semibold text-gray-400">Active Load</span>
+            <span className="text-xs font-semibold text-gray-600">Active Load</span>
           </div>
 
           <div className="space-y-3 pt-1">
@@ -591,8 +637,8 @@ export default function DashboardHome() {
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-medium text-gray-700">{dept.name}</span>
                   <div className="flex items-center gap-1.5">
-                    <span className="font-mono text-gray-500">{dept.count} cases</span>
-                    <span className="font-bold text-gray-800">{dept.percentage}%</span>
+                    <span className="font-mono text-gray-600">{dept.count} cases</span>
+                    <span className="font-bold text-gray-900">{dept.percentage}%</span>
                   </div>
                 </div>
                 <div className="w-full bg-gray-100 rounded-full h-2 overflow-hidden">
@@ -610,32 +656,32 @@ export default function DashboardHome() {
         <div className="admin-card p-4 space-y-3">
           <div className="flex items-center justify-between border-b border-gray-100 pb-2.5">
             <div className="flex items-center gap-1.5">
-              <Calendar className="w-4 h-4 text-emerald-600" />
-              <h3 className="font-bold text-[#111827] text-sm">Upcoming Appointments</h3>
+              <Calendar className="w-4 h-4 text-emerald-700" aria-hidden="true" />
+              <h3 className="font-bold text-gray-900 text-sm">Upcoming Appointments</h3>
             </div>
-            <Link to="/appointments" className="text-xs text-blue-600 hover:underline font-semibold flex items-center gap-0.5">
-              View All <ChevronRight className="w-3 h-3" />
+            <Link to="/appointments" className="text-xs text-blue-700 hover:underline font-semibold flex items-center gap-0.5">
+              View All <ChevronRight className="w-3 h-3" aria-hidden="true" />
             </Link>
           </div>
 
           <div className="space-y-2 pt-1">
             {upcomingAppointments.length === 0 ? (
-              <div className="p-6 text-center text-xs text-gray-500">
+              <div className="p-6 text-center text-xs text-gray-600">
                 No appointments booked for today.
               </div>
             ) : (
               upcomingAppointments.map((apt) => (
                 <div 
                   key={apt.id} 
-                  className="p-2.5 rounded-lg border border-gray-100 hover:bg-gray-50/80 transition-colors flex items-center justify-between text-xs"
+                  className="p-2.5 rounded-lg border border-gray-100 hover:bg-gray-50 transition-colors flex items-center justify-between text-xs"
                 >
                   <div className="flex items-center gap-2.5">
-                    <div className="w-8 h-8 rounded-md bg-blue-50 text-blue-700 font-mono font-bold flex items-center justify-center text-[11px] border border-blue-200">
+                    <div className="w-8 h-8 rounded-md bg-blue-50 text-blue-700 font-mono font-bold flex items-center justify-center text-xs border border-blue-200">
                       {apt.token_number || '#01'}
                     </div>
                     <div>
                       <p className="font-bold text-gray-900 leading-tight">{apt.patient_name || 'Patient'}</p>
-                      <p className="text-[11px] text-gray-500 mt-0.5">{apt.doctor_name || 'Medical Officer'}</p>
+                      <p className="text-xs text-gray-600 mt-0.5">{apt.doctor_name || 'Medical Officer'}</p>
                     </div>
                   </div>
 
@@ -643,7 +689,7 @@ export default function DashboardHome() {
                     <span className="font-mono text-gray-600 font-medium block">
                       {apt.appointment_time ? apt.appointment_time.substring(0, 5) : '11:30 AM'}
                     </span>
-                    <span className="inline-block mt-0.5 px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                    <span className="inline-block mt-0.5 px-2 py-0.5 rounded text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                       Confirmed
                     </span>
                   </div>
@@ -653,8 +699,6 @@ export default function DashboardHome() {
           </div>
         </div>
       </div>
-
-      <WhatsAppConnectModal isOpen={showWhatsAppModal} onClose={() => setShowWhatsAppModal(false)} />
     </div>
   );
 }
