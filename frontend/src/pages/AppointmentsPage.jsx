@@ -95,38 +95,38 @@ export default function AppointmentsPage() {
   return (
     <div className="space-y-4">
       {/* Page Sub-Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-gray-200">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-200 gap-2">
         <div>
-          <h2 className="text-xl font-bold text-gray-900 tracking-tight">Appointment Register</h2>
-          <p className="text-xs text-gray-500 mt-0.5">Manage patient consultation slots, token numbers, and doctor daily rosters.</p>
+          <h2 className="text-xl font-bold text-slate-900 tracking-tight">Appointments</h2>
+          <p className="text-xs text-slate-600 mt-1">Daily consultation slots, token queue, and doctor rosters.</p>
         </div>
 
-        <div className="mt-2 sm:mt-0 flex items-center space-x-2">
+        <div className="flex items-center space-x-2">
           <button onClick={fetchAppointments} className="btn-secondary text-xs">
             <RefreshCw className="w-3.5 h-3.5" /> Refresh
           </button>
-          <button onClick={() => setShowAddModal(true)} className="btn-primary inline-flex items-center gap-1.5 text-xs">
+          <button onClick={() => setShowAddModal(true)} className="btn-primary text-xs">
             <Plus className="w-4 h-4" /> Book Appointment
           </button>
         </div>
       </div>
 
-      {/* Filter Toolbar */}
-      <div className="admin-card flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-xs">
-        <div className="flex items-center space-x-3">
+      {/* Inline Filter Toolbar */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 py-1 text-xs">
+        <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center space-x-1.5">
-            <span className="text-gray-500 font-semibold">Date Filter:</span>
-            <select value={timeFilter} onChange={(e) => setTimeFilter(e.target.value)} className="admin-input w-auto text-xs py-1">
+            <label htmlFor="apt-date-filter" className="text-slate-700 font-semibold">Date:</label>
+            <select id="apt-date-filter" value={timeFilter} onChange={(e) => setTimeFilter(e.target.value)} className="admin-input w-auto text-xs py-1">
               <option value="All">All Dates</option>
-              <option value="Today">Today Only ({todayStr})</option>
+              <option value="Today">Today ({todayStr})</option>
             </select>
           </div>
 
           <div className="flex items-center space-x-1.5">
-            <span className="text-gray-500 font-semibold">Doctor Filter:</span>
-            <select value={doctorFilter} onChange={(e) => setDoctorFilter(e.target.value)} className="admin-input w-auto text-xs py-1">
+            <label htmlFor="apt-doc-filter" className="text-slate-700 font-semibold">Doctor:</label>
+            <select id="apt-doc-filter" value={doctorFilter} onChange={(e) => setDoctorFilter(e.target.value)} className="admin-input w-auto text-xs py-1">
               <option value="All">All Doctors</option>
-              {doctors.map(d => (
+              {doctors.map((d) => (
                 <option key={d.id} value={d.id}>{d.name}</option>
               ))}
             </select>
@@ -138,10 +138,10 @@ export default function AppointmentsPage() {
       <div className="admin-card p-0 overflow-hidden">
         <div className="overflow-x-auto">
           {loading ? (
-            <div className="p-8 text-center text-xs text-gray-500">Loading live appointments...</div>
+            <div className="p-6 text-left text-xs text-slate-600">Loading appointments...</div>
           ) : filtered.length === 0 ? (
-            <div className="p-8 text-center text-xs text-gray-500">
-              No appointments found. Book an appointment on WhatsApp to see live tokens!
+            <div className="p-6 text-left text-xs text-slate-600">
+              No appointments scheduled for the selected filters.
             </div>
           ) : (
             <table className="admin-table">

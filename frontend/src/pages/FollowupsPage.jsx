@@ -150,7 +150,7 @@ export default function FollowupsPage() {
         phone: followup.phone || followup.patient_phone
       });
       if (res.data?.success) {
-        alert('📱 WhatsApp Prescription Request patient ko bhej di gayi!');
+        alert('WhatsApp Prescription Request sent to patient.');
         fetchData(false);
       } else {
         alert(res.data?.message || 'Failed to send prescription request');
@@ -165,7 +165,7 @@ export default function FollowupsPage() {
       const res = await api.post(`/followups/${id}/reminder`);
       if (res.data?.success) {
         fetchData(false);
-        alert('✅ WhatsApp Follow-up Reminder safaltapoorvak bhej diya gaya!');
+        alert('WhatsApp Follow-up Reminder sent successfully.');
       } else {
         alert(res.data?.message || 'Failed to send reminder');
       }
@@ -232,32 +232,27 @@ export default function FollowupsPage() {
   return (
     <div className="space-y-4">
       {/* Page Header */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center pb-2 border-b border-gray-200">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center pb-3 border-b border-slate-200 gap-2">
         <div>
-          <div className="flex items-center gap-2">
-            <h2 className="text-xl font-bold text-gray-900">Follow-ups & Clinical Re-visits</h2>
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
-              Manual + Automated WhatsApp
-            </span>
-          </div>
-          <p className="text-xs text-gray-500 mt-0.5">
-            Doctor prescription reviews, medication course follow-ups, and automated WhatsApp patient reminders.
+          <h2 className="text-xl font-bold text-slate-900">Patient Follow-ups</h2>
+          <p className="text-xs text-slate-600 mt-1">
+            Scheduled re-visits, medication course reviews, and WhatsApp reminders.
           </p>
         </div>
 
-        <div className="flex items-center space-x-2 mt-2 sm:mt-0">
-          <button 
+        <div className="flex items-center space-x-2">
+          <button
             type="button"
-            onClick={handleOpenAddModal} 
-            className="wp-button-primary text-xs flex items-center space-x-1.5 py-1.5 px-3 shadow-xs hover:opacity-90"
+            onClick={handleOpenAddModal}
+            className="btn-primary text-xs"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Schedule Follow-up</span>
           </button>
-          <button 
+          <button
             type="button"
-            onClick={() => fetchData(true)} 
-            className="btn-secondary text-xs flex items-center space-x-1 py-1.5 px-3"
+            onClick={() => fetchData(true)}
+            className="btn-secondary text-xs"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             <span>Refresh</span>
@@ -265,30 +260,30 @@ export default function FollowupsPage() {
         </div>
       </div>
 
-      {/* 4 Stat Overview Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <div className="admin-card p-3 border-l-4 border-l-blue-600">
-          <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Total Follow-ups</p>
-          <p className="text-2xl font-bold text-gray-900 mt-0.5">{followups.length}</p>
-          <p className="text-[10px] text-gray-500 mt-0.5">Active database records</p>
+      {/* Unified Stat Strip */}
+      <div className="stat-strip grid grid-cols-2 md:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200">
+        <div className="p-4">
+          <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider">Total Follow-ups</p>
+          <p className="text-2xl font-bold text-slate-900 mt-1">{followups.length}</p>
+          <p className="text-xs text-slate-600 mt-1">Active Records</p>
         </div>
 
-        <div className="admin-card p-3 border-l-4 border-l-amber-500">
-          <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Due Today</p>
-          <p className="text-2xl font-bold text-amber-600 mt-0.5">{dueTodayCount}</p>
-          <p className="text-[10px] text-amber-700 mt-0.5">Visits scheduled for today</p>
+        <div className="p-4">
+          <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider">Due Today</p>
+          <p className="text-2xl font-bold text-amber-700 mt-1">{dueTodayCount}</p>
+          <p className="text-xs text-slate-600 mt-1">Scheduled for Today</p>
         </div>
 
-        <div className="admin-card p-3 border-l-4 border-l-cyan-500">
-          <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Parcha / Pending</p>
-          <p className="text-2xl font-bold text-cyan-700 mt-0.5">{prescriptionPendingCount}</p>
-          <p className="text-[10px] text-cyan-800 mt-0.5">WhatsApp prescription requests</p>
+        <div className="p-4">
+          <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider">Rx Pending</p>
+          <p className="text-2xl font-bold text-[#0f4c81] mt-1">{prescriptionPendingCount}</p>
+          <p className="text-xs text-slate-600 mt-1">WhatsApp Rx Requests</p>
         </div>
 
-        <div className="admin-card p-3 border-l-4 border-l-emerald-500">
-          <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Completed</p>
-          <p className="text-2xl font-bold text-emerald-600 mt-0.5">{completedCount}</p>
-          <p className="text-[10px] text-emerald-700 mt-0.5">Patients re-consulted</p>
+        <div className="p-4">
+          <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider">Completed</p>
+          <p className="text-2xl font-bold text-[#0f766e] mt-1">{completedCount}</p>
+          <p className="text-xs text-slate-600 mt-1">Re-consulted</p>
         </div>
       </div>
 
@@ -315,14 +310,13 @@ export default function FollowupsPage() {
         <div className="p-0 bg-white">
           <div className="overflow-x-auto">
             {loading ? (
-              <div className="p-8 text-center text-xs text-gray-500 flex flex-col items-center justify-center space-y-2">
-                <RefreshCw className="w-5 h-5 animate-spin text-blue-600" />
-                <span>Loading live follow-up schedules...</span>
+              <div className="p-6 text-left text-xs text-slate-600 flex items-center gap-2">
+                <RefreshCw className="w-4 h-4 animate-spin text-[#0f4c81]" />
+                <span>Loading follow-ups...</span>
               </div>
             ) : filtered.length === 0 ? (
-              <div className="text-center py-10 text-xs text-gray-400 space-y-2">
-                <Clock className="w-8 h-8 text-gray-300 mx-auto" />
-                <p className="font-semibold text-gray-700 text-sm">No {activeTab} Follow-ups</p>
+              <div className="p-6 text-left text-xs text-slate-600 space-y-1">
+                <p className="font-semibold text-slate-800 text-sm">No {activeTab} Follow-ups</p>
                 <p className="text-gray-500 text-[11px]">
                   Follow-ups scheduled automatically via WhatsApp or manually by reception will appear here.
                 </p>

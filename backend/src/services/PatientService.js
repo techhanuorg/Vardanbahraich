@@ -257,8 +257,8 @@ class PatientService {
     let matchedPatient = null;
     try {
       const candidates = await all(
-        `SELECT id, name, phone FROM patients WHERE hospital_id = ?`,
-        [hospitalId]
+        `SELECT id, name, phone FROM patients WHERE hospital_id = ? AND (phone = ? OR phone = ? OR phone LIKE ?) LIMIT 10`,
+        [hospitalId, searchPhone, '+' + searchPhone, `%${last10}`]
       );
       for (const row of candidates) {
         const pNorm = normalizePhoneNumber(row.phone);

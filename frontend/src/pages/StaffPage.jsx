@@ -131,18 +131,18 @@ export default function StaffPage() {
   return (
     <div className="space-y-4">
       {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-2 border-b border-[#e5e7eb]">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-200 gap-2">
         <div>
-          <h2 className="text-2xl font-bold text-[#111827]">Staff & Duty Roster</h2>
-          <p className="text-xs text-[#6b7280] mt-0.5">Manage hospital personnel, clinical shifts, and on-duty attendance.</p>
+          <h2 className="text-xl font-bold text-slate-900">Staff Roster</h2>
+          <p className="text-xs text-slate-600 mt-1">Hospital staff, clinical shifts, and duty assignments.</p>
         </div>
 
-        <div className="flex items-center space-x-2 mt-2 sm:mt-0">
-          <button onClick={fetchStaff} className="btn-secondary text-xs flex items-center gap-1">
+        <div className="flex items-center space-x-2">
+          <button onClick={fetchStaff} className="btn-secondary text-xs">
             <RefreshCw className="w-3.5 h-3.5" /> Refresh
           </button>
-          <button onClick={handleOpenAdd} className="btn-primary text-xs flex items-center gap-1.5">
-            <UserPlus className="w-3.5 h-3.5" /> Add Staff Member
+          <button onClick={handleOpenAdd} className="btn-primary text-xs">
+            <UserPlus className="w-3.5 h-3.5" /> Add Staff
           </button>
         </div>
       </div>
@@ -160,55 +160,47 @@ export default function StaffPage() {
         </div>
       )}
 
-      {/* 4 Metric Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <div className="admin-card flex items-center justify-between">
+      {/* Unified Staff Stat Strip */}
+      <div className="stat-strip grid grid-cols-2 md:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200">
+        <div className="p-4 flex items-center justify-between">
           <div>
-            <p className="text-xs font-semibold text-[#6b7280] uppercase tracking-wider">Total Hospital Staff</p>
-            <p className="text-2xl font-bold text-[#111827] mt-1">{totalStaff}</p>
-            <p className="text-[11px] text-[#2563eb] font-medium mt-0.5">Registered Employees</p>
+            <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider">Total Staff</p>
+            <p className="text-2xl font-bold text-slate-900 mt-1">{totalStaff}</p>
+            <p className="text-xs text-slate-600 mt-1">Registered Personnel</p>
           </div>
-          <div className="p-2.5 bg-[#eff6ff] text-[#2563eb] rounded-md border border-[#bfdbfe]">
-            <Users className="w-5 h-5" />
-          </div>
+          <Users className="w-5 h-5 text-[#0f4c81]" />
         </div>
 
-        <div className="admin-card flex items-center justify-between">
+        <div className="p-4 flex items-center justify-between">
           <div>
-            <p className="text-xs font-semibold text-[#6b7280] uppercase tracking-wider">Active On Duty</p>
-            <p className="text-2xl font-bold text-emerald-600 mt-1">{activeStaff}</p>
-            <p className="text-[11px] text-emerald-700 font-medium mt-0.5">{Math.round((activeStaff / (totalStaff || 1)) * 100)}% Present Today</p>
+            <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider">Active Duty</p>
+            <p className="text-2xl font-bold text-[#0f766e] mt-1">{activeStaff}</p>
+            <p className="text-xs text-slate-600 mt-1">{Math.round((activeStaff / (totalStaff || 1)) * 100)}% On Roster</p>
           </div>
-          <div className="p-2.5 bg-[#dcfce7] text-[#16a34a] rounded-md border border-[#bbf7d0]">
-            <UserCheck className="w-5 h-5" />
-          </div>
+          <UserCheck className="w-5 h-5 text-[#0f766e]" />
         </div>
 
-        <div className="admin-card flex items-center justify-between">
+        <div className="p-4 flex items-center justify-between">
           <div>
-            <p className="text-xs font-semibold text-[#6b7280] uppercase tracking-wider">Medical Officers</p>
-            <p className="text-2xl font-bold text-[#111827] mt-1">{doctorsCount}</p>
-            <p className="text-[11px] text-blue-600 font-medium mt-0.5">Consultants & EMOs</p>
+            <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider">Medical Officers</p>
+            <p className="text-2xl font-bold text-slate-900 mt-1">{doctorsCount}</p>
+            <p className="text-xs text-slate-600 mt-1">Consultants &amp; EMOs</p>
           </div>
-          <div className="p-2.5 bg-blue-50 text-blue-600 rounded-md border border-blue-200">
-            <Stethoscope className="w-5 h-5" />
-          </div>
+          <Stethoscope className="w-5 h-5 text-[#0f4c81]" />
         </div>
 
-        <div className="admin-card flex items-center justify-between">
+        <div className="p-4 flex items-center justify-between">
           <div>
-            <p className="text-xs font-semibold text-[#6b7280] uppercase tracking-wider">Nursing & Support</p>
-            <p className="text-2xl font-bold text-[#111827] mt-1">{nursingCount}</p>
-            <p className="text-[11px] text-amber-600 font-medium mt-0.5">ICU & Ward Nursing</p>
+            <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider">Nursing &amp; Support</p>
+            <p className="text-2xl font-bold text-slate-900 mt-1">{nursingCount}</p>
+            <p className="text-xs text-slate-600 mt-1">ICU &amp; Ward Duty</p>
           </div>
-          <div className="p-2.5 bg-amber-50 text-amber-600 rounded-md border border-amber-200">
-            <ShieldCheck className="w-5 h-5" />
-          </div>
+          <ShieldCheck className="w-5 h-5 text-amber-700" />
         </div>
       </div>
 
-      {/* Filter and Search Bar */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-white p-3 rounded-lg border border-[#e5e7eb]">
+      {/* Inline Filter and Search Bar */}
+      <div className="flex flex-col sm:flex-row items-center justify-between gap-3 py-1">
         <div className="relative w-full sm:w-72">
           <input
             type="text"

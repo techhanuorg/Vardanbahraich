@@ -10,7 +10,7 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    document.title = 'Login — Vardan Hospital Bahraich';
+    document.title = 'Sign In — Vardan Hospital Bahraich';
   }, []);
 
   const handleSubmit = async (e) => {
@@ -25,26 +25,28 @@ export default function LoginPage() {
   };
 
   return (
-    <main className="min-h-screen bg-[#f8fafc] flex items-center justify-center p-4">
-      <div className="max-w-md w-full bg-white border border-gray-300 rounded-lg p-6 shadow-md space-y-6">
-        {/* Hospital Header */}
-        <div className="text-center space-y-2 border-b border-gray-200 pb-4">
-          <div className="w-12 h-12 bg-blue-700 text-white flex items-center justify-center font-bold rounded-xl mx-auto shadow-sm">
-            <Cross className="w-6 h-6" aria-hidden="true" />
+    <main className="min-h-[100dvh] bg-slate-50 flex flex-col justify-center items-center px-4 py-6">
+      <div className="max-w-md w-full bg-white border border-slate-200 rounded-lg p-6 shadow-sm space-y-6">
+        {/* Left-aligned clinical brand block */}
+        <div className="flex items-center gap-3 border-b border-slate-200 pb-4 text-left">
+          <div className="w-11 h-11 bg-[#0f4c81] text-white flex items-center justify-center rounded-lg shrink-0">
+            <Cross className="w-5 h-5" aria-hidden="true" />
           </div>
-          <h1 className="text-xl font-bold text-blue-800 tracking-tight leading-unitless">
-            VARDAN HOSPITAL
-          </h1>
-          <p className="text-xs text-gray-700 font-medium leading-unitless">
-            Bahraich, <abbr title="Uttar Pradesh" className="no-underline">UP</abbr> — Hospital &amp; WhatsApp Management System
-          </p>
+          <div>
+            <h1 className="text-lg font-bold text-slate-900 tracking-tight leading-unitless">
+              Vardan Hospital
+            </h1>
+            <p className="text-xs text-slate-600 font-medium leading-unitless">
+              Bahraich, <abbr title="Uttar Pradesh" className="no-underline">UP</abbr> • Staff &amp; Clinical Portal
+            </p>
+          </div>
         </div>
 
         {/* Error Message */}
         {errorMsg && (
           <div
             role="alert"
-            className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-md text-xs flex items-center gap-2"
+            className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-md text-xs flex items-center gap-2 text-left"
           >
             <AlertCircle className="w-4 h-4 text-rose-800 shrink-0" aria-hidden="true" />
             <span>{errorMsg}</span>
@@ -52,10 +54,10 @@ export default function LoginPage() {
         )}
 
         {/* Login Form */}
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="space-y-4 text-left">
           <div>
-            <label htmlFor="login-username" className="block text-xs font-semibold text-gray-900 mb-1">
-              Username
+            <label htmlFor="login-username" className="block text-xs font-semibold text-slate-800 mb-1.5">
+              Staff Username
             </label>
             <input
               id="login-username"
@@ -65,12 +67,12 @@ export default function LoginPage() {
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               className="admin-input text-sm"
-              placeholder="Enter username"
+              placeholder="Enter staff username"
             />
           </div>
 
           <div>
-            <label htmlFor="login-password" className="block text-xs font-semibold text-gray-900 mb-1">
+            <label htmlFor="login-password" className="block text-xs font-semibold text-slate-800 mb-1.5">
               Password
             </label>
             <input
@@ -85,15 +87,16 @@ export default function LoginPage() {
             />
           </div>
 
-          <div className="pt-2">
+          {/* Sticky action inside 100dvh so mobile soft keyboard never hides submit */}
+          <div className="pt-2 sticky bottom-2 bg-white dark:bg-slate-800">
             <button
               type="submit"
               disabled={loading}
               className="btn-primary w-full py-2.5 justify-center text-sm"
             >
               <Lock className="w-4 h-4" aria-hidden="true" />
-              {loading ? 'Signing in...' : 'Log In to Hospital Admin'}
-              <ArrowRight className="w-4 h-4" aria-hidden="true" />
+              <span>{loading ? 'Signing in...' : 'Sign In'}</span>
+              {!loading && <ArrowRight className="w-4 h-4" aria-hidden="true" />}
             </button>
           </div>
         </form>

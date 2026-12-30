@@ -345,7 +345,11 @@ export default function WhatsAppConnectModal({ isOpen, onClose, returnFocusRef }
                     <img
                       src={qrCodeData}
                       alt="WhatsApp Web QR Code"
-                      className="w-52 h-52 mx-auto rounded shadow-sm border border-slate-200"
+                      loading="lazy"
+                      decoding="async"
+                      width={208}
+                      height={208}
+                      className="w-52 h-52 aspect-square mx-auto rounded-lg border border-slate-200"
                     />
                   ) : (
                     <div className="w-52 h-52 border-2 border-dashed border-slate-300 rounded flex flex-col items-center justify-center bg-white text-slate-700 text-xs p-3">
@@ -356,13 +360,13 @@ export default function WhatsAppConnectModal({ isOpen, onClose, returnFocusRef }
                   )}
                 </div>
 
-                <div className="text-xs text-slate-700 space-y-1.5 max-w-sm mx-auto bg-slate-50 p-3 rounded-md border border-slate-200 text-left">
-                  <p className="font-bold text-slate-900 text-center">Scan QR Code using your Phone:</p>
+                <div className="text-xs text-slate-700 space-y-2 max-w-sm mx-auto bg-slate-50 p-4 rounded-lg border border-slate-200 text-left">
+                  <p className="font-bold text-slate-900">Steps to Link Phone:</p>
                   <ol className="list-decimal pl-5 space-y-1 text-xs text-slate-700 leading-unitless">
-                    <li>Apne mobile phone mein <strong>WhatsApp</strong> open karein.</li>
-                    <li>Top right par <strong>Three dots (⋮)</strong> ya <strong>Settings (⚙️)</strong> tap karein.</li>
-                    <li><strong>Linked Devices</strong> → <strong>Link a Device</strong> par click karein.</li>
-                    <li>Camera se upar diya gaya QR code scan karein.</li>
+                    <li>Open <strong>WhatsApp</strong> on your mobile phone.</li>
+                    <li>Tap <strong>Three dots</strong> (or <strong>Settings</strong> on iOS).</li>
+                    <li>Tap <strong>Linked Devices</strong> &rarr; <strong>Link a Device</strong>.</li>
+                    <li>Scan the QR code displayed above.</li>
                   </ol>
                 </div>
 

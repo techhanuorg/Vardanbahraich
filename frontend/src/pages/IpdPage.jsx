@@ -521,85 +521,81 @@ export default function IpdPage() {
         <div>
           <div className="flex items-center gap-2">
             <h2 className="text-xl font-bold text-gray-900 flex items-center gap-2">
-              <BedDouble className="w-5 h-5 text-indigo-600" />
-              IPD (Inpatient Department)
+              <BedDouble className="w-5 h-5 text-[#0f4c81]" />
+              <span>Inpatient Wards</span>
             </h2>
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
-              <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-pulse"></span>
-              {totalBedsCount}-Bed Ward Capacity
-            </span>
           </div>
-          <p className="text-xs text-gray-500 mt-0.5">
-            Inpatient admissions, ward bed allocations, daily clinical rounds, vitals tracking, and discharge settlements.
+          <p className="text-xs text-slate-600 mt-1">
+            Ward bed allocations, clinical vitals, and discharge summaries.
           </p>
         </div>
 
-        <div className="flex items-center space-x-2 mt-2 sm:mt-0">
-          <button 
+        <div className="flex flex-wrap items-center gap-2 mt-2 sm:mt-0">
+          <button
             type="button"
             onClick={() => {
               setWardTab('list');
               if (wards.length > 0 && !targetWardId) setTargetWardId(wards[0].id);
               setShowWardModal(true);
-            }} 
-            className="btn-secondary text-xs flex items-center space-x-1.5 py-1.5 px-3 bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 shadow-2xs font-semibold"
+            }}
+            className="btn-secondary text-xs"
           >
-            <Sliders className="w-3.5 h-3.5 text-indigo-600" />
-            <span>Manage Wards & Beds</span>
+            <Sliders className="w-3.5 h-3.5 text-[#0f4c81]" />
+            <span>Manage Wards</span>
           </button>
-          <button 
+          <button
             type="button"
-            onClick={() => handleOpenAdmitModal()} 
-            className="wp-button-primary text-xs flex items-center space-x-1.5 py-1.5 px-3 shadow-xs bg-indigo-600 hover:bg-indigo-700 font-semibold"
+            onClick={() => handleOpenAdmitModal()}
+            className="btn-primary text-xs"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>Admit Inpatient (IPD)</span>
+            <span>Admit Patient</span>
           </button>
-          <button 
+          <button
             type="button"
-            onClick={() => fetchData(true)} 
-            className="btn-secondary text-xs flex items-center space-x-1 py-1.5 px-3"
+            onClick={() => fetchData(true)}
+            className="btn-secondary text-xs"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>Refresh Beds</span>
+            <span>Refresh</span>
           </button>
         </div>
       </div>
 
-      {/* 4 IPD Metric Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <div className="admin-card p-3 border-l-4 border-l-indigo-600">
-          <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Admitted Inpatients</p>
-          <p className="text-2xl font-bold text-indigo-700 mt-0.5">{occupiedBedsCount}</p>
-          <p className="text-[10px] text-gray-500 mt-0.5">Under 24x7 Inpatient Care</p>
+      {/* Unified IPD Stat Strip */}
+      <div className="stat-strip grid grid-cols-2 md:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200">
+        <div className="p-4">
+          <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider">Admitted</p>
+          <p className="text-2xl font-bold text-[#0f4c81] mt-1">{occupiedBedsCount}</p>
+          <p className="text-xs text-slate-600 mt-1">Occupied Beds</p>
         </div>
 
-        <div className="admin-card p-3 border-l-4 border-l-emerald-500">
-          <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Available Beds</p>
-          <p className="text-2xl font-bold text-emerald-600 mt-0.5">{availableBedsCount}</p>
-          <p className="text-[10px] text-emerald-700 mt-0.5">Ready for immediate admission</p>
+        <div className="p-4">
+          <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider">Available</p>
+          <p className="text-2xl font-bold text-[#0f766e] mt-1">{availableBedsCount}</p>
+          <p className="text-xs text-slate-600 mt-1">Ready for Admission</p>
         </div>
 
-        <div className="admin-card p-3 border-l-4 border-l-amber-500">
-          <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Bed Occupancy Rate</p>
-          <div className="flex items-baseline gap-1 mt-0.5">
-            <p className="text-2xl font-bold text-amber-600">{occupancyRate}%</p>
-            <span className="text-[10px] text-gray-500">({occupiedBedsCount}/{totalBedsCount})</span>
+        <div className="p-4">
+          <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider">Occupancy Rate</p>
+          <div className="flex items-baseline gap-1 mt-1">
+            <p className="text-2xl font-bold text-slate-900">{occupancyRate}%</p>
+            <span className="text-xs text-slate-600">({occupiedBedsCount}/{totalBedsCount})</span>
           </div>
-          <div className="w-full bg-gray-100 rounded-full h-1 mt-1 overflow-hidden">
-            <div className="bg-amber-500 h-1 rounded-full" style={{ width: `${occupancyRate}%` }}></div>
+          <div className="w-full bg-slate-100 rounded-full h-1.5 mt-2 overflow-hidden">
+            <div className="bg-[#0f4c81] h-1.5 rounded-full" style={{ width: `${occupancyRate}%` }} />
           </div>
         </div>
 
-        <div className="admin-card p-3 border-l-4 border-l-blue-600">
-          <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Wards Active</p>
-          <p className="text-2xl font-bold text-gray-900 mt-0.5">{wards.length || 5}</p>
-          <p className="text-[10px] text-blue-700 mt-0.5">General, Private, ICU & Emergency</p>
+        <div className="p-4">
+          <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider">Wards</p>
+          <p className="text-2xl font-bold text-slate-900 mt-1">{wards.length || 5}</p>
+          <p className="text-xs text-slate-600 mt-1">Active Hospital Wards</p>
         </div>
       </div>
 
-      {/* Filter and View Bar */}
-      <div className="admin-card p-3 bg-white border border-gray-200 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
+      {/* Inline Ward Filter Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 py-2 border-b border-slate-200">
         <div className="flex flex-wrap items-center gap-3 text-xs">
           <div className="flex items-center space-x-1.5">
             <label className="font-semibold text-gray-700">Filter Ward:</label>
@@ -1324,7 +1320,7 @@ export default function IpdPage() {
                 </div>
               )}
 
-              <div className="flex justify-end space-x-2 pt-3 border-t">
+              <div className="modal-footer-sticky flex justify-end space-x-2">
                 <button
                   type="button"
                   onClick={() => setSelectedBedForDischarge(null)}
@@ -1337,7 +1333,7 @@ export default function IpdPage() {
                   disabled={dischargeSubmitting}
                   className="btn-danger text-xs"
                 >
-                  {dischargeSubmitting ? 'Generating PDF & Discharging...' : 'Confirm Discharge, Release Bed & Save Summary'}
+                  {dischargeSubmitting ? 'Processing Discharge...' : 'Confirm Discharge & Save Summary'}
                 </button>
               </div>
             </form>

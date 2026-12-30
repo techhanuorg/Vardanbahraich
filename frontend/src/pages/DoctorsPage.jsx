@@ -1,12 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Plus, Edit, Trash2, Calendar, Check, AlertCircle, Phone, Stethoscope, Clock, ShieldAlert, Camera, Upload, Image, RefreshCw } from 'lucide-react';
+import { Plus, Edit, Trash2, ShieldAlert, Camera, Upload, RefreshCw, X } from 'lucide-react';
 import api from '../services/api';
 
 const DEFAULT_AVATARS = [
-  'https://images.unsplash.com/photo-1622253692010-333f2da6031d?w=300&auto=format&fit=crop&q=80',
-  'https://images.unsplash.com/photo-1594824813566-88855ce78347?w=300&auto=format&fit=crop&q=80',
-  'https://images.unsplash.com/photo-1612349317150-e413f6a5b16d?w=300&auto=format&fit=crop&q=80',
-  'https://images.unsplash.com/photo-1559839734-2b71ea197ec2?w=300&auto=format&fit=crop&q=80'
+  '/doctors/dr_avatar_surgery.svg',
+  '/doctors/dr_avatar_medicine.svg',
+  '/doctors/dr_avatar_critical.svg',
+  '/doctors/dr_naseeb_ali.webp'
 ];
 
 export default function DoctorsPage() {
@@ -20,7 +20,7 @@ export default function DoctorsPage() {
       experience_years: 14,
       languages: 'Hindi, English',
       consultation_fee: 500,
-      photo_url: '/doctors/dr_praveen_jha.jpg',
+      photo_url: '/doctors/dr_praveen_jha.webp',
       available_days: 'Sunday Only',
       available_hours: { start: '09:00', end: '14:00' },
       status: 'active'
@@ -34,7 +34,7 @@ export default function DoctorsPage() {
       experience_years: 12,
       languages: 'Hindi, English',
       consultation_fee: 500,
-      photo_url: '/doctors/dr_ms_siddiqui.jpg',
+      photo_url: '/doctors/dr_ms_siddiqui.webp',
       available_days: 'Sunday Only',
       available_hours: { start: '12:00', end: '17:00' },
       status: 'active'
@@ -48,7 +48,7 @@ export default function DoctorsPage() {
       experience_years: 8,
       languages: 'Hindi, English',
       consultation_fee: 300,
-      photo_url: '/doctors/dr_naseeb_ali.jpg',
+      photo_url: '/doctors/dr_naseeb_ali.webp',
       available_days: 'Mon - Sat',
       available_hours: { start: '09:00', end: '20:00' },
       status: 'active'
@@ -56,13 +56,13 @@ export default function DoctorsPage() {
     {
       id: 'doc_atul_pandey',
       name: 'Dr. Atul Kumar Pandey',
-      specialization: 'Consultant Neurologist (Ex-Asst. Prof. KGMU)',
+      specialization: 'Consultant Neurologist (KGMU)',
       department: 'Neurology',
       qualification: 'MBBS, MD, DM (Neurology)',
       experience_years: 15,
       languages: 'Hindi, English',
       consultation_fee: 800,
-      photo_url: '/doctors/dr_atul_pandey.jpg',
+      photo_url: '/doctors/dr_atul_pandey.webp',
       available_days: 'Sunday (Special Camp)',
       available_hours: { start: '10:00', end: '16:00' },
       status: 'active'
@@ -76,8 +76,8 @@ export default function DoctorsPage() {
       experience_years: 11,
       languages: 'Hindi, English',
       consultation_fee: 500,
-      photo_url: 'https://images.unsplash.com/photo-1622253692010-333f2da6031d?w=300&auto=format&fit=crop&q=80',
-      available_days: 'Daily (Mon - Sat)',
+      photo_url: '/doctors/dr_avatar_surgery.svg',
+      available_days: 'Mon - Sat',
       available_hours: { start: '13:00', end: '15:00' },
       status: 'active'
     },
@@ -90,8 +90,8 @@ export default function DoctorsPage() {
       experience_years: 10,
       languages: 'Hindi, English',
       consultation_fee: 400,
-      photo_url: 'https://images.unsplash.com/photo-1537368910025-700350fe46c7?w=300&auto=format&fit=crop&q=80',
-      available_days: 'Available On Call',
+      photo_url: '/doctors/dr_avatar_medicine.svg',
+      available_days: 'On Call',
       available_hours: { start: '10:00', end: '18:00' },
       status: 'active'
     },
@@ -99,13 +99,13 @@ export default function DoctorsPage() {
       id: 'doc_pramod_tiwari',
       name: 'Dr. Pramod Tiwari',
       specialization: 'Consultant Physician & Critical Care',
-      department: 'Emergency & Medicine',
+      department: 'Emergency & Critical Care',
       qualification: 'MBBS, MD',
       experience_years: 12,
       languages: 'Hindi, English',
       consultation_fee: 400,
-      photo_url: 'https://images.unsplash.com/photo-1612349317150-e413f6a5b16d?w=300&auto=format&fit=crop&q=80',
-      available_days: 'Available On Call',
+      photo_url: '/doctors/dr_avatar_critical.svg',
+      available_days: 'On Call',
       available_hours: { start: '10:00', end: '19:00' },
       status: 'active'
     }
@@ -164,8 +164,8 @@ export default function DoctorsPage() {
         const ctx = canvas.getContext('2d');
         ctx.drawImage(img, 0, 0, width, height);
 
-        const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
-        callback(dataUrl);
+        const webpDataUrl = canvas.toDataURL('image/webp', 0.84);
+        callback(webpDataUrl.startsWith('data:image/webp') ? webpDataUrl : canvas.toDataURL('image/jpeg', 0.82));
       };
       img.src = e.target.result;
     };
@@ -315,17 +315,19 @@ export default function DoctorsPage() {
   return (
     <div className="space-y-4">
       {/* Page Action Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-gray-200">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-200 gap-2">
         <div>
-          <h2 className="text-xl font-bold text-gray-900 tracking-tight">Doctor Profiles & Schedules</h2>
-          <p className="text-xs text-gray-500 mt-0.5">Manage hospital medical specialists, consultation fees, and working hours.</p>
+          <h2 className="text-xl font-bold text-slate-900 tracking-tight">Our Doctors</h2>
+          <p className="text-xs text-slate-600 mt-1">Consultants, OPD schedules, and fees.</p>
         </div>
 
-        <button 
+        <button
+          type="button"
           onClick={handleOpenAddModal}
           className="btn-primary mt-2 sm:mt-0 inline-flex items-center gap-1.5"
         >
-          <Plus className="w-4 h-4" /> Add New Doctor
+          <Plus className="w-4 h-4" aria-hidden="true" />
+          <span>Add Doctor</span>
         </button>
       </div>
 
@@ -339,18 +341,23 @@ export default function DoctorsPage() {
       />
 
       {/* Doctors Grid Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 lazy-section">
         {doctors.map((d) => (
-          <div key={d.id} className="admin-card flex flex-col justify-between space-y-3 hover:border-blue-300 transition-colors">
-            {/* Top Doctor Info & Photo */}
+          <div key={d.id} className="admin-card flex flex-col justify-between space-y-4 hover:border-slate-300 transition-colors">
+            {/* Top Doctor Info & Consistent 1:1 Framed Photo */}
             <div className="flex items-start space-x-3">
               <div className="relative group shrink-0">
-                <img 
-                  src={d.photo_url || DEFAULT_AVATARS[0]} 
+                <img
+                  src={d.photo_url || DEFAULT_AVATARS[0]}
                   alt={d.name}
-                  className="w-16 h-16 rounded-md object-cover border border-gray-200 shadow-2xs"
+                  loading="lazy"
+                  decoding="async"
+                  width={64}
+                  height={64}
+                  className="w-16 h-16 aspect-square rounded-lg object-cover object-top border border-slate-200 bg-slate-50"
                   onError={(e) => {
-                    e.target.src = DEFAULT_AVATARS[0];
+                    e.currentTarget.onerror = null;
+                    e.currentTarget.src = DEFAULT_AVATARS[0];
                   }}
                 />
                 <button
@@ -359,45 +366,45 @@ export default function DoctorsPage() {
                     setCardTargetDoc(d);
                     cardFileInputRef.current?.click();
                   }}
-                  className="absolute inset-0 bg-black/50 text-white rounded-md flex flex-col items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
-                  title="Click to Upload Doctor Photo"
+                  className="absolute inset-0 bg-slate-900/60 text-white rounded-lg flex flex-col items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                  title="Update Doctor Photo"
                 >
-                  <Camera className="w-4 h-4" />
-                  <span className="text-[9px] font-bold mt-0.5">Change</span>
+                  <Camera className="w-4 h-4" aria-hidden="true" />
+                  <span className="text-[10px] font-semibold mt-0.5">Change</span>
                 </button>
               </div>
 
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between gap-1">
-                  <h3 className="font-bold text-gray-900 text-sm truncate">{d.name}</h3>
+              <div className="min-w-0 flex-1 text-left">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-bold text-slate-900 text-sm truncate">{d.name}</h3>
                   <span className={d.status === 'active' || d.status === 'Active' ? 'badge badge-success shrink-0' : 'badge badge-danger shrink-0'}>
                     {d.status === 'active' || d.status === 'Active' ? 'Active' : 'Inactive'}
                   </span>
                 </div>
-                <p className="text-xs font-semibold text-blue-600 mt-0.5">{d.specialization}</p>
-                <p className="text-[11px] text-gray-500 truncate mt-0.5">{d.qualification || 'MBBS'} • {d.department}</p>
+                <p className="text-xs font-semibold text-[#0f4c81] mt-0.5">{d.specialization}</p>
+                <p className="text-xs text-slate-600 truncate mt-0.5">{d.qualification || 'MBBS'} • {d.department}</p>
               </div>
             </div>
 
-            {/* Doctor Specifications Box */}
-            <div className="text-xs space-y-1.5 bg-gray-50 p-3 border border-gray-200 rounded-md text-gray-600">
+            {/* Flat Specification List (No nested box inside card) */}
+            <div className="text-xs space-y-2 border-t border-slate-100 pt-3 text-slate-600 text-left">
               <div className="flex justify-between items-center">
-                <span className="text-gray-500 font-medium">Experience:</span>
-                <span className="font-semibold text-gray-900">{d.experience_years || d.experience || 5} Years</span>
+                <span className="text-slate-600 font-medium">Experience:</span>
+                <span className="font-semibold text-slate-900">{d.experience_years || d.experience || 5} Years</span>
               </div>
               <div className="flex justify-between items-center">
-                <span className="text-gray-500 font-medium">Languages:</span>
-                <span className="font-semibold text-gray-900">{Array.isArray(d.languages) ? d.languages.join(', ') : d.languages}</span>
+                <span className="text-slate-600 font-medium">Languages:</span>
+                <span className="font-semibold text-slate-900">{Array.isArray(d.languages) ? d.languages.join(', ') : d.languages}</span>
               </div>
               <div className="flex justify-between items-center">
-                <span className="text-gray-500 font-medium">Timings:</span>
-                <span className="font-semibold text-gray-900 truncate max-w-[150px] text-right">
+                <span className="text-slate-600 font-medium">OPD Hours:</span>
+                <span className="font-semibold text-slate-900 truncate max-w-[160px] text-right">
                   {d.available_days || 'Mon-Sat'} ({typeof d.available_hours === 'object' ? `${d.available_hours.start}-${d.available_hours.end}` : (d.availableTime || '09:00-17:00')})
                 </span>
               </div>
-              <div className="flex justify-between items-center pt-1 border-t border-gray-200">
-                <span className="text-gray-500 font-medium">Consultation Fee:</span>
-                <span className="font-mono text-blue-700 font-bold text-xs">₹{d.consultation_fee || d.fee || 400}</span>
+              <div className="flex justify-between items-center pt-1.5 border-t border-slate-100">
+                <span className="text-slate-600 font-medium">Consultation Fee:</span>
+                <span className="font-mono text-[#0f766e] font-bold text-xs">₹{d.consultation_fee || d.fee || 400}</span>
               </div>
             </div>
 
@@ -435,13 +442,15 @@ export default function DoctorsPage() {
 
       {/* ADD / EDIT DOCTOR MODAL */}
       {showAddModal && (
-        <div className="fixed inset-0 bg-gray-900/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white border border-gray-300 rounded-md p-5 w-full max-w-lg shadow-xl space-y-4">
-            <div className="flex justify-between items-center border-b border-gray-200 pb-2.5">
-              <h3 className="font-bold text-gray-900 text-sm">
-                {editingDoc ? 'Edit Doctor Profile' : 'Add New Doctor Profile'}
+        <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center z-50 p-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 rounded-lg p-5 w-full max-w-lg shadow-xl space-y-4 modal-panel text-left">
+            <div className="flex justify-between items-center border-b border-slate-200 pb-3">
+              <h3 className="font-bold text-slate-900 text-sm">
+                {editingDoc ? 'Edit Doctor Profile' : 'Add Doctor Profile'}
               </h3>
-              <button onClick={() => setShowAddModal(false)} className="text-gray-400 hover:text-gray-700 font-bold">✕</button>
+              <button type="button" onClick={() => setShowAddModal(false)} aria-label="Close modal" className="text-slate-500 hover:text-slate-900 p-1 rounded">
+                <X className="w-4 h-4" />
+              </button>
             </div>
 
             <form onSubmit={handleSaveDoctor} className="space-y-3 text-xs">
@@ -468,13 +477,20 @@ export default function DoctorsPage() {
                   <span className="text-[10px] text-gray-500 font-medium">Device Gallery / Camera / File</span>
                 </div>
 
-                <div className="flex items-center space-x-3.5">
+                <div className="flex items-center space-x-3">
                   <div className="relative shrink-0">
-                    <img 
-                      src={formData.photo_url || DEFAULT_AVATARS[0]} 
-                      alt="Doctor Preview" 
-                      className="w-16 h-16 rounded-full border-2 border-blue-600 object-cover shadow-sm bg-white"
-                      onError={(e) => { e.target.src = DEFAULT_AVATARS[0]; }}
+                    <img
+                      src={formData.photo_url || DEFAULT_AVATARS[0]}
+                      alt="Doctor Preview"
+                      loading="lazy"
+                      decoding="async"
+                      width={64}
+                      height={64}
+                      className="w-16 h-16 aspect-square rounded-lg border border-slate-300 object-cover object-top bg-white"
+                      onError={(e) => {
+                        e.currentTarget.onerror = null;
+                        e.currentTarget.src = DEFAULT_AVATARS[0];
+                      }}
                     />
                   </div>
 
@@ -528,12 +544,12 @@ export default function DoctorsPage() {
                         type="button"
                         key={idx}
                         onClick={() => setFormData({ ...formData, photo_url: avatar })}
-                        className={`w-7 h-7 rounded-full border-2 overflow-hidden transition-all cursor-pointer ${
-                          formData.photo_url === avatar ? 'border-blue-600 ring-2 ring-blue-300 scale-105' : 'border-gray-200 opacity-60 hover:opacity-100'
+                        className={`w-8 h-8 aspect-square rounded-lg border-2 overflow-hidden transition-all cursor-pointer ${
+                          formData.photo_url === avatar ? 'border-[#0f4c81] ring-2 ring-blue-200' : 'border-slate-200 opacity-70 hover:opacity-100'
                         }`}
                         title={`Select Avatar ${idx + 1}`}
                       >
-                        <img src={avatar} alt={`Avatar ${idx + 1}`} className="w-full h-full object-cover" />
+                        <img src={avatar} alt={`Avatar ${idx + 1}`} loading="lazy" decoding="async" className="w-full h-full object-cover object-top" />
                       </button>
                     ))}
                   </div>
@@ -638,7 +654,7 @@ export default function DoctorsPage() {
                 </div>
               </div>
 
-              <div className="pt-2 flex justify-end space-x-2 border-t border-gray-200">
+              <div className="modal-footer-sticky flex justify-end space-x-2">
                 <button type="button" onClick={() => setShowAddModal(false)} className="btn-secondary">Cancel</button>
                 <button type="submit" className="btn-primary">{editingDoc ? 'Update Doctor' : 'Save Doctor'}</button>
               </div>

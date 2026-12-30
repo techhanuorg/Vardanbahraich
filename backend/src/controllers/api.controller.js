@@ -1007,7 +1007,7 @@ async function dischargeBed(req, res) {
     if (!bed) return res.status(404).json({ success: false, message: 'Bed not found' });
 
     const activeAlloc = await get(
-      `SELECT * FROM bed_allocations WHERE bed_id = ? AND status = 'active' ORDER BY admitted_at DESC LIMIT 1`,
+      `SELECT * FROM bed_allocations WHERE bed_id = ? AND status = 'active' ORDER BY allocated_at DESC LIMIT 1`,
       [id]
     );
 
@@ -1047,7 +1047,7 @@ async function dischargeBed(req, res) {
       `👤 Patient: *${patientName}*`,
       `🛏️ Ward/Bed: ${bed.ward_name || activeAlloc?.ward_name || 'General'} / ${bed.bed_number}`,
       doctor_name ? `🩺 Attending Doctor: ${doctor_name}` : null,
-      `📅 Admitted: ${(bed.allocated_at || activeAlloc?.admitted_at || now).slice(0, 10)} | Discharged: ${now.slice(0, 10)}`,
+      `📅 Admitted: ${(bed.allocated_at || activeAlloc?.allocated_at || now).slice(0, 10)} | Discharged: ${now.slice(0, 10)}`,
       `✅ Condition at Discharge: *${condition_at_discharge}*`,
       final_diagnosis ? `📋 Final Diagnosis: ${final_diagnosis}` : null,
       hospital_course ? `📝 Hospital Course: ${hospital_course}` : null,
@@ -1072,7 +1072,7 @@ async function dischargeBed(req, res) {
         patientPhone,
         doctor_id || activeAlloc?.doctor_id || null,
         doctor_name || 'Attending Physician',
-        bed.allocated_at || activeAlloc?.admitted_at || now,
+        bed.allocated_at || activeAlloc?.allocated_at || now,
         now,
         condition_at_discharge,
         final_diagnosis || activeAlloc?.provisional_diagnosis || '',

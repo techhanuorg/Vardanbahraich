@@ -137,45 +137,39 @@ export default function LabRadiologyPage() {
   return (
     <div className="space-y-4">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-[#e5e7eb]">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-200 gap-2">
         <div>
-          <h2 className="text-xl font-bold text-[#111827] flex items-center gap-2">
-            <FlaskConical className="w-5 h-5 text-indigo-600" />
-            Pathology Lab & Digital Radiology
+          <h2 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+            <FlaskConical className="w-5 h-5 text-[#0f4c81]" />
+            <span>Lab &amp; Radiology</span>
           </h2>
-          <p className="text-xs text-[#6b7280] mt-0.5">
-            24x7 in-house pathology blood tests, diagnostic panels, and digital X-Ray imaging.
+          <p className="text-xs text-slate-600 mt-1">
+            Pathology tests, diagnostic panels, and digital X-Ray orders.
           </p>
         </div>
 
-        <div className="flex items-center space-x-2 mt-2 sm:mt-0">
-          <button onClick={fetchData} className="btn-secondary text-xs flex items-center gap-1.5">
+        <div className="flex items-center space-x-2">
+          <button onClick={fetchData} className="btn-secondary text-xs">
             <RefreshCw className="w-3.5 h-3.5" /> Refresh
           </button>
           {activeTab === 'radiology' ? (
-            <button 
-              onClick={() => setShowRadModal(true)}
-              className="px-3 py-1.5 rounded-md bg-indigo-600 text-white font-semibold text-xs hover:bg-indigo-700 flex items-center gap-1.5 shadow-xs"
-            >
-              <Plus className="w-4 h-4" /> Order X-Ray Scan
+            <button onClick={() => setShowRadModal(true)} className="btn-primary text-xs">
+              <Plus className="w-4 h-4" /> Order X-Ray
             </button>
           ) : (
-            <button 
-              onClick={() => setShowLabOrderModal(true)}
-              className="px-3 py-1.5 rounded-md bg-indigo-600 text-white font-semibold text-xs hover:bg-indigo-700 flex items-center gap-1.5 shadow-xs"
-            >
-              <Plus className="w-4 h-4" /> Place Lab Test Order
+            <button onClick={() => setShowLabOrderModal(true)} className="btn-primary text-xs">
+              <Plus className="w-4 h-4" /> Order Lab Test
             </button>
           )}
         </div>
       </div>
 
       {/* Tabs */}
-      <div className="flex border-b border-gray-200 text-xs font-semibold">
+      <div className="flex border-b border-slate-200 text-xs font-semibold">
         <button 
           onClick={() => setActiveTab('lab_orders')}
           className={`pb-2.5 px-4 border-b-2 transition-colors ${
-            activeTab === 'lab_orders' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-gray-500 hover:text-gray-700'
+            activeTab === 'lab_orders' ? 'border-[#0f4c81] text-[#0f4c81]' : 'border-transparent text-slate-600 hover:text-slate-900'
           }`}
         >
           Pathology Lab Orders ({labOrders.length})
@@ -183,18 +177,18 @@ export default function LabRadiologyPage() {
         <button 
           onClick={() => setActiveTab('tests_catalog')}
           className={`pb-2.5 px-4 border-b-2 transition-colors ${
-            activeTab === 'tests_catalog' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-gray-500 hover:text-gray-700'
+            activeTab === 'tests_catalog' ? 'border-[#0f4c81] text-[#0f4c81]' : 'border-transparent text-slate-600 hover:text-slate-900'
           }`}
         >
-          Diagnostic Tests Catalog ({tests.length})
+          Tests Catalog ({tests.length})
         </button>
         <button 
           onClick={() => setActiveTab('radiology')}
           className={`pb-2.5 px-4 border-b-2 transition-colors ${
-            activeTab === 'radiology' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-gray-500 hover:text-gray-700'
+            activeTab === 'radiology' ? 'border-[#0f4c81] text-[#0f4c81]' : 'border-transparent text-slate-600 hover:text-slate-900'
           }`}
         >
-          Digital X-Ray / Radiology ({radOrders.length})
+          X-Ray / Radiology ({radOrders.length})
         </button>
       </div>
 

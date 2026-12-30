@@ -162,76 +162,67 @@ export default function EpdPage() {
 
   return (
     <div className="space-y-4">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-2 border-b border-gray-200">
+      {/* Top Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-200 gap-2">
         <div>
-          <div className="flex items-center gap-2">
-            <h2 className="text-xl font-bold text-gray-900 flex items-center gap-2">
-              <AlertTriangle className="w-5 h-5 text-rose-600" />
-              EPD (Emergency Patient Department / Casualty)
-            </h2>
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
-              <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse"></span>
-              24x7 Trauma Resuscitation Active
-            </span>
-          </div>
-          <p className="text-xs text-gray-500 mt-0.5">
-            Rapid casualty triage, acute trauma stabilization, emergency medical officer (EMO) handover, and 1-click IPD/ICU transfer.
+          <h2 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+            <AlertTriangle className="w-5 h-5 text-rose-700" />
+            <span>Emergency &amp; Trauma</span>
+          </h2>
+          <p className="text-xs text-slate-600 mt-1">
+            Triage priority, stabilization vitals, and ward transfer.
           </p>
         </div>
 
-        <div className="flex items-center space-x-2 mt-2 sm:mt-0">
-          <button 
+        <div className="flex items-center space-x-2">
+          <button
             type="button"
-            onClick={handleOpenRegisterModal} 
-            className="wp-button-primary text-xs flex items-center space-x-1.5 py-1.5 px-3 shadow-xs bg-rose-600 hover:bg-rose-700"
+            onClick={handleOpenRegisterModal}
+            className="btn-danger text-xs"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>Fast Emergency Entry</span>
+            <span>New Casualty</span>
           </button>
-          <button 
+          <button
             type="button"
-            onClick={() => fetchCases(true)} 
-            className="btn-secondary text-xs flex items-center space-x-1 py-1.5 px-3"
+            onClick={() => fetchCases(true)}
+            className="btn-secondary text-xs"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>Refresh ER</span>
+            <span>Refresh</span>
           </button>
         </div>
       </div>
 
-      {/* 4 EPD Metric Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <div className="admin-card p-3 border-l-4 border-l-rose-600">
-          <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Active ER Casualty</p>
-          <p className="text-2xl font-bold text-rose-700 mt-0.5">{activeCases.length}</p>
-          <p className="text-[10px] text-gray-500 mt-0.5">Under ER Supervision</p>
+      {/* Unified Triage Stat Strip */}
+      <div className="stat-strip grid grid-cols-2 md:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200">
+        <div className="p-4">
+          <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider">Active ER</p>
+          <p className="text-2xl font-bold text-slate-900 mt-1">{activeCases.length}</p>
+          <p className="text-xs text-slate-600 mt-1">Under Supervision</p>
         </div>
 
-        <div className="admin-card p-3 border-l-4 border-l-red-600">
-          <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Code Red (Immediate)</p>
-          <div className="flex items-center gap-1.5 mt-0.5">
-            <p className="text-2xl font-bold text-red-600">{codeRedCount}</p>
-            {codeRedCount > 0 && <span className="w-2 h-2 rounded-full bg-red-600 animate-ping"></span>}
-          </div>
-          <p className="text-[10px] text-red-700 mt-0.5">Immediate resuscitation</p>
+        <div className="p-4">
+          <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider">Code Red</p>
+          <p className="text-2xl font-bold text-rose-700 mt-1">{codeRedCount}</p>
+          <p className="text-xs text-slate-600 mt-1">Immediate Priority</p>
         </div>
 
-        <div className="admin-card p-3 border-l-4 border-l-amber-500">
-          <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Severe / Code Orange</p>
-          <p className="text-2xl font-bold text-amber-600 mt-0.5">{severeOrangeCount}</p>
-          <p className="text-[10px] text-amber-700 mt-0.5">Attend within 10 minutes</p>
+        <div className="p-4">
+          <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider">Severe / Orange</p>
+          <p className="text-2xl font-bold text-amber-700 mt-1">{severeOrangeCount}</p>
+          <p className="text-xs text-slate-600 mt-1">Within 10 mins</p>
         </div>
 
-        <div className="admin-card p-3 border-l-4 border-l-emerald-600">
-          <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Stabilized Patients</p>
-          <p className="text-2xl font-bold text-emerald-600 mt-0.5">{stabilizedCount}</p>
-          <p className="text-[10px] text-emerald-700 mt-0.5">Safe & Vitals Normal</p>
+        <div className="p-4">
+          <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider">Stabilized</p>
+          <p className="text-2xl font-bold text-[#0f766e] mt-1">{stabilizedCount}</p>
+          <p className="text-xs text-slate-600 mt-1">Vitals Normal</p>
         </div>
       </div>
 
-      {/* Filter and Search Bar */}
-      <div className="admin-card p-3 bg-white border border-gray-200 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
+      {/* Inline Filter Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 py-2 border-b border-slate-200">
         <div className="flex flex-wrap items-center gap-3 text-xs">
           <div className="flex items-center space-x-1.5">
             <label className="font-semibold text-gray-700">Triage Priority:</label>

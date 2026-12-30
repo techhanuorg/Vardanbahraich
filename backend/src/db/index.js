@@ -33,6 +33,10 @@ const sqliteDb = new sqlite3.Database(dbPath, (err) => {
 // Configure SQLite for high performance and integrity
 sqliteDb.run('PRAGMA foreign_keys = ON;');
 sqliteDb.run('PRAGMA journal_mode = WAL;');
+sqliteDb.run('PRAGMA synchronous = NORMAL;');
+sqliteDb.run('PRAGMA cache_size = -16000;');
+sqliteDb.run('PRAGMA temp_store = MEMORY;');
+sqliteDb.run('PRAGMA mmap_size = 67108864;');
 sqliteDb.run('PRAGMA busy_timeout = 5000;');
 
 // In-Memory Data Store (Synchronized with SQLite)

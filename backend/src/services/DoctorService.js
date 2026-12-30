@@ -67,7 +67,7 @@ class DoctorService {
     const available_hours = JSON.stringify(doctorData.available_hours || { start: '09:00', end: '20:00', slot_duration_mins: 20 });
     const fee = parseFloat(doctorData.consultation_fee || 400);
     const exp = parseInt(doctorData.experience_years || 5, 10);
-    const photo = doctorData.photo_url || 'https://images.unsplash.com/photo-1622253692010-333f2da6031d?w=400&auto=format&fit=crop&q=80';
+    const photo = doctorData.photo_url || '/doctors/dr_avatar_medicine.svg';
 
     let deptId = doctorData.department_id;
     if (!deptId && doctorData.department) {

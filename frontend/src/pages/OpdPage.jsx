@@ -352,82 +352,78 @@ export default function OpdPage() {
   return (
     <div className="space-y-4">
       {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-2 border-b border-gray-200">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-200 gap-2">
         <div>
-          <div className="flex items-center gap-2">
-            <h2 className="text-xl font-bold text-gray-900 flex items-center gap-2">
-              <Stethoscope className="w-5 h-5 text-blue-600" />
-              OPD (Outpatient Department)
-            </h2>
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
-              <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse"></span>
-              Live Queue & WhatsApp Synced
-            </span>
-          </div>
-          <p className="text-xs text-gray-500 mt-0.5">
-            Outpatient consultations, daily token numbers, clinical prescriptions, and automated WhatsApp bookings.
+          <h2 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+            <Stethoscope className="w-5 h-5 text-[#0f4c81]" />
+            <span>OPD Desk</span>
+          </h2>
+          <p className="text-xs text-slate-600 mt-1">
+            Daily consultation tokens, digital prescriptions, and follow-up schedules.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 mt-2 sm:mt-0">
+        <div className="flex flex-wrap items-center gap-2">
           {canAction('write_rx') && (
             <button
               type="button"
               onClick={() => handleOpenRxModal(null)}
-              className="btn-secondary text-xs flex items-center space-x-1.5 py-1.5 px-3"
+              className="btn-secondary text-xs"
             >
-              <Camera className="w-3.5 h-3.5 text-emerald-700" />
-              <span>Write / Scan Paper Rx (OCR)</span>
+              <Camera className="w-3.5 h-3.5 text-[#0f766e]" />
+              <span>Write / Scan Rx</span>
             </button>
           )}
-          <button 
+          <button
             type="button"
-            onClick={handleOpenRegisterModal} 
-            className="wp-button-primary text-xs flex items-center space-x-1.5 py-1.5 px-3 shadow-xs"
+            onClick={handleOpenRegisterModal}
+            className="btn-primary text-xs"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>New OPD Registration</span>
+            <span>New OPD Entry</span>
           </button>
-          <button 
+          <button
             type="button"
-            onClick={() => fetchData(true)} 
-            className="btn-secondary text-xs flex items-center space-x-1 py-1.5 px-3"
+            onClick={() => fetchData(true)}
+            className="btn-secondary text-xs"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>Refresh Queue</span>
+            <span>Refresh</span>
           </button>
         </div>
       </div>
 
-      {/* 4 OPD Metric Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <div className="admin-card p-3 border-l-4 border-l-blue-600">
-          <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Today's OPD Visits</p>
-          <p className="text-2xl font-bold text-gray-900 mt-0.5">{appointments.length}</p>
-          <p className="text-[10px] text-gray-500 mt-0.5">{appointments.filter(a => a.booking_source === 'whatsapp').length} via WhatsApp • {appointments.filter(a => a.booking_source !== 'whatsapp').length} Walk-in</p>
+      {/* Unified OPD Stat Strip */}
+      <div className="stat-strip grid grid-cols-2 md:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200">
+        <div className="p-4">
+          <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider">Today&apos;s OPD</p>
+          <p className="text-2xl font-bold text-slate-900 mt-1">{appointments.length}</p>
+          <p className="text-xs text-slate-600 mt-1">
+            {appointments.filter((a) => a.booking_source === 'whatsapp').length} WhatsApp • {appointments.filter((a) => a.booking_source !== 'whatsapp').length} Walk-in
+          </p>
         </div>
 
-        <div className="admin-card p-3 border-l-4 border-l-amber-500">
-          <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Waiting in Queue</p>
-          <p className="text-2xl font-bold text-amber-600 mt-0.5">{waitingCount}</p>
-          <p className="text-[10px] text-amber-700 mt-0.5">Patients waiting for doctor</p>
+        <div className="p-4">
+          <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider">Waiting</p>
+          <p className="text-2xl font-bold text-amber-700 mt-1">{waitingCount}</p>
+          <p className="text-xs text-slate-600 mt-1">In OPD Queue</p>
         </div>
 
-        <div className="admin-card p-3 border-l-4 border-l-purple-600">
-          <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">In Consultation</p>
-          <p className="text-2xl font-bold text-purple-600 mt-0.5">{inConsultationCount}</p>
-          <p className="text-[10px] text-purple-700 mt-0.5">Currently with Doctor</p>
+        <div className="p-4">
+          <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider">Consulting</p>
+          <p className="text-2xl font-bold text-[#0f4c81] mt-1">{inConsultationCount}</p>
+          <p className="text-xs text-slate-600 mt-1">With Consultant</p>
         </div>
 
-        <div className="admin-card p-3 border-l-4 border-l-emerald-600">
-          <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Completed</p>
-          <p className="text-2xl font-bold text-emerald-600 mt-0.5">{completedCount}</p>
-          <p className="text-[10px] text-emerald-700 mt-0.5">Prescriptions issued</p>
+        <div className="p-4">
+          <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider">Completed</p>
+          <p className="text-2xl font-bold text-[#0f766e] mt-1">{completedCount}</p>
+          <p className="text-xs text-slate-600 mt-1">Rx Issued</p>
         </div>
       </div>
 
-      {/* Queue Filter Bar */}
-      <div className="admin-card p-3 bg-white border border-gray-200 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
+      {/* Inline Queue Filter Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 py-2 border-b border-slate-200">
         <div className="flex flex-wrap items-center gap-3 text-xs">
           <div className="flex items-center space-x-1.5">
             <label className="font-semibold text-gray-700">Doctor:</label>
@@ -1064,7 +1060,7 @@ export default function OpdPage() {
                 </label>
               </div>
 
-              <div className="flex justify-end space-x-2 pt-3 border-t">
+              <div className="modal-footer-sticky flex justify-end space-x-2">
                 <button
                   type="button"
                   onClick={() => setActiveConsultation(null)}
@@ -1078,7 +1074,7 @@ export default function OpdPage() {
                   className="btn-primary text-xs"
                 >
                   <Printer className="w-3.5 h-3.5" />
-                  <span>{rxSubmitting ? 'Saving Rx...' : 'Save Digital Rx, Print PDF & Schedule Follow-up'}</span>
+                  <span>{rxSubmitting ? 'Saving...' : 'Save Rx & Print PDF'}</span>
                 </button>
               </div>
             </form>

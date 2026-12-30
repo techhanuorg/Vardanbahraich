@@ -3,22 +3,29 @@
 @tailwind utilities;
 
 /* ======================================================
-   HOSPITAL ADMINISTRATION SYSTEM - WORDPRESS/ADMIN STYLE
+   VARDAN HOSPITAL CLINICAL DESIGN SYSTEM
+   Calm Healthcare Palette · 4px/8px Grid · Accessible Focus
    ====================================================== */
 
 :root {
-  --bg-main: #f5f6f8;
+  --bg-main: #f8fafc;
   --bg-card: #ffffff;
   --bg-sidebar: #ffffff;
-  --border-color: #e5e7eb;
-  --primary-color: #2563eb;
-  --primary-hover: #1d4ed8;
-  --text-main: #111827;
-  --text-muted: #6b7280;
-  --success-color: #16a34a;
-  --warning-color: #d97706;
-  --danger-color: #dc2626;
-  --radius: 6px;
+  --border-color: #e2e8f0;
+  --primary-color: #0f4c81;
+  --primary-hover: #0a375e;
+  --accent-teal: #0f766e;
+  --text-main: #0f172a;
+  --text-body: #334155;
+  --text-muted: #475569;
+  --success-color: #0f766e;
+  --warning-color: #b45309;
+  --danger-color: #b91c1c;
+  --radius: 8px;
+}
+
+html {
+  scroll-padding-bottom: 96px;
 }
 
 body {
@@ -32,68 +39,109 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* Single Icon Family Consistency: Uniform Stroke Width */
+svg.lucide {
+  stroke-width: 1.75;
+}
+
 a {
   color: inherit;
   text-decoration: none;
+  transition: color 150ms ease, background-color 150ms ease;
 }
 
-a:hover {
-  text-decoration: none;
+/* Below-the-fold layout rendering hint */
+.lazy-section {
+  content-visibility: auto;
+  contain-intrinsic-size: 280px;
 }
 
-/* Base Card Style */
-.admin-card {
-  background-color: #ffffff;
-  border: 1px solid #e5e7eb;
-  border-radius: 6px;
+/* Unified Stat Strip — replaces multiple redundant KPI boxes */
+.stat-strip {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  box-shadow: 0 1px 2px 0 rgba(15, 23, 42, 0.03);
+}
+
+/* Card Surface (use sparingly for primary content containers) */
+.admin-card,
+.wp-card {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
   padding: 16px;
-  box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.04);
+  box-shadow: 0 1px 2px 0 rgba(15, 23, 42, 0.03);
 }
 
 /* Primary Button */
 .btn-primary,
 .wp-button-primary {
-  background-color: #1d4ed8;
+  background-color: var(--primary-color);
   color: #ffffff;
-  border: 1px solid #1e40af;
+  border: 1px solid var(--primary-color);
   border-radius: 6px;
-  padding: 6px 14px;
+  padding: 8px 14px;
   font-size: 13px;
-  line-height: 1.5;
+  line-height: 1.4;
   font-weight: 600;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  transition: background-color 0.15s ease;
+  transition: background-color 150ms ease, border-color 150ms ease, transform 120ms ease, box-shadow 150ms ease;
 }
 
-.btn-primary:hover,
-.wp-button-primary:hover {
-  background-color: #1e40af;
+.btn-primary:hover:not(:disabled),
+.wp-button-primary:hover:not(:disabled) {
+  background-color: var(--primary-hover);
+  border-color: var(--primary-hover);
+}
+
+.btn-primary:active:not(:disabled),
+.wp-button-primary:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.btn-primary:disabled,
+.wp-button-primary:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 /* Secondary Button */
 .btn-secondary,
 .wp-button-secondary {
   background-color: #ffffff;
-  color: #374151;
-  border: 1px solid #6b7280;
+  color: #1e293b;
+  border: 1px solid #cbd5e1;
   border-radius: 6px;
-  padding: 6px 14px;
+  padding: 8px 14px;
   font-size: 13px;
-  line-height: 1.5;
+  line-height: 1.4;
   font-weight: 600;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  transition: background-color 0.15s ease;
+  transition: background-color 150ms ease, border-color 150ms ease, transform 120ms ease;
 }
 
-.btn-secondary:hover,
-.wp-button-secondary:hover {
-  background-color: #f9fafb;
+.btn-secondary:hover:not(:disabled),
+.wp-button-secondary:hover:not(:disabled) {
+  background-color: #f1f5f9;
+  border-color: #94a3b8;
+}
+
+.btn-secondary:active:not(:disabled),
+.wp-button-secondary:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.btn-secondary:disabled,
+.wp-button-secondary:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 /* Danger Button */
@@ -103,38 +151,85 @@ a:hover {
   color: #ffffff;
   border: 1px solid #991b1b;
   border-radius: 6px;
-  padding: 6px 14px;
+  padding: 8px 14px;
   font-size: 13px;
-  line-height: 1.5;
+  line-height: 1.4;
   font-weight: 600;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  transition: background-color 150ms ease, transform 120ms ease;
 }
 
-.btn-danger:hover,
-.wp-button-danger:hover {
+.btn-danger:hover:not(:disabled),
+.wp-button-danger:hover:not(:disabled) {
   background-color: #991b1b;
 }
 
-/* Input Fields */
-.admin-input {
-  background-color: #ffffff;
-  border: 1px solid #6b7280;
-  border-radius: 6px;
-  padding: 6px 10px;
-  font-size: 13px;
-  line-height: 1.5;
-  color: #111827;
-  width: 100%;
-  box-sizing: border-box;
+.btn-danger:active:not(:disabled),
+.wp-button-danger:active:not(:disabled) {
+  transform: scale(0.98);
 }
 
-.admin-input:focus {
+.btn-danger:disabled,
+.wp-button-danger:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* Keyboard Accessible Focus Rings */
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid #0f4c81;
+  outline-offset: 2px;
+}
+
+/* Input Fields */
+.admin-input,
+.wp-input {
+  background-color: #ffffff;
+  border: 1px solid #94a3b8;
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #0f172a;
+  width: 100%;
+  box-sizing: border-box;
+  transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+}
+
+.admin-input:hover:not(:disabled),
+.wp-input:hover:not(:disabled) {
+  border-color: #64748b;
+}
+
+.admin-input:focus,
+.wp-input:focus {
   outline: none;
-  border-color: #2563eb;
-  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.15);
+  border-color: #0f4c81;
+  box-shadow: 0 0 0 3px rgba(15, 76, 129, 0.14);
+}
+
+/* Mobile-safe scrollable modal + sticky footer action bar */
+.modal-panel {
+  max-height: 90dvh;
+  overflow-y: auto;
+}
+
+.modal-footer-sticky {
+  position: sticky;
+  bottom: -16px;
+  background-color: inherit;
+  padding-top: 12px;
+  padding-bottom: 12px;
+  margin-top: 12px;
+  border-top: 1px solid var(--border-color);
+  z-index: 10;
 }
 
 /* Admin Table */
@@ -146,20 +241,21 @@ a:hover {
 }
 
 .admin-table th {
-  background-color: #f9fafb;
-  color: #4b5563;
+  background-color: #f8fafc;
+  color: #334155;
   font-weight: 600;
   text-transform: uppercase;
   font-size: 12px;
-  letter-spacing: 0.05em;
-  padding: 10px 14px;
-  border-bottom: 1px solid #e5e7eb;
+  letter-spacing: 0.04em;
+  padding: 10px 16px;
+  border-bottom: 1px solid #e2e8f0;
 }
 
 .admin-table td {
-  padding: 11px 14px;
-  border-bottom: 1px solid #e5e7eb;
-  color: #111827;
+  padding: 12px 16px;
+  border-bottom: 1px solid #e2e8f0;
+  color: #0f172a;
+  transition: background-color 120ms ease;
 }
 
 .admin-table tr:last-child td {
@@ -167,46 +263,47 @@ a:hover {
 }
 
 .admin-table tr:hover td {
-  background-color: #f9fafb;
+  background-color: #f8fafc;
 }
 
 /* Status Badges */
-.badge {
+.badge,
+.wp-badge {
   display: inline-flex;
   align-items: center;
   padding: 2px 8px;
   border-radius: 4px;
   font-size: 12px;
   font-weight: 600;
-  line-height: 1.5;
+  line-height: 1.45;
 }
 
-/* Unitless line-height helper so 200% text resize never clips wrapped lines */
 .leading-unitless {
   line-height: 1.5 !important;
 }
 
-.badge-success {
-  background-color: #dcfce7;
-  color: #15803d;
-  border: 1px solid #bbf7d0;
+.badge-success,
+.wp-badge-success {
+  background-color: #ecfdf5;
+  color: #0f766e;
+  border: 1px solid #a7f3d0;
 }
 
 .badge-warning {
-  background-color: #fef3c7;
+  background-color: #fffbeb;
   color: #b45309;
   border: 1px solid #fde68a;
 }
 
 .badge-danger {
-  background-color: #fee2e2;
+  background-color: #fef2f2;
   color: #b91c1c;
-  border: 1px solid #fca5a5;
+  border: 1px solid #fecaca;
 }
 
 .badge-info {
-  background-color: #dbeafe;
-  color: #1d4ed8;
+  background-color: #eff6ff;
+  color: #0f4c81;
   border: 1px solid #bfdbfe;
 }
 
@@ -219,6 +316,8 @@ html.dark {
   --bg-card: #1e293b;
   --bg-sidebar: #111827;
   --border-color: #334155;
+  --primary-color: #2563eb;
+  --primary-hover: #1d4ed8;
   --text-main: #f1f5f9;
   --text-muted: #94a3b8;
 }
@@ -228,13 +327,16 @@ html.dark body {
   color: #f1f5f9;
 }
 
-html.dark .admin-card {
+html.dark .admin-card,
+html.dark .wp-card,
+html.dark .stat-strip {
   background-color: #1e293b;
   border-color: #334155;
   color: #f1f5f9;
 }
 
 html.dark .admin-input,
+html.dark .wp-input,
 html.dark select.admin-input,
 html.dark textarea.admin-input {
   background-color: #0f172a;
@@ -249,8 +351,8 @@ html.dark .wp-button-secondary {
   border-color: #475569;
 }
 
-html.dark .btn-secondary:hover,
-html.dark .wp-button-secondary:hover {
+html.dark .btn-secondary:hover:not(:disabled),
+html.dark .wp-button-secondary:hover:not(:disabled) {
   background-color: #334155;
 }
 
@@ -274,24 +376,32 @@ html.dark .bg-white {
 }
 
 html.dark .bg-gray-50,
+html.dark .bg-slate-50,
 html.dark .bg-\[\#f8fafc\],
 html.dark .bg-\[\#f9fafb\] {
   background-color: #0f172a !important;
 }
 
-html.dark .bg-gray-100 {
+html.dark .bg-gray-100,
+html.dark .bg-slate-100 {
   background-color: #334155 !important;
 }
 
 html.dark .border-gray-200,
+html.dark .border-slate-200,
 html.dark .border-gray-300,
 html.dark .border-\[\#e5e7eb\] {
+  border-color: #334155 !important;
+}
+
+html.dark .divide-slate-200 > :not([hidden]) ~ :not([hidden]) {
   border-color: #334155 !important;
 }
 
 html.dark .text-gray-900,
 html.dark .text-gray-800,
 html.dark .text-slate-900,
+html.dark .text-slate-800,
 html.dark .text-\[\#111827\] {
   color: #f1f5f9 !important;
 }
@@ -299,6 +409,8 @@ html.dark .text-\[\#111827\] {
 html.dark .text-gray-700,
 html.dark .text-gray-600,
 html.dark .text-slate-700,
+html.dark .text-slate-600,
+html.dark .text-slate-500,
 html.dark .text-\[\#4b5563\],
 html.dark .text-\[\#6b7280\] {
   color: #cbd5e1 !important;
@@ -309,7 +421,7 @@ html.dark .bg-blue-50 {
 }
 
 html.dark .text-blue-800,
-html.dark .text-blue-700 {
+html.dark .text-blue-700,
+html.dark .text-\[\#0f4c81\] {
   color: #93c5fd !important;
 }
-

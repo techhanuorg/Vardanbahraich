@@ -552,17 +552,54 @@ async function bootstrapDatabase() {
       await ensureColumn('bed_allocations', 'bed_number', 'TEXT');
       await ensureColumn('bed_allocations', 'doctor_id', 'TEXT');
       await ensureColumn('bed_allocations', 'provisional_diagnosis', 'TEXT');
+      await ensureColumn('bed_allocations', 'allocated_at', 'TEXT');
+      await ensureColumn('bed_allocations', 'discharged_at', 'TEXT');
 
-      // Create indexes for fast queries
-      await run('CREATE INDEX IF NOT EXISTS idx_patients_hosp_phone ON patients(hospital_id, phone)');
-      await run('CREATE INDEX IF NOT EXISTS idx_appointments_hosp_date ON appointments(hospital_id, appointment_date)');
-      await run('CREATE INDEX IF NOT EXISTS idx_messages_hosp_phone ON messages(hospital_id, sender_phone, created_at)');
-      await run('CREATE INDEX IF NOT EXISTS idx_campaign_recipients_cmp_status ON campaign_recipients(campaign_id, status)');
-      await run('CREATE INDEX IF NOT EXISTS idx_wa_queue_status ON wa_outbound_queue(status, next_retry_at)');
-      await run('CREATE INDEX IF NOT EXISTS idx_handoffs_hosp_phone ON human_handoffs(hospital_id, phone, status)');
-      await run('CREATE INDEX IF NOT EXISTS idx_prescriptions_hosp_patient ON prescriptions(hospital_id, patient_id, created_at)');
-      await run('CREATE INDEX IF NOT EXISTS idx_pharmacy_items_hosp_name ON pharmacy_items(hospital_id, name)');
-      await run('CREATE INDEX IF NOT EXISTS idx_consent_logs_hosp_phone ON consent_logs(hospital_id, phone, recorded_at)');
+      // Comprehensive B-Tree Indexes covering all frequent hospital filters & joins (zero full table scans)
+      const indexSqls = [
+        'CREATE INDEX IF NOT EXISTS idx_users_email_active ON users(LOWER(email), status)',
+        'CREATE INDEX IF NOT EXISTS idx_users_hosp_role ON users(hospital_id, role)',
+        'CREATE INDEX IF NOT EXISTS idx_doctors_hosp_status_name ON doctors(hospital_id, status, name)',
+        'CREATE INDEX IF NOT EXISTS idx_doctors_hosp_dept ON doctors(hospital_id, department_id)',
+        'CREATE INDEX IF NOT EXISTS idx_patients_hosp_phone ON patients(hospital_id, phone)',
+        'CREATE INDEX IF NOT EXISTS idx_patients_hosp_alt_phone ON patients(hospital_id, alternate_phone)',
+        'CREATE INDEX IF NOT EXISTS idx_patients_hosp_code ON patients(hospital_id, patient_code)',
+        'CREATE INDEX IF NOT EXISTS idx_patients_hosp_created ON patients(hospital_id, created_at DESC)',
+        'CREATE INDEX IF NOT EXISTS idx_patients_hosp_consent ON patients(hospital_id, consent_status)',
+        'CREATE INDEX IF NOT EXISTS idx_appointments_hosp_date ON appointments(hospital_id, appointment_date)',
+        'CREATE INDEX IF NOT EXISTS idx_appointments_hosp_date_time ON appointments(hospital_id, appointment_date, appointment_time)',
+        'CREATE INDEX IF NOT EXISTS idx_appointments_hosp_doc_date ON appointments(hospital_id, doctor_id, appointment_date, appointment_time)',
+        'CREATE INDEX IF NOT EXISTS idx_appointments_hosp_patient_date ON appointments(hospital_id, patient_id, appointment_date DESC)',
+        'CREATE INDEX IF NOT EXISTS idx_appointments_hosp_status_date ON appointments(hospital_id, status, appointment_date)',
+        'CREATE INDEX IF NOT EXISTS idx_followups_hosp_status_date ON followups(hospital_id, status, followup_date)',
+        'CREATE INDEX IF NOT EXISTS idx_followups_hosp_patient_created ON followups(hospital_id, patient_id, created_at DESC)',
+        'CREATE INDEX IF NOT EXISTS idx_bills_hosp_created ON bills(hospital_id, created_at DESC)',
+        'CREATE INDEX IF NOT EXISTS idx_bills_hosp_status ON bills(hospital_id, payment_status)',
+        'CREATE INDEX IF NOT EXISTS idx_bills_hosp_no ON bills(hospital_id, bill_no)',
+        'CREATE INDEX IF NOT EXISTS idx_payments_hosp_bill ON payments(hospital_id, bill_id)',
+        'CREATE INDEX IF NOT EXISTS idx_expenses_hosp_date ON expenses(hospital_id, expense_date DESC)',
+        'CREATE INDEX IF NOT EXISTS idx_beds_hosp_status ON beds(hospital_id, status)',
+        'CREATE INDEX IF NOT EXISTS idx_beds_ward_status ON beds(ward_id, status)',
+        'CREATE INDEX IF NOT EXISTS idx_bed_alloc_bed_status ON bed_allocations(bed_id, status, allocated_at DESC)',
+        'CREATE INDEX IF NOT EXISTS idx_emergency_hosp_status_arrived ON emergency_cases(hospital_id, status, arrived_at DESC)',
+        'CREATE INDEX IF NOT EXISTS idx_lab_orders_hosp_ordered ON lab_orders(hospital_id, ordered_at DESC)',
+        'CREATE INDEX IF NOT EXISTS idx_rad_orders_hosp_ordered ON radiology_orders(hospital_id, ordered_at DESC)',
+        'CREATE INDEX IF NOT EXISTS idx_messages_hosp_phone ON messages(hospital_id, sender_phone, created_at)',
+        'CREATE INDEX IF NOT EXISTS idx_campaign_recipients_cmp_status ON campaign_recipients(campaign_id, status)',
+        'CREATE INDEX IF NOT EXISTS idx_wa_queue_status ON wa_outbound_queue(status, next_retry_at)',
+        'CREATE INDEX IF NOT EXISTS idx_handoffs_hosp_phone ON human_handoffs(hospital_id, phone, status)',
+        'CREATE INDEX IF NOT EXISTS idx_prescriptions_hosp_patient ON prescriptions(hospital_id, patient_id, created_at DESC)',
+        'CREATE INDEX IF NOT EXISTS idx_prescriptions_hosp_doc_created ON prescriptions(hospital_id, doctor_id, created_at DESC)',
+        'CREATE INDEX IF NOT EXISTS idx_pharmacy_items_hosp_name ON pharmacy_items(hospital_id, name)',
+        'CREATE INDEX IF NOT EXISTS idx_pharmacy_sales_hosp_created ON pharmacy_sales(hospital_id, created_at DESC)',
+        'CREATE INDEX IF NOT EXISTS idx_ipd_discharges_hosp_created ON ipd_discharges(hospital_id, created_at DESC)',
+        'CREATE INDEX IF NOT EXISTS idx_consent_logs_hosp_phone ON consent_logs(hospital_id, phone, recorded_at DESC)',
+        'CREATE INDEX IF NOT EXISTS idx_audit_logs_hosp_res_created ON audit_logs(hospital_id, resource, created_at DESC)'
+      ];
+      for (const idxSql of indexSqls) {
+        await run(idxSql);
+      }
+      await run('PRAGMA optimize;').catch(() => {});
     } catch (colErr) {
       console.warn('Column self-healing note:', colErr.message);
     }
@@ -640,6 +677,11 @@ async function bootstrapDatabase() {
     // 3. Ensure official real Vardan Hospital doctors exist (purging legacy dummy doctors)
     await run("DELETE FROM doctors WHERE id IN ('doc_amit_sharma', 'doc_neha_verma', 'doc_raj_kumar', 'doc_priya_gupta')");
 
+    await run("UPDATE doctors SET photo_url = REPLACE(photo_url, '.jpg', '.webp') WHERE photo_url LIKE '/doctors/%.jpg'");
+    await run("UPDATE doctors SET photo_url = '/doctors/dr_avatar_surgery.svg' WHERE id = 'doc_afzal_ansari' AND photo_url LIKE '%unsplash.com%'");
+    await run("UPDATE doctors SET photo_url = '/doctors/dr_avatar_medicine.svg' WHERE id = 'doc_abid_ansari' AND photo_url LIKE '%unsplash.com%'");
+    await run("UPDATE doctors SET photo_url = '/doctors/dr_avatar_critical.svg' WHERE id = 'doc_pramod_tiwari' AND photo_url LIKE '%unsplash.com%'");
+
     const docCountRow = await get('SELECT count(*) as cnt FROM doctors WHERE hospital_id = ?', ['hosp_techhanu_001']);
     const docCount = docCountRow ? docCountRow.cnt : 0;
 
@@ -651,7 +693,7 @@ async function bootstrapDatabase() {
           hospital_id: 'hosp_techhanu_001',
           department_id: 'dept_uro',
           name: 'Dr. Praveen Kumar Jha',
-          photo_url: '/doctors/dr_praveen_jha.jpg',
+          photo_url: '/doctors/dr_praveen_jha.webp',
           specialization: 'Senior Urologist & Renal Transplant Specialist',
           qualification: 'MBBS, MS (General Surgery), MCh (Urology & Renal Transplant)',
           experience_years: 14,
@@ -667,7 +709,7 @@ async function bootstrapDatabase() {
           hospital_id: 'hosp_techhanu_001',
           department_id: 'dept_ortho',
           name: 'Dr. M. S. Siddiqui',
-          photo_url: '/doctors/dr_ms_siddiqui.jpg',
+          photo_url: '/doctors/dr_ms_siddiqui.webp',
           specialization: 'Orthopedic & Joint Replacement Surgeon',
           qualification: 'MBBS, DNB (ORTHO)',
           experience_years: 12,
@@ -683,7 +725,7 @@ async function bootstrapDatabase() {
           hospital_id: 'hosp_techhanu_001',
           department_id: 'dept_genmed',
           name: 'Dr. Naseeb Ali',
-          photo_url: '/doctors/dr_naseeb_ali.jpg',
+          photo_url: '/doctors/dr_naseeb_ali.webp',
           specialization: 'General Physician & Fever Clinic Specialist',
           qualification: 'MBBS',
           experience_years: 8,
@@ -699,7 +741,7 @@ async function bootstrapDatabase() {
           hospital_id: 'hosp_techhanu_001',
           department_id: 'dept_neuro',
           name: 'Dr. Atul Kumar Pandey',
-          photo_url: '/doctors/dr_atul_pandey.jpg',
+          photo_url: '/doctors/dr_atul_pandey.webp',
           specialization: 'Consultant Neurologist (KGMU)',
           qualification: 'MBBS, MD (Medicine), DM (Neurology, KGMU)',
           experience_years: 15,
@@ -715,7 +757,7 @@ async function bootstrapDatabase() {
           hospital_id: 'hosp_techhanu_001',
           department_id: 'dept_surgery',
           name: 'Dr. Afzal Ansari',
-          photo_url: 'https://images.unsplash.com/photo-1622253692010-333f2da6031d?w=400&auto=format&fit=crop&q=80',
+          photo_url: '/doctors/dr_avatar_surgery.svg',
           specialization: 'Consultant Laparoscopic Surgeon',
           qualification: 'MBBS, MS (General Surgery)',
           experience_years: 11,
@@ -731,7 +773,7 @@ async function bootstrapDatabase() {
           hospital_id: 'hosp_techhanu_001',
           department_id: 'dept_genmed',
           name: 'Dr. Abid Ansari',
-          photo_url: 'https://images.unsplash.com/photo-1537368910025-700350fe46c7?w=400&auto=format&fit=crop&q=80',
+          photo_url: '/doctors/dr_avatar_medicine.svg',
           specialization: 'Consultant Physician (General Medicine)',
           qualification: 'MBBS, MD (Medicine)',
           experience_years: 10,
@@ -747,7 +789,7 @@ async function bootstrapDatabase() {
           hospital_id: 'hosp_techhanu_001',
           department_id: 'dept_emergency',
           name: 'Dr. Pramod Tiwari',
-          photo_url: 'https://images.unsplash.com/photo-1612349317150-e413f6a5b16d?w=400&auto=format&fit=crop&q=80',
+          photo_url: '/doctors/dr_avatar_critical.svg',
           specialization: 'Consultant Physician & Critical Care',
           qualification: 'MBBS, MD',
           experience_years: 12,

@@ -9,6 +9,7 @@ import {
 import api from '../services/api';
 import { getISTDateString } from '../utils/istDate';
 import { useAuth } from '../context/AuthContext';
+import LazySection from '../components/LazySection';
 
 export default function DashboardHome() {
   const { canAction } = useAuth();
@@ -171,47 +172,45 @@ export default function DashboardHome() {
   return (
     <div className="space-y-4">
       {/* Dashboard Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-2 border-b border-gray-200">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-200 gap-2">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-2xl font-bold text-gray-900 leading-unitless">Hospital Dashboard</h2>
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-700 animate-pulse" aria-hidden="true"></span>
-              Live 24x7 System
-            </span>
+            <h2 className="text-xl font-bold text-slate-900 leading-unitless">Hospital Overview</h2>
+            <span className="badge badge-success text-xs">Live 24x7</span>
           </div>
-          <p className="text-xs text-gray-700 mt-0.5 leading-unitless">Vardan Hospital Bahraich real-time clinical activity, beds &amp; appointments.</p>
+          <p className="text-xs text-slate-600 mt-1 leading-unitless">Daily patient flow, ward occupancy, and clinic collections.</p>
         </div>
 
-        <div className="flex items-center space-x-2 mt-2 sm:mt-0">
-          <button type="button" onClick={() => fetchSummary(true)} className="btn-secondary text-xs">
-            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" /> Refresh
+        <div className="flex items-center space-x-2">
+          <button type="button" onClick={() => fetchSummary(true)} disabled={loading} className="btn-secondary text-xs">
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+            <span>{loading ? 'Refreshing...' : 'Refresh'}</span>
           </button>
         </div>
       </div>
 
-      {/* Financial & Activity Date Filter Bar (Custom Date Selection & Data Persistence) */}
-      <div className="bg-white rounded-xl border border-gray-200 p-3 flex flex-wrap items-center justify-between gap-3 shadow-sm">
+      {/* Inline Date Filter Toolbar (No unnecessary box wrapper) */}
+      <div className="flex flex-wrap items-center justify-between gap-3 py-2 border-b border-slate-200">
         <div className="flex flex-wrap items-center gap-2">
-          <Calendar className="w-4 h-4 text-blue-800" aria-hidden="true" />
-          <span className="text-xs font-semibold text-gray-700">Financial &amp; Activity Date:</span>
-          <span className="text-xs font-bold text-gray-900 bg-blue-50 border border-blue-200 px-2.5 py-1 rounded-md">
+          <Calendar className="w-4 h-4 text-[#0f4c81]" aria-hidden="true" />
+          <span className="text-xs font-semibold text-slate-700">Activity Date:</span>
+          <span className="text-xs font-bold text-[#0f4c81] bg-blue-50 border border-blue-200 px-2.5 py-0.5 rounded">
             {metrics.selectedDate || 'Today'}
           </span>
-          <span className="text-xs text-emerald-800 font-medium hidden md:inline">
-            • Data is permanently stored &amp; never deleted
+          <span className="text-xs text-slate-600 hidden md:inline">
+            • Persistent local ledger
           </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-md bg-gray-100 p-0.5 border border-gray-200" role="group" aria-label="Quick date filters">
+          <div className="inline-flex rounded-md bg-slate-100 p-0.5 border border-slate-200" role="group" aria-label="Quick date filters">
             <button
               type="button"
               onClick={() => handleSelectDateFilter('today')}
               className={`px-3 py-1 text-xs font-semibold rounded transition-colors ${
                 selectedDateFilter === 'today'
-                  ? 'bg-white text-blue-800 shadow-sm'
-                  : 'text-gray-700 hover:text-gray-900'
+                  ? 'bg-white text-[#0f4c81] shadow-sm'
+                  : 'text-slate-700 hover:text-slate-900'
               }`}
             >
               Today
@@ -221,139 +220,112 @@ export default function DashboardHome() {
               onClick={() => handleSelectDateFilter('yesterday')}
               className={`px-3 py-1 text-xs font-semibold rounded transition-colors ${
                 selectedDateFilter === 'yesterday'
-                  ? 'bg-white text-blue-800 shadow-sm'
-                  : 'text-gray-700 hover:text-gray-900'
+                  ? 'bg-white text-[#0f4c81] shadow-sm'
+                  : 'text-slate-700 hover:text-slate-900'
               }`}
             >
               Yesterday
             </button>
           </div>
-          <div className="flex items-center gap-1.5 pl-2 border-l border-gray-200">
-            <label htmlFor="dashboard-custom-date" className="text-xs text-gray-700 font-medium">Custom Date:</label>
+          <div className="flex items-center gap-1.5 pl-2 border-l border-slate-200">
+            <label htmlFor="dashboard-custom-date" className="text-xs text-slate-700 font-medium">Custom:</label>
             <input
               id="dashboard-custom-date"
               type="date"
               value={customDate}
               onChange={(e) => handleCustomDateChange(e.target.value)}
-              className="text-xs border border-gray-500 rounded px-2 py-1 bg-white text-gray-900 focus:outline-blue-700 font-medium"
+              className="admin-input w-auto py-1 text-xs"
             />
           </div>
         </div>
       </div>
 
-      {/* 6 Metric Cards: Clinical, Operational & Financial Ledger */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-        {/* Metric 1: Patients Registered */}
-        <div className="admin-card p-3.5 flex flex-col justify-between hover:shadow-md transition-shadow">
-          <div className="flex items-center justify-between">
-            <h3 className="text-xs font-semibold text-gray-700 uppercase tracking-wider">Patients</h3>
-            <div className="p-1.5 bg-blue-50 text-blue-800 rounded-lg border border-blue-100">
-              <Users className="w-4 h-4" aria-hidden="true" />
-            </div>
+      {/* Unified Clinical & Financial Stat Strip (Avoids 6 separate card boxes) */}
+      <div className="stat-strip grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 divide-y sm:divide-y-0 sm:divide-x divide-slate-200">
+        <div className="p-4 flex flex-col justify-between">
+          <div className="flex items-center justify-between text-xs font-semibold text-slate-600 uppercase tracking-wider">
+            <span>Patients</span>
+            <Users className="w-4 h-4 text-[#0f4c81]" aria-hidden="true" />
           </div>
           <div className="mt-2">
-            <p className="text-xl font-bold text-gray-900">{metrics.totalPatients}</p>
-            <div className="flex items-center gap-1 text-xs text-emerald-800 font-semibold mt-0.5">
-              <TrendingUp className="w-3 h-3" aria-hidden="true" />
-              <span>{metrics.totalPatients > 0 ? `${metrics.totalPatients} registered` : 'Active database'}</span>
+            <p className="text-xl font-bold text-slate-900">{metrics.totalPatients}</p>
+            <p className="text-xs text-[#0f766e] font-medium mt-1">
+              {metrics.totalPatients > 0 ? `${metrics.totalPatients} registered` : 'Patient directory'}
+            </p>
+          </div>
+        </div>
+
+        <div className="p-4 flex flex-col justify-between">
+          <div className="flex items-center justify-between text-xs font-semibold text-slate-600 uppercase tracking-wider">
+            <span>OPD Tokens</span>
+            <Calendar className="w-4 h-4 text-[#0f766e]" aria-hidden="true" />
+          </div>
+          <div className="mt-2">
+            <p className="text-xl font-bold text-slate-900">{metrics.todayAppointmentsCount}</p>
+            <p className="text-xs text-slate-600 font-medium mt-1">
+              {metrics.todayAppointmentsCount > 0 ? `${metrics.selectedDate || 'Today'}` : 'None scheduled'}
+            </p>
+          </div>
+        </div>
+
+        <div className="p-4 flex flex-col justify-between">
+          <div className="flex items-center justify-between text-xs font-semibold text-slate-600 uppercase tracking-wider">
+            <span>Bed Occupancy</span>
+            <BedDouble className="w-4 h-4 text-amber-700" aria-hidden="true" />
+          </div>
+          <div className="mt-2">
+            <div className="flex items-baseline gap-1.5">
+              <p className="text-xl font-bold text-slate-900">{metrics.bedOccupancyRate}%</p>
+              <span className="text-xs text-slate-600">({metrics.occupiedBeds}/{metrics.totalBeds})</span>
+            </div>
+            <div className="w-full bg-slate-100 rounded-full h-1.5 mt-2 overflow-hidden">
+              <div className="bg-[#0f4c81] h-1.5 rounded-full" style={{ width: `${metrics.bedOccupancyRate}%` }} />
             </div>
           </div>
         </div>
 
-        {/* Metric 2: Appointments */}
-        <div className="admin-card p-3.5 flex flex-col justify-between hover:shadow-md transition-shadow">
-          <div className="flex items-center justify-between">
-            <h3 className="text-xs font-semibold text-gray-700 uppercase tracking-wider">Appointments</h3>
-            <div className="p-1.5 bg-emerald-50 text-emerald-800 rounded-lg border border-emerald-100">
-              <Calendar className="w-4 h-4" aria-hidden="true" />
-            </div>
+        <div className="p-4 flex flex-col justify-between">
+          <div className="flex items-center justify-between text-xs font-semibold text-slate-600 uppercase tracking-wider">
+            <span>Revenue</span>
+            <IndianRupee className="w-4 h-4 text-[#0f4c81]" aria-hidden="true" />
           </div>
           <div className="mt-2">
-            <p className="text-xl font-bold text-gray-900">{metrics.todayAppointmentsCount}</p>
-            <div className="flex items-center gap-1 text-xs text-blue-800 font-semibold mt-0.5">
-              <Clock className="w-3 h-3" aria-hidden="true" />
-              <span>{metrics.todayAppointmentsCount > 0 ? `${metrics.todayAppointmentsCount} on ${metrics.selectedDate || 'Today'}` : 'None scheduled'}</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Metric 3: Bed Occupancy */}
-        <div className="admin-card p-3.5 flex flex-col justify-between hover:shadow-md transition-shadow">
-          <div className="flex items-center justify-between">
-            <h3 className="text-xs font-semibold text-gray-700 uppercase tracking-wider">Bed Occupancy</h3>
-            <div className="p-1.5 bg-amber-50 text-amber-800 rounded-lg border border-amber-100">
-              <BedDouble className="w-4 h-4" aria-hidden="true" />
-            </div>
-          </div>
-          <div className="mt-2">
-            <div className="flex items-baseline gap-1">
-              <p className="text-xl font-bold text-amber-800">{metrics.bedOccupancyRate}%</p>
-              <span className="text-xs text-gray-700">({metrics.occupiedBeds}/{metrics.totalBeds})</span>
-            </div>
-            <div className="w-full bg-gray-100 rounded-full h-1.5 mt-1 overflow-hidden">
-              <div
-                className="bg-amber-600 h-1.5 rounded-full"
-                style={{ width: `${metrics.bedOccupancyRate}%` }}
-              ></div>
-            </div>
-          </div>
-        </div>
-
-        {/* Metric 4: Revenue Collected */}
-        <div className="admin-card p-3.5 flex flex-col justify-between hover:shadow-md transition-shadow border-l-4 border-l-blue-700">
-          <div className="flex items-center justify-between">
-            <h3 className="text-xs font-semibold text-gray-700 uppercase tracking-wider">Revenue</h3>
-            <div className="p-1.5 bg-blue-50 text-blue-800 rounded-lg border border-blue-100">
-              <IndianRupee className="w-4 h-4" aria-hidden="true" />
-            </div>
-          </div>
-          <div className="mt-2">
-            <p className="text-xl font-bold text-gray-900">{metrics.revenueFormatted}</p>
-            <div className="flex items-center gap-1 text-xs text-blue-800 font-semibold mt-0.5">
-              <span>{metrics.revenue > 0 ? 'Bills Paid' : 'No collections'}</span>
-            </div>
+            <p className="text-xl font-bold text-slate-900">{metrics.revenueFormatted}</p>
+            <p className="text-xs text-slate-600 font-medium mt-1">
+              {metrics.revenue > 0 ? 'Realized collections' : 'No collections'}
+            </p>
           </div>
         </div>
 
         {showFinancialProfit && (
           <>
-            {/* Metric 5: Hospital Expenses */}
-            <div className="admin-card p-3.5 flex flex-col justify-between hover:shadow-md transition-shadow border-l-4 border-l-rose-700">
-              <div className="flex items-center justify-between">
-                <h3 className="text-xs font-semibold text-gray-700 uppercase tracking-wider">Expenses</h3>
-                <div className="p-1.5 bg-rose-50 text-rose-800 rounded-lg border border-rose-100">
-                  <Wallet className="w-4 h-4" aria-hidden="true" />
-                </div>
+            <div className="p-4 flex flex-col justify-between">
+              <div className="flex items-center justify-between text-xs font-semibold text-slate-600 uppercase tracking-wider">
+                <span>Expenses</span>
+                <Wallet className="w-4 h-4 text-rose-700" aria-hidden="true" />
               </div>
               <div className="mt-2">
                 <p className="text-xl font-bold text-rose-800">{metrics.expenseFormatted}</p>
-                <div className="flex items-center gap-1 text-xs text-rose-800 font-semibold mt-0.5">
-                  <span>{metrics.expense > 0 ? 'Operational Cost' : 'Zero expense'}</span>
-                </div>
+                <p className="text-xs text-slate-600 font-medium mt-1">
+                  {metrics.expense > 0 ? 'Operational outflow' : 'Zero outflow'}
+                </p>
               </div>
             </div>
 
-            {/* Metric 6: Net Profit */}
-            <div className={`admin-card p-3.5 flex flex-col justify-between hover:shadow-md transition-shadow border-l-4 ${
-              metrics.netProfit >= 0 ? 'border-l-emerald-700 bg-emerald-50/20' : 'border-l-rose-700 bg-rose-50/20'
-            }`}>
-              <div className="flex items-center justify-between">
-                <h3 className="text-xs font-semibold text-gray-700 uppercase tracking-wider">Net Profit</h3>
-                <div className={`p-1.5 rounded-lg border ${
-                  metrics.netProfit >= 0
-                    ? 'bg-emerald-50 text-emerald-800 border-emerald-100'
-                    : 'bg-rose-50 text-rose-800 border-rose-100'
-                }`}>
-                  {metrics.netProfit >= 0 ? <TrendingUp className="w-4 h-4" aria-hidden="true" /> : <TrendingDown className="w-4 h-4" aria-hidden="true" />}
-                </div>
+            <div className="p-4 flex flex-col justify-between">
+              <div className="flex items-center justify-between text-xs font-semibold text-slate-600 uppercase tracking-wider">
+                <span>Net Balance</span>
+                {metrics.netProfit >= 0 ? (
+                  <TrendingUp className="w-4 h-4 text-[#0f766e]" aria-hidden="true" />
+                ) : (
+                  <TrendingDown className="w-4 h-4 text-rose-700" aria-hidden="true" />
+                )}
               </div>
               <div className="mt-2">
-                <p className={`text-xl font-bold ${metrics.netProfit >= 0 ? 'text-emerald-800' : 'text-rose-800'}`}>
+                <p className={`text-xl font-bold ${metrics.netProfit >= 0 ? 'text-[#0f766e]' : 'text-rose-800'}`}>
                   {metrics.netProfitFormatted}
                 </p>
-                <div className="flex items-center gap-1 text-xs font-semibold mt-0.5 text-gray-700">
-                  <span>Rev - Exp</span>
-                </div>
+                <p className="text-xs text-slate-600 font-medium mt-1">Revenue minus Expenses</p>
               </div>
             </div>
           </>
@@ -594,8 +566,9 @@ export default function DashboardHome() {
         </div>
       </div>
 
-      {/* 3 Bottom Cards (Reference Screenshot Layout) */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3.5">
+      {/* Below-the-fold Ward Occupancy, Department Workload & Upcoming Appointments */}
+      <LazySection minHeight={260}>
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         {/* Card 1: Bed Occupancy by Ward */}
         <div className="admin-card p-4 space-y-3">
           <div className="flex items-center justify-between border-b border-gray-100 pb-2.5">
@@ -677,8 +650,8 @@ export default function DashboardHome() {
 
           <div className="space-y-2 pt-1">
             {upcomingAppointments.length === 0 ? (
-              <div className="p-6 text-center text-xs text-gray-700">
-                No appointments booked for today.
+              <div className="py-4 text-left text-xs text-slate-600">
+                No appointments scheduled for today.
               </div>
             ) : (
               upcomingAppointments.map((apt) => (
@@ -710,6 +683,7 @@ export default function DashboardHome() {
           </div>
         </div>
       </div>
+      </LazySection>
     </div>
   );
 }

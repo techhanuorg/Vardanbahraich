@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { BedDouble, CheckCircle2, AlertCircle, RefreshCw, Plus, UserMinus, ShieldCheck } from 'lucide-react';
+import { BedDouble, RefreshCw, Plus, UserMinus, User, Phone, ClipboardList, X } from 'lucide-react';
 import api from '../services/api';
 
 export default function BedManagementPage() {
@@ -107,52 +107,50 @@ export default function BedManagementPage() {
   return (
     <div className="space-y-4">
       {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-[#e5e7eb]">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-200 gap-2">
         <div>
-          <h2 className="text-xl font-bold text-[#111827] flex items-center gap-2">
-            <BedDouble className="w-5 h-5 text-blue-600" />
-            Bed & Ward Management
+          <h2 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+            <BedDouble className="w-5 h-5 text-[#0f4c81]" />
+            <span>Bed Allocation</span>
           </h2>
-          <p className="text-xs text-[#6b7280] mt-0.5">
-            Real-time inpatient bed occupancy, ward allocations, and patient stay tracking.
-          </p>
+          <p className="text-xs text-slate-600 mt-1">Ward occupancy and live inpatient assignments.</p>
         </div>
 
-        <div className="flex items-center space-x-2 mt-2 sm:mt-0">
-          <button onClick={fetchData} className="btn-secondary text-xs flex items-center gap-1.5">
+        <div className="flex items-center space-x-2">
+          <button onClick={fetchData} className="btn-secondary text-xs">
             <RefreshCw className="w-3.5 h-3.5" /> Refresh
           </button>
         </div>
       </div>
 
-      {/* Metric Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <div className="admin-card">
-          <p className="text-xs font-semibold text-[#6b7280] uppercase tracking-wider">Total Beds</p>
-          <p className="text-2xl font-bold text-[#111827] mt-1">{totalBedsCount}</p>
-          <p className="text-[11px] text-gray-500 font-medium mt-0.5">5 Operational Wards</p>
+      {/* Unified Stat Strip */}
+      <div className="stat-strip grid grid-cols-2 md:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200">
+        <div className="p-4">
+          <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider">Total Beds</p>
+          <p className="text-2xl font-bold text-slate-900 mt-1">{totalBedsCount}</p>
+          <p className="text-xs text-slate-600 mt-1">Active Wards</p>
         </div>
 
-        <div className="admin-card">
-          <p className="text-xs font-semibold text-[#6b7280] uppercase tracking-wider">Occupied Beds</p>
-          <p className="text-2xl font-bold text-blue-600 mt-1">{occupiedBedsCount}</p>
-          <p className="text-[11px] text-blue-700 font-medium mt-0.5">Active Inpatients</p>
+        <div className="p-4">
+          <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider">Occupied</p>
+          <p className="text-2xl font-bold text-[#0f4c81] mt-1">{occupiedBedsCount}</p>
+          <p className="text-xs text-slate-600 mt-1">Admitted Inpatients</p>
         </div>
 
-        <div className="admin-card">
-          <p className="text-xs font-semibold text-[#6b7280] uppercase tracking-wider">Available Beds</p>
-          <p className="text-2xl font-bold text-green-600 mt-1">{availableBedsCount}</p>
-          <p className="text-[11px] text-green-700 font-medium mt-0.5">Ready for Admission</p>
+        <div className="p-4">
+          <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider">Available</p>
+          <p className="text-2xl font-bold text-[#0f766e] mt-1">{availableBedsCount}</p>
+          <p className="text-xs text-slate-600 mt-1">Ready for Admission</p>
         </div>
 
-        <div className="admin-card">
-          <p className="text-xs font-semibold text-[#6b7280] uppercase tracking-wider">Occupancy Rate</p>
-          <p className="text-2xl font-bold text-[#111827] mt-1">{occupancyRate}%</p>
-          <div className="w-full bg-gray-200 rounded-full h-1.5 mt-2">
-            <div 
-              className={`h-1.5 rounded-full ${occupancyRate > 75 ? 'bg-red-500' : occupancyRate > 50 ? 'bg-amber-500' : 'bg-blue-600'}`} 
+        <div className="p-4">
+          <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider">Occupancy</p>
+          <p className="text-2xl font-bold text-slate-900 mt-1">{occupancyRate}%</p>
+          <div className="w-full bg-slate-200 rounded-full h-1.5 mt-2">
+            <div
+              className={`h-1.5 rounded-full ${occupancyRate > 75 ? 'bg-rose-600' : occupancyRate > 50 ? 'bg-amber-600' : 'bg-[#0f4c81]'}`}
               style={{ width: `${occupancyRate}%` }}
-            ></div>
+            />
           </div>
         </div>
       </div>
@@ -238,30 +236,41 @@ export default function BedManagementPage() {
               </div>
 
               {isOccupied ? (
-                <div className="py-2 space-y-1 text-xs">
-                  <p className="font-bold text-gray-900 truncate">👤 {bed.patient_name}</p>
-                  <p className="text-gray-600 text-[11px]">📞 {bed.patient_phone || 'No phone recorded'}</p>
+                <div className="py-2 space-y-1.5 text-xs text-left">
+                  <p className="font-bold text-slate-900 truncate flex items-center gap-1.5">
+                    <User className="w-3.5 h-3.5 text-[#0f4c81] shrink-0" />
+                    <span className="truncate">{bed.patient_name}</span>
+                  </p>
+                  <p className="text-slate-600 text-xs flex items-center gap-1.5">
+                    <Phone className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                    <span>{bed.patient_phone || 'No phone recorded'}</span>
+                  </p>
                   {bed.notes && (
-                    <p className="text-[11px] text-gray-500 italic truncate">📋 {bed.notes}</p>
+                    <p className="text-xs text-slate-600 truncate flex items-center gap-1.5">
+                      <ClipboardList className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                      <span className="truncate">{bed.notes}</span>
+                    </p>
                   )}
-                  <p className="text-[10px] text-gray-400 mt-1">
+                  <p className="text-[11px] text-slate-500 pt-1">
                     Admitted: {bed.allocated_at ? new Date(bed.allocated_at).toLocaleDateString() : 'Active'}
                   </p>
                   <div className="pt-2">
-                    <button 
+                    <button
+                      type="button"
                       onClick={() => handleDischarge(bed)}
-                      className="w-full py-1 text-xs font-semibold rounded bg-red-50 text-red-700 hover:bg-red-100 border border-red-200 flex items-center justify-center gap-1 transition-colors"
+                      className="btn-danger w-full justify-center py-1.5 text-xs"
                     >
                       <UserMinus className="w-3.5 h-3.5" /> Discharge Patient
                     </button>
                   </div>
                 </div>
               ) : (
-                <div className="py-3 text-center">
-                  <p className="text-xs text-green-700 font-medium">Ready for Inpatient</p>
-                  <button 
+                <div className="py-3 text-left">
+                  <p className="text-xs text-[#0f766e] font-medium">Available for admission</p>
+                  <button
+                    type="button"
                     onClick={() => handleOpenAllocate(bed)}
-                    className="mt-3 w-full py-1 text-xs font-semibold rounded bg-blue-600 text-white hover:bg-blue-700 flex items-center justify-center gap-1 transition-colors"
+                    className="btn-primary mt-3 w-full justify-center py-1.5 text-xs"
                   >
                     <Plus className="w-3.5 h-3.5" /> Allocate Bed
                   </button>
@@ -274,17 +283,19 @@ export default function BedManagementPage() {
 
       {/* Allocate Bed Modal */}
       {showAllocateModal && targetBed && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-lg shadow-xl w-full max-w-md p-5 animate-in fade-in zoom-in-95">
-            <div className="flex items-center justify-between pb-3 border-b border-gray-200">
-              <h3 className="font-bold text-base text-gray-900">
+        <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center z-50 p-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 rounded-lg shadow-xl w-full max-w-md p-5 modal-panel text-left">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+              <h3 className="font-bold text-base text-slate-900">
                 Allocate Bed: {targetBed.bed_number}
               </h3>
-              <button 
+              <button
+                type="button"
                 onClick={() => setShowAllocateModal(false)}
-                className="text-gray-400 hover:text-gray-600 font-bold text-lg"
+                aria-label="Close modal"
+                className="text-slate-500 hover:text-slate-900 p-1 rounded"
               >
-                &times;
+                <X className="w-4 h-4" />
               </button>
             </div>
 

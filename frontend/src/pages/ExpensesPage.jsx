@@ -104,60 +104,57 @@ export default function ExpensesPage() {
   return (
     <div className="space-y-4">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-[#e5e7eb]">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-200 gap-2">
         <div>
-          <h2 className="text-xl font-bold text-[#111827] flex items-center gap-2">
-            <Wallet className="w-5 h-5 text-amber-600" />
-            Hospital Operational Expenses
+          <h2 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+            <Wallet className="w-5 h-5 text-amber-700" />
+            <span>Expenses</span>
           </h2>
-          <p className="text-xs text-[#6b7280] mt-0.5">
-            Hospital maintenance, medical supplies, sanitization, and operational expenditure ledger.
+          <p className="text-xs text-slate-600 mt-1">
+            Supplies, reagents, utilities, and daily facility vouchers.
           </p>
         </div>
 
-        <div className="flex items-center space-x-2 mt-2 sm:mt-0">
-          <button onClick={fetchExpenses} className="btn-secondary text-xs flex items-center gap-1.5">
+        <div className="flex items-center space-x-2">
+          <button onClick={() => fetchExpenses()} className="btn-secondary text-xs">
             <RefreshCw className="w-3.5 h-3.5" /> Refresh
           </button>
-          <button 
-            onClick={() => setShowAddModal(true)}
-            className="px-3 py-1.5 rounded-md bg-amber-600 text-white font-semibold text-xs hover:bg-amber-700 flex items-center gap-1.5 shadow-xs"
-          >
+          <button onClick={() => setShowAddModal(true)} className="btn-primary text-xs">
             <Plus className="w-4 h-4" /> Add Expense
           </button>
         </div>
       </div>
 
-      {/* Metric Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <div className="admin-card border-l-4 border-l-amber-600">
-          <p className="text-xs font-semibold text-[#6b7280] uppercase tracking-wider">Total Operational Outflow</p>
-          <p className="text-2xl font-bold text-[#111827] mt-1">₹{totalExpenseAmount.toLocaleString()}</p>
-          <p className="text-[11px] text-gray-500 font-medium mt-0.5">{expenses.length} Expense Vouchers</p>
+      {/* Unified Expenses Stat Strip */}
+      <div className="stat-strip grid grid-cols-2 md:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200">
+        <div className="p-4">
+          <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider">Total Outflow</p>
+          <p className="text-2xl font-bold text-slate-900 mt-1">₹{totalExpenseAmount.toLocaleString()}</p>
+          <p className="text-xs text-slate-600 mt-1">{expenses.length} Vouchers</p>
         </div>
 
-        <div className="admin-card">
-          <p className="text-xs font-semibold text-[#6b7280] uppercase tracking-wider">Medical Supplies & O2</p>
-          <p className="text-2xl font-bold text-blue-700 mt-1">
+        <div className="p-4">
+          <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider">Medical Supplies</p>
+          <p className="text-2xl font-bold text-[#0f4c81] mt-1">
             ₹{expenses.filter(e => e.category === 'Medical Supplies').reduce((s, e) => s + Number(e.amount), 0).toLocaleString()}
           </p>
-          <p className="text-[11px] text-gray-500 font-medium mt-0.5">Oxygen & Disposables</p>
+          <p className="text-xs text-slate-600 mt-1">Oxygen &amp; Disposables</p>
         </div>
 
-        <div className="admin-card">
-          <p className="text-xs font-semibold text-[#6b7280] uppercase tracking-wider">Lab Reagents & Kits</p>
-          <p className="text-2xl font-bold text-indigo-700 mt-1">
+        <div className="p-4">
+          <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider">Lab Reagents</p>
+          <p className="text-2xl font-bold text-[#0f766e] mt-1">
             ₹{expenses.filter(e => e.category === 'Laboratory Reagents').reduce((s, e) => s + Number(e.amount), 0).toLocaleString()}
           </p>
-          <p className="text-[11px] text-gray-500 font-medium mt-0.5">Pathology Test Supplies</p>
+          <p className="text-xs text-slate-600 mt-1">Diagnostics Supplies</p>
         </div>
 
-        <div className="admin-card">
-          <p className="text-xs font-semibold text-[#6b7280] uppercase tracking-wider">Generator & Utilities</p>
-          <p className="text-2xl font-bold text-gray-800 mt-1">
+        <div className="p-4">
+          <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider">Utilities</p>
+          <p className="text-2xl font-bold text-slate-900 mt-1">
             ₹{expenses.filter(e => e.category === 'Utilities').reduce((s, e) => s + Number(e.amount), 0).toLocaleString()}
           </p>
-          <p className="text-[11px] text-gray-500 font-medium mt-0.5">24x7 Continuous Power</p>
+          <p className="text-xs text-slate-600 mt-1">Power &amp; Backup</p>
         </div>
       </div>
 
@@ -229,7 +226,7 @@ export default function ExpensesPage() {
             <tbody className="divide-y divide-gray-200 text-gray-800">
               {expenses.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-6 text-center text-gray-500 italic">No operational expenses logged.</td>
+                  <td colSpan={8} className="py-6 text-left text-slate-600">No operational expenses recorded.</td>
                 </tr>
               ) : (
                 expenses.map(e => (

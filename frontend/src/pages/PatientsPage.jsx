@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { Plus, Search, Filter, Download, MessageSquare, Eye, RefreshCw } from 'lucide-react';
+import { Plus, Search, Download, Eye, RefreshCw, X } from 'lucide-react';
 import api from '../services/api';
 
 export default function PatientsPage() {
@@ -10,6 +10,7 @@ export default function PatientsPage() {
   const [genderFilter, setGenderFilter] = useState('All');
   const [showAddModal, setShowAddModal] = useState(false);
   const [newPatient, setNewPatient] = useState({ name: '', phone: '', age: '', gender: 'Male', address: '' });
+  const [savingPatient, setSavingPatient] = useState(false);
 
   const fetchPatients = async () => {
     setLoading(true);
@@ -32,13 +33,16 @@ export default function PatientsPage() {
   const handleAddPatient = async (e) => {
     e.preventDefault();
     if (!newPatient.name || !newPatient.phone) return;
+    setSavingPatient(true);
     try {
       await api.post('/patients', newPatient);
       fetchPatients();
       setShowAddModal(false);
       setNewPatient({ name: '', phone: '', age: '', gender: 'Male', address: '' });
     } catch (err) {
-      console.error('Failed to create patient:', err);
+      alert(err.response?.data?.message || 'Failed to create patient');
+    } finally {
+      setSavingPatient(false);
     }
   };
 
@@ -61,54 +65,56 @@ export default function PatientsPage() {
   return (
     <div className="space-y-4">
       {/* Page Action Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-gray-200">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-200 gap-2">
         <div>
-          <h2 className="text-xl font-bold text-gray-900 tracking-tight">Patient Directory</h2>
-          <p className="text-xs text-gray-600 mt-0.5">Manage patient database, medical records, and appointment history.</p>
+          <h2 className="text-xl font-bold text-slate-900 tracking-tight">Patients</h2>
+          <p className="text-xs text-slate-600 mt-1">Registered patient records and visit history.</p>
         </div>
 
-        <div className="mt-2 sm:mt-0 flex items-center space-x-2">
-          <button type="button" onClick={fetchPatients} className="btn-secondary text-xs">
-            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" /> Refresh
+        <div className="flex items-center space-x-2">
+          <button type="button" onClick={fetchPatients} disabled={loading} className="btn-secondary text-xs">
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+            <span>{loading ? 'Loading...' : 'Refresh'}</span>
           </button>
           <button type="button" onClick={() => setShowAddModal(true)} className="btn-primary text-xs">
-            <Plus className="w-4 h-4" aria-hidden="true" /> Add Patient
+            <Plus className="w-4 h-4" aria-hidden="true" />
+            <span>Add Patient</span>
           </button>
           <Link to="/imports" className="btn-secondary text-xs">
-            <Download className="w-4 h-4" aria-hidden="true" /> Import CSV
+            <Download className="w-4 h-4" aria-hidden="true" />
+            <span>Import CSV</span>
           </Link>
         </div>
       </div>
 
-      {/* Search & Filter Toolbar */}
-      <div className="admin-card flex flex-wrap items-center gap-4 text-xs">
+      {/* Inline Search & Filter Toolbar (Avoids heavy wrapper card) */}
+      <div className="flex flex-wrap items-center gap-4 text-xs pb-2">
         <div className="flex items-center gap-2 flex-1 min-w-[260px] max-w-md">
-          <label htmlFor="patient-search" className="text-xs font-semibold text-gray-700 whitespace-nowrap">
-            Search Patients:
+          <label htmlFor="patient-search" className="text-xs font-semibold text-slate-700 whitespace-nowrap">
+            Search:
           </label>
           <div className="relative flex-1">
             <input
               id="patient-search"
               type="text"
-              placeholder="Name or phone number..."
+              placeholder="Patient name or mobile number"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="admin-input pl-8 text-xs py-1.5"
+              className="admin-input pl-8 text-xs"
             />
-            <Search className="w-3.5 h-3.5 text-gray-600 absolute left-2.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
+            <Search className="w-3.5 h-3.5 text-slate-600 absolute left-2.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
           </div>
         </div>
 
-        {/* Filters */}
         <div className="flex items-center gap-2">
-          <label htmlFor="patient-gender-filter" className="text-xs font-semibold text-gray-700 whitespace-nowrap">
+          <label htmlFor="patient-gender-filter" className="text-xs font-semibold text-slate-700 whitespace-nowrap">
             Gender:
           </label>
           <select
             id="patient-gender-filter"
             value={genderFilter}
             onChange={(e) => setGenderFilter(e.target.value)}
-            className="admin-input w-auto text-xs py-1.5"
+            className="admin-input w-auto text-xs"
           >
             <option value="All">All Genders</option>
             <option value="Male">Male</option>
@@ -121,10 +127,10 @@ export default function PatientsPage() {
       <div className="admin-card p-0 overflow-hidden">
         <div className="overflow-x-auto">
           {loading ? (
-            <div className="p-8 text-center text-xs text-gray-600">Loading patients from database...</div>
+            <div className="p-6 text-left text-xs text-slate-600">Loading patients...</div>
           ) : filtered.length === 0 ? (
-            <div className="p-8 text-center text-xs text-gray-600">
-              No patients found in system. Book an appointment on WhatsApp to add live patients automatically!
+            <div className="p-6 text-left text-xs text-slate-600">
+              No patients registered yet. Click Add Patient or register via WhatsApp to begin.
             </div>
           ) : (
             <table className="admin-table">
@@ -177,11 +183,13 @@ export default function PatientsPage() {
 
       {/* Add Patient Modal */}
       {showAddModal && (
-        <div className="fixed inset-0 bg-gray-900/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white border border-gray-300 rounded-md p-5 w-full max-w-md shadow-xl space-y-4">
-            <div className="flex justify-between items-center border-b border-gray-200 pb-2.5">
-              <h3 className="font-bold text-gray-900 text-sm">Add New Patient Record</h3>
-              <button type="button" onClick={() => setShowAddModal(false)} aria-label="Close modal" className="text-gray-600 hover:text-gray-900 font-bold">✕</button>
+        <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center z-50 p-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 rounded-lg p-5 w-full max-w-md shadow-xl space-y-4 modal-panel text-left">
+            <div className="flex justify-between items-center border-b border-slate-200 pb-3">
+              <h3 className="font-bold text-slate-900 text-sm">Add Patient Record</h3>
+              <button type="button" onClick={() => setShowAddModal(false)} aria-label="Close modal" className="text-slate-500 hover:text-slate-900 p-1 rounded">
+                <X className="w-4 h-4" />
+              </button>
             </div>
 
             <form onSubmit={handleAddPatient} className="space-y-3 text-xs">
@@ -237,9 +245,11 @@ export default function PatientsPage() {
                 </select>
               </div>
 
-              <div className="pt-3 flex justify-end space-x-2 border-t border-gray-200">
+              <div className="modal-footer-sticky flex justify-end space-x-2">
                 <button type="button" onClick={() => setShowAddModal(false)} className="btn-secondary">Cancel</button>
-                <button type="submit" className="btn-primary">Save Patient</button>
+                <button type="submit" disabled={savingPatient} className="btn-primary">
+                  {savingPatient ? 'Saving...' : 'Save Patient'}
+                </button>
               </div>
             </form>
           </div>

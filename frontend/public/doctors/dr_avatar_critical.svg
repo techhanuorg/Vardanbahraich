@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" width="160" height="160" role="img" aria-label="Critical Care Specialist Portrait">
+  <rect width="160" height="160" rx="16" fill="#f1f5f9"/>
+  <circle cx="80" cy="58" r="26" fill="#1e3a8a"/>
+  <path d="M36 144c0-25 20-42 44-42s44 17 44 42" fill="#1e3a8a" opacity="0.9"/>
+  <rect x="74" y="108" width="12" height="24" rx="2" fill="#ffffff"/>
+  <rect x="68" y="114" width="24" height="12" rx="2" fill="#ffffff"/>
+</svg>

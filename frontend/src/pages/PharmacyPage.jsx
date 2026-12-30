@@ -222,20 +222,20 @@ export default function PharmacyPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-gray-200 gap-2">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-200 gap-2">
         <div>
-          <h2 className="text-xl font-bold text-gray-900 flex items-center gap-2">
-            <Pill className="w-5 h-5 text-emerald-700" />
-            In-House Pharmacy &amp; Medical Store
+          <h2 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+            <Pill className="w-5 h-5 text-[#0f766e]" />
+            <span>Pharmacy &amp; Store</span>
           </h2>
-          <p className="text-xs text-gray-700 mt-0.5">
-            Batch/expiry tracking, low-stock alerts, POS billing, and 1-click dispensing from OPD Digital Prescriptions.
+          <p className="text-xs text-slate-600 mt-1">
+            Medicine inventory, batch expiry alerts, POS billing, and Rx dispensing.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {canAction('manage_pharmacy_stock') && (
             <button type="button" onClick={() => openAddItem(null)} className="btn-primary text-xs">
-              <Plus className="w-3.5 h-3.5" /> Add Medicine Stock
+              <Plus className="w-3.5 h-3.5" /> Add Medicine
             </button>
           )}
           <button type="button" onClick={() => fetchAll(true)} className="btn-secondary text-xs">
@@ -245,28 +245,28 @@ export default function PharmacyPage() {
       </div>
 
       {notice && (
-        <div className="admin-card bg-emerald-50 border-emerald-300 text-emerald-900 text-xs font-semibold flex items-center justify-between py-2">
+        <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-semibold flex items-center justify-between">
           <span>{notice}</span>
           <button type="button" onClick={() => setNotice('')} className="cursor-pointer"><X className="w-4 h-4" /></button>
         </div>
       )}
 
-      {/* Alerts Summary Row */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <div className="admin-card p-3 border-l-4 border-l-blue-700">
-          <p className="text-xs font-semibold text-gray-700 uppercase">Total Medicines</p>
-          <p className="text-2xl font-bold text-gray-900 mt-1">{items.length}</p>
+      {/* Unified Alerts Stat Strip */}
+      <div className="stat-strip grid grid-cols-2 md:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200">
+        <div className="p-4">
+          <p className="text-xs font-semibold text-slate-600 uppercase">Stock Items</p>
+          <p className="text-2xl font-bold text-slate-900 mt-1">{items.length}</p>
         </div>
-        <div className="admin-card p-3 border-l-4 border-l-amber-600">
-          <p className="text-xs font-semibold text-gray-700 uppercase">Low Stock (&le;10)</p>
+        <div className="p-4">
+          <p className="text-xs font-semibold text-slate-600 uppercase">Low Stock (&le;10)</p>
           <p className="text-2xl font-bold text-amber-700 mt-1">{alerts.lowStock?.length || 0}</p>
         </div>
-        <div className="admin-card p-3 border-l-4 border-l-orange-600">
-          <p className="text-xs font-semibold text-gray-700 uppercase">Expiring (&le;30d)</p>
-          <p className="text-2xl font-bold text-orange-700 mt-1">{alerts.expiringSoon?.length || 0}</p>
+        <div className="p-4">
+          <p className="text-xs font-semibold text-slate-600 uppercase">Expiring (&le;30d)</p>
+          <p className="text-2xl font-bold text-amber-700 mt-1">{alerts.expiringSoon?.length || 0}</p>
         </div>
-        <div className="admin-card p-3 border-l-4 border-l-rose-700">
-          <p className="text-xs font-semibold text-gray-700 uppercase">Expired Batches</p>
+        <div className="p-4">
+          <p className="text-xs font-semibold text-slate-600 uppercase">Expired</p>
           <p className="text-2xl font-bold text-rose-700 mt-1">{alerts.expired?.length || 0}</p>
         </div>
       </div>
@@ -332,9 +332,9 @@ export default function PharmacyPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredItems.length === 0 ? (
-                    <tr><td colSpan={5} className="text-center py-6 text-gray-600">No medicines added yet. Click "Add Medicine Stock" above to seed inventory.</td></tr>
-                  ) : filteredItems.map((m) => (
+              {loading ? null : filteredItems.length === 0 ? (
+                <tr><td colSpan={5} className="text-left py-6 text-slate-600">No medicines in stock. Add inventory items to start POS billing.</td></tr>
+              ) : filteredItems.map((m) => (
                     <tr key={m.id}>
                       <td>
                         <div className="font-bold text-gray-900">{m.name}</div>
@@ -392,7 +392,7 @@ export default function PharmacyPage() {
             </div>
 
             {cart.length === 0 ? (
-              <p className="text-xs text-gray-600 py-4 text-center border border-dashed rounded">Add medicines from stock list to build bill.</p>
+              <p className="text-xs text-slate-600 py-3 text-left border-y border-dashed border-slate-200">Add items from the medicine list to create a bill.</p>
             ) : (
               <div className="space-y-2 max-h-56 overflow-y-auto">
                 {cart.map((c, idx) => (

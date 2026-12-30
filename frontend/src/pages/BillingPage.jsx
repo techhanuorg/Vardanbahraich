@@ -171,56 +171,56 @@ export default function BillingPage() {
   return (
     <div className="space-y-4">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-[#e5e7eb]">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-200 gap-2">
         <div>
-          <h2 className="text-xl font-bold text-[#111827] flex items-center gap-2">
-            <CreditCard className="w-5 h-5 text-blue-600" />
-            Billing & Inpatient Accounts
+          <h2 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+            <CreditCard className="w-5 h-5 text-[#0f4c81]" />
+            <span>Billing &amp; Invoices</span>
           </h2>
-          <p className="text-xs text-[#6b7280] mt-0.5">
-            Patient invoices, OPD/IPD charge settlements, receipts, and cash/UPI reconciliations.
+          <p className="text-xs text-slate-600 mt-1">
+            OPD, IPD, and pharmacy charge settlements and receipts.
           </p>
         </div>
 
-        <div className="flex items-center space-x-2 mt-2 sm:mt-0">
-          <button onClick={fetchBills} className="btn-secondary text-xs flex items-center gap-1.5">
+        <div className="flex items-center space-x-2">
+          <button onClick={fetchBills} className="btn-secondary text-xs">
             <RefreshCw className="w-3.5 h-3.5" /> Refresh
           </button>
-          <button 
+          <button
             onClick={() => setShowCreateModal(true)}
-            className="px-3 py-1.5 rounded-md bg-blue-600 text-white font-semibold text-xs hover:bg-blue-700 flex items-center gap-1.5 shadow-xs transition-colors"
+            className="btn-primary text-xs"
           >
             <Plus className="w-4 h-4" /> Create Invoice
           </button>
         </div>
       </div>
 
-      {/* Metric Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <div className="admin-card">
-          <p className="text-xs font-semibold text-[#6b7280] uppercase tracking-wider">Total Invoiced</p>
-          <p className="text-2xl font-bold text-[#111827] mt-1">₹{totalInvoiced.toLocaleString()}</p>
-          <p className="text-[11px] text-gray-500 font-medium mt-0.5">{bills.length} Invoices Generated</p>
+      {/* Unified Billing Stat Strip */}
+      <div className="stat-strip grid grid-cols-2 md:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200">
+        <div className="p-4">
+          <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider">Total Billed</p>
+          <p className="text-2xl font-bold text-slate-900 mt-1">₹{totalInvoiced.toLocaleString()}</p>
+          <p className="text-xs text-slate-600 mt-1">{bills.length} Invoices</p>
         </div>
 
-        <div className="admin-card border-l-4 border-l-green-600">
-          <p className="text-xs font-semibold text-[#6b7280] uppercase tracking-wider">Revenue Collected</p>
-          <p className="text-2xl font-bold text-green-600 mt-1">₹{totalCollected.toLocaleString()}</p>
-          <p className="text-[11px] text-green-700 font-medium mt-0.5">Authoritative Realized Cash/UPI</p>
+        <div className="p-4">
+          <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider">Collected</p>
+          <p className="text-2xl font-bold text-[#0f766e] mt-1">₹{totalCollected.toLocaleString()}</p>
+          <p className="text-xs text-slate-600 mt-1">Cash / UPI / Card</p>
         </div>
 
-        <div className="admin-card border-l-4 border-l-amber-500">
-          <p className="text-xs font-semibold text-[#6b7280] uppercase tracking-wider">Outstanding Balance</p>
-          <p className="text-2xl font-bold text-amber-600 mt-1">₹{totalOutstanding.toLocaleString()}</p>
-          <p className="text-[11px] text-amber-700 font-medium mt-0.5">Due Upon Discharge</p>
+        <div className="p-4">
+          <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider">Outstanding</p>
+          <p className="text-2xl font-bold text-amber-700 mt-1">₹{totalOutstanding.toLocaleString()}</p>
+          <p className="text-xs text-slate-600 mt-1">Pending Balance</p>
         </div>
 
-        <div className="admin-card">
-          <p className="text-xs font-semibold text-[#6b7280] uppercase tracking-wider">Collection Rate</p>
-          <p className="text-2xl font-bold text-blue-600 mt-1">
+        <div className="p-4">
+          <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider">Collection Rate</p>
+          <p className="text-2xl font-bold text-[#0f4c81] mt-1">
             {totalInvoiced > 0 ? Math.round((totalCollected / totalInvoiced) * 100) : 100}%
           </p>
-          <p className="text-[11px] text-blue-700 font-medium mt-0.5">Payment Realization</p>
+          <p className="text-xs text-slate-600 mt-1">Settlement Ratio</p>
         </div>
       </div>
 

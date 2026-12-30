@@ -3,6 +3,7 @@ import { Download, RefreshCw, ShieldCheck, Printer, UserX, UserCheck, Users, Cal
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { printConsentCompliancePdf } from '../utils/pdfPrint';
+import LazySection from '../components/LazySection';
 
 export default function ReportsPage() {
   const { authHeader, role } = useAuth();
@@ -99,62 +100,62 @@ export default function ReportsPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-2 border-b border-slate-200 gap-2">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-200 gap-2">
         <div>
-          <h2 className="text-xl font-bold text-slate-800">Reports, Retention, No-Show &amp; DPDP Consent</h2>
-          <p className="text-xs text-slate-500">Live clinical operational analytics, doctor slot capacity, patient retention, and DPDP WhatsApp compliance ledger.</p>
+          <h2 className="text-xl font-bold text-slate-900">Clinic Reports &amp; Compliance</h2>
+          <p className="text-xs text-slate-600 mt-1">Appointments, patient retention, doctor utilization, and DPDP consent log.</p>
         </div>
 
         <div className="flex items-center space-x-2">
-          <button type="button" onClick={fetchReports} className="btn-secondary text-xs py-1.5 px-3" disabled={loading}>
+          <button type="button" onClick={fetchReports} className="btn-secondary text-xs" disabled={loading}>
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh
           </button>
-          <button type="button" onClick={handleExportSummaryJson} className="btn-primary text-xs py-1.5 px-3">
-            <Download className="w-3.5 h-3.5" /> Export Analytics JSON
+          <button type="button" onClick={handleExportSummaryJson} className="btn-primary text-xs">
+            <Download className="w-3.5 h-3.5" /> Export JSON
           </button>
         </div>
       </div>
 
-      {/* Summary + Retention & No-Show Analytics Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-        <div className="admin-card">
-          <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Appointments</p>
-          <h3 className="text-xl font-bold text-slate-800 mt-1">{reports.totalAppointments.toLocaleString()}</h3>
-          <p className="text-[11px] text-emerald-700 font-medium">{reports.fulfillmentRate}% Fulfillment Rate</p>
+      {/* Unified Analytics Stat Strip */}
+      <div className="stat-strip grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 divide-y sm:divide-y-0 sm:divide-x divide-slate-200">
+        <div className="p-4">
+          <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider">Appointments</p>
+          <h3 className="text-xl font-bold text-slate-900 mt-1">{reports.totalAppointments.toLocaleString()}</h3>
+          <p className="text-xs text-[#0f766e] font-medium mt-1">{reports.fulfillmentRate}% Fulfillment</p>
         </div>
 
-        <div className="admin-card border-l-4 border-l-rose-600">
-          <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider flex items-center gap-1">
-            <CalendarX className="w-3.5 h-3.5 text-rose-600" /> No-Show Rate
+        <div className="p-4">
+          <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider flex items-center gap-1">
+            <CalendarX className="w-3.5 h-3.5 text-rose-700" /> No-Show Rate
           </p>
           <h3 className="text-xl font-bold text-rose-700 mt-1">{reports.noShowRate}%</h3>
-          <p className="text-[11px] text-gray-600 font-medium">{reports.noShowCount} missed • {reports.cancelledCount} cancelled</p>
+          <p className="text-xs text-slate-600 font-medium mt-1">{reports.noShowCount} missed • {reports.cancelledCount} cancelled</p>
         </div>
 
-        <div className="admin-card border-l-4 border-l-emerald-600">
-          <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider flex items-center gap-1">
-            <Users className="w-3.5 h-3.5 text-emerald-700" /> Retention Rate
+        <div className="p-4">
+          <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider flex items-center gap-1">
+            <Users className="w-3.5 h-3.5 text-[#0f766e]" /> Retention
           </p>
-          <h3 className="text-xl font-bold text-emerald-700 mt-1">{reports.retentionRate}%</h3>
-          <p className="text-[11px] text-gray-600 font-medium">{reports.returningPatientsCount} repeat-visit patients</p>
+          <h3 className="text-xl font-bold text-[#0f766e] mt-1">{reports.retentionRate}%</h3>
+          <p className="text-xs text-slate-600 font-medium mt-1">{reports.returningPatientsCount} repeat patients</p>
         </div>
 
-        <div className="admin-card">
-          <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Registered Patients</p>
-          <h3 className="text-xl font-bold text-slate-800 mt-1">{reports.totalPatients.toLocaleString()}</h3>
-          <p className="text-[11px] text-blue-700 font-medium">+{reports.newPatientsThisMonth} this month</p>
+        <div className="p-4">
+          <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider">Patients</p>
+          <h3 className="text-xl font-bold text-slate-900 mt-1">{reports.totalPatients.toLocaleString()}</h3>
+          <p className="text-xs text-[#0f4c81] font-medium mt-1">+{reports.newPatientsThisMonth} this month</p>
         </div>
 
-        <div className="admin-card">
-          <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Follow-ups</p>
-          <h3 className="text-xl font-bold text-slate-800 mt-1">{reports.totalFollowups.toLocaleString()}</h3>
-          <p className="text-[11px] text-emerald-700 font-medium">{reports.followupResponseRate}% Response</p>
+        <div className="p-4">
+          <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider">Follow-ups</p>
+          <h3 className="text-xl font-bold text-slate-900 mt-1">{reports.totalFollowups.toLocaleString()}</h3>
+          <p className="text-xs text-[#0f766e] font-medium mt-1">{reports.followupResponseRate}% Response</p>
         </div>
 
-        <div className="admin-card">
-          <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">DPDP Opt-Outs</p>
+        <div className="p-4">
+          <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider">DPDP Opt-Outs</p>
           <h3 className="text-xl font-bold text-amber-700 mt-1">{reports.consentSummary?.optedOutPatients ?? 0}</h3>
-          <p className="text-[11px] text-gray-600 font-medium">{reports.consentSummary?.optedInPatients ?? 0} active opt-in</p>
+          <p className="text-xs text-slate-600 font-medium mt-1">{reports.consentSummary?.optedInPatients ?? 0} opted in</p>
         </div>
       </div>
 
@@ -202,6 +203,7 @@ export default function ReportsPage() {
       </div>
 
       {/* Doctor Slot Utilization Analytics */}
+      <LazySection minHeight={220}>
       <div className="admin-card space-y-3">
         <h3 className="font-bold text-slate-800 text-sm border-b border-slate-200 pb-2">Doctor OPD Slot Utilization &amp; No-Show Breakdown</h3>
         <div className="overflow-x-auto">
@@ -300,7 +302,7 @@ export default function ReportsPage() {
               </thead>
               <tbody>
                 {consentLogs.length === 0 ? (
-                  <tr><td colSpan={7} className="text-center py-5 text-gray-600">No DPDP consent events logged yet. New registrations &amp; STOP/START WhatsApp commands appear here automatically.</td></tr>
+                  <tr><td colSpan={7} className="text-left py-4 text-slate-600">No DPDP consent events logged yet. Patient registration and STOP/START events appear here automatically.</td></tr>
                 ) : consentLogs.map((c) => (
                   <tr key={c.id}>
                     <td className="font-semibold">{c.patient_name || 'Patient'}</td>
@@ -321,6 +323,7 @@ export default function ReportsPage() {
           </div>
         </div>
       )}
+      </LazySection>
     </div>
   );
 }

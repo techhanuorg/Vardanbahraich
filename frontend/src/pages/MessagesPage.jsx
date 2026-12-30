@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Send, Search, User, Bot, RefreshCw, MessageSquare, ShieldAlert, CheckCircle2, Volume2 } from 'lucide-react';
+import { Send, Search, User, Bot, RefreshCw, MessageSquare, ShieldAlert, CheckCircle2, Volume2, Phone } from 'lucide-react';
 import api from '../services/api';
 
 export default function MessagesPage() {
@@ -161,11 +161,10 @@ export default function MessagesPage() {
 
   return (
     <div className="space-y-4">
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-2 border-b border-slate-200 gap-2">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-200 gap-2">
         <div>
-          <h2 className="text-xl font-bold text-slate-800">WhatsApp Inbox & Human Handoff Desk</h2>
-          <p className="text-xs text-slate-500">Live persistent WhatsApp conversation log, receptionist takeover controls, and AI tester.</p>
+          <h2 className="text-xl font-bold text-slate-900">Patient Inbox</h2>
+          <p className="text-xs text-slate-600 mt-1">WhatsApp messages, receptionist handoffs, and Hindi voice summaries.</p>
         </div>
 
         <button onClick={() => { fetchPatientsAndHandoffs(true); if (activePatient) fetchConversationHistory(activePatient.phone); }} className="btn-secondary text-xs flex items-center space-x-1 self-start sm:self-auto">
@@ -215,11 +214,11 @@ export default function MessagesPage() {
 
           <div className="space-y-1 max-h-[500px] overflow-y-auto">
             {loading ? (
-              <div className="p-6 text-center text-xs text-slate-400">Loading live patients...</div>
+              <div className="p-4 text-left text-xs text-slate-600">Loading patients...</div>
             ) : filteredConvs.length === 0 ? (
-              <div className="p-6 text-center text-xs text-slate-400 space-y-1">
-                <MessageSquare className="w-6 h-6 text-slate-300 mx-auto" />
-                <p className="font-semibold text-slate-700">No Matching Patients</p>
+              <div className="p-4 text-left text-xs text-slate-600 flex items-center gap-2">
+                <MessageSquare className="w-4 h-4 text-slate-400 shrink-0" />
+                <span className="font-semibold text-slate-700">No matching patients</span>
               </div>
             ) : (
               filteredConvs.map((c) => {
@@ -228,20 +227,21 @@ export default function MessagesPage() {
                   <div
                     key={c.id}
                     onClick={() => setActivePatient(c)}
-                    className={`p-2.5 border rounded-md cursor-pointer text-xs transition-colors ${
+                    className={`p-3 border rounded-lg cursor-pointer text-xs transition-colors ${
                       activePatient?.id === c.id
-                        ? 'bg-[#2563eb] text-white border-[#1d4ed8]'
+                        ? 'bg-[#0f4c81] text-white border-[#0f4c81]'
                         : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-800'
                     }`}
                   >
                     <div className="flex justify-between items-center font-bold">
                       <span className="truncate">{c.name || 'Patient'}</span>
-                      <span className={`text-[10px] ${activePatient?.id === c.id ? 'text-blue-100' : isHandoff ? 'text-amber-700 font-bold' : 'text-slate-400'}`}>
+                      <span className={`text-[10px] ${activePatient?.id === c.id ? 'text-blue-100' : isHandoff ? 'text-amber-700 font-bold' : 'text-slate-500'}`}>
                         {isHandoff ? 'HANDOFF' : c.consent_status === 'opted_out' ? 'STOP' : (c.source || 'WA').toUpperCase()}
                       </span>
                     </div>
-                    <p className={`text-[11px] truncate mt-0.5 ${activePatient?.id === c.id ? 'text-blue-100' : 'text-slate-500'}`}>
-                      📱 {c.phone}
+                    <p className={`text-xs truncate mt-1 flex items-center gap-1 ${activePatient?.id === c.id ? 'text-blue-100' : 'text-slate-600'}`}>
+                      <Phone className="w-3 h-3 shrink-0" />
+                      <span>{c.phone}</span>
                     </p>
                   </div>
                 );
@@ -257,12 +257,15 @@ export default function MessagesPage() {
               {/* Chat Header */}
               <div className="p-3 border-b border-slate-200 bg-slate-50 flex flex-wrap justify-between items-center gap-2">
                 <div className="flex items-center space-x-2">
-                  <div className="w-8 h-8 rounded-full bg-blue-100 text-blue-700 font-bold flex items-center justify-center text-xs">
+                  <div className="w-8 h-8 rounded-lg bg-slate-100 text-[#0f4c81] font-bold flex items-center justify-center text-xs border border-slate-200">
                     {activePatient.name ? activePatient.name[0] : 'P'}
                   </div>
                   <div>
-                    <h3 className="font-bold text-slate-800 text-xs">{activePatient.name}</h3>
-                    <p className="text-[10px] text-slate-500 font-mono">📱 {activePatient.phone}</p>
+                    <h3 className="font-bold text-slate-900 text-xs">{activePatient.name}</h3>
+                    <p className="text-xs text-slate-600 font-mono flex items-center gap-1">
+                      <Phone className="w-3 h-3 shrink-0" />
+                      <span>{activePatient.phone}</span>
+                    </p>
                   </div>
                 </div>
 
@@ -283,11 +286,13 @@ export default function MessagesPage() {
               {/* Chat Messages Log */}
               <div className="flex-1 p-4 overflow-y-auto space-y-3 bg-[#f8fafc]">
                 {chatMessages.length === 0 ? (
-                  <div className="text-center py-12 text-slate-400 text-xs space-y-1">
-                    <Bot className="w-8 h-8 text-blue-500 mx-auto" />
-                    <p className="font-semibold text-slate-700">No Saved Conversation History Yet</p>
-                    <p className="text-slate-500 text-[11px]">
-                      Send a live WhatsApp reply as staff or switch to "AI Simulator" below to test automated responses.
+                  <div className="py-6 px-2 text-left text-slate-600 text-xs space-y-1.5">
+                    <div className="flex items-center gap-2 font-semibold text-slate-800">
+                      <Bot className="w-4 h-4 text-[#0f4c81]" />
+                      <span>No messages saved for this patient yet</span>
+                    </div>
+                    <p className="text-slate-600 text-xs">
+                      Type below to send a direct WhatsApp message or simulate an AI reply.
                     </p>
                   </div>
                 ) : (
@@ -299,16 +304,17 @@ export default function MessagesPage() {
                       <div
                         className={`p-3 rounded-lg max-w-[80%] text-xs whitespace-pre-line ${
                           m.sender === 'Patient'
-                            ? 'bg-white border border-slate-200 text-slate-800 rounded-bl-none shadow-2xs'
-                            : 'bg-blue-600 text-white rounded-br-none'
+                            ? 'bg-white border border-slate-200 text-slate-800 rounded-bl-none'
+                            : 'bg-[#0f4c81] text-white rounded-br-none'
                         }`}
                       >
-                        <p className="font-semibold text-[10px] opacity-80 mb-1">
-                          {m.sender === 'Patient' ? '👤 Patient' : '🤖 Vardan Hospital / AI'}
+                        <p className="font-semibold text-[11px] opacity-85 mb-1 flex items-center gap-1">
+                          {m.sender === 'Patient' ? <User className="w-3 h-3" /> : <Bot className="w-3 h-3" />}
+                          <span>{m.sender === 'Patient' ? 'Patient' : 'Vardan Hospital'}</span>
                         </p>
                         <p>{m.text}</p>
                       </div>
-                      <span className="text-[9px] text-slate-400 mt-1 px-1">{m.time}</span>
+                      <span className="text-[10px] text-slate-500 mt-1 px-1">{m.time}</span>
                     </div>
                   ))
                 )}

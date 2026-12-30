@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { Calendar, MessageSquare, Clock, ArrowLeft, Plus, RefreshCw } from 'lucide-react';
+import { Calendar, MessageSquare, Clock, ArrowLeft, Plus, RefreshCw, Phone } from 'lucide-react';
 import api from '../services/api';
 
 export default function PatientProfilePage() {
@@ -34,8 +34,8 @@ export default function PatientProfilePage() {
 
   if (loading) {
     return (
-      <div className="p-8 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
-        <RefreshCw className="w-4 h-4 animate-spin text-blue-600" />
+      <div className="p-6 text-left text-xs text-slate-600 flex items-center gap-2">
+        <RefreshCw className="w-4 h-4 animate-spin text-[#0f4c81]" />
         <span>Loading patient profile...</span>
       </div>
     );
@@ -44,10 +44,10 @@ export default function PatientProfilePage() {
   if (!profile?.patient) {
     return (
       <div className="space-y-4">
-        <Link to="/patients" className="text-xs text-slate-500 hover:text-[#2563eb] flex items-center gap-1 font-semibold">
+        <Link to="/patients" className="text-xs text-slate-600 hover:text-[#0f4c81] flex items-center gap-1 font-semibold">
           <ArrowLeft className="w-3.5 h-3.5" /> Back to Patients List
         </Link>
-        <div className="wp-card text-center py-10 text-xs text-slate-500">
+        <div className="p-6 text-left text-xs text-slate-600 border border-slate-200 rounded-lg bg-white">
           Patient record not found.
         </div>
       </div>
@@ -84,7 +84,10 @@ export default function PatientProfilePage() {
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 mt-1 font-medium">
-              <span className="font-mono text-slate-700 font-bold">📱 {patient.phone}</span>
+              <span className="font-mono text-slate-700 font-bold inline-flex items-center gap-1">
+                <Phone className="w-3.5 h-3.5 text-[#0f4c81]" />
+                <span>{patient.phone}</span>
+              </span>
               <span>•</span>
               <span>Age {patient.age || 'N/A'}</span>
               <span>•</span>

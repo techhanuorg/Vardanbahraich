@@ -114,54 +114,51 @@ export default function EmergencyPage() {
   return (
     <div className="space-y-4">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-[#e5e7eb]">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-200 gap-2">
         <div>
-          <h2 className="text-xl font-bold text-[#111827] flex items-center gap-2">
-            <AlertCircle className="w-5 h-5 text-red-600" />
-            24x7 Emergency & Trauma Care
+          <h2 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+            <AlertCircle className="w-5 h-5 text-rose-700" />
+            <span>Emergency Cases</span>
           </h2>
-          <p className="text-xs text-[#6b7280] mt-0.5">
-            Emergency triage, critical patient stabilization, vitals tracking, and doctor handover.
+          <p className="text-xs text-slate-600 mt-1">
+            Casualty triage, stabilization vitals, and doctor assignment.
           </p>
         </div>
 
-        <div className="flex items-center space-x-2 mt-2 sm:mt-0">
-          <button onClick={fetchCases} className="btn-secondary text-xs flex items-center gap-1.5">
+        <div className="flex items-center space-x-2">
+          <button onClick={fetchCases} className="btn-secondary text-xs">
             <RefreshCw className="w-3.5 h-3.5" /> Refresh
           </button>
-          <button 
-            onClick={() => setShowRegisterModal(true)}
-            className="px-3 py-1.5 rounded-md bg-red-600 text-white font-semibold text-xs hover:bg-red-700 flex items-center gap-1.5 shadow-xs transition-colors"
-          >
-            <Plus className="w-4 h-4" /> Register Emergency Case
+          <button onClick={() => setShowRegisterModal(true)} className="btn-danger text-xs">
+            <Plus className="w-4 h-4" /> Register Case
           </button>
         </div>
       </div>
 
-      {/* Metric Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <div className="admin-card border-l-4 border-l-red-600">
-          <p className="text-xs font-semibold text-[#6b7280] uppercase tracking-wider">Active ER Cases</p>
-          <p className="text-2xl font-bold text-red-600 mt-1">{activeCases.length}</p>
-          <p className="text-[11px] text-gray-500 font-medium mt-0.5">Under ER Supervision</p>
+      {/* Unified Stat Strip */}
+      <div className="stat-strip grid grid-cols-2 md:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200">
+        <div className="p-4">
+          <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider">Active Cases</p>
+          <p className="text-2xl font-bold text-rose-700 mt-1">{activeCases.length}</p>
+          <p className="text-xs text-slate-600 mt-1">Under Supervision</p>
         </div>
 
-        <div className="admin-card border-l-4 border-l-amber-500">
-          <p className="text-xs font-semibold text-[#6b7280] uppercase tracking-wider">High/Severe Triage</p>
-          <p className="text-2xl font-bold text-amber-600 mt-1">{severeCount}</p>
-          <p className="text-[11px] text-amber-700 font-medium mt-0.5">Immediate Intervention</p>
+        <div className="p-4">
+          <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider">High / Severe</p>
+          <p className="text-2xl font-bold text-amber-700 mt-1">{severeCount}</p>
+          <p className="text-xs text-slate-600 mt-1">Priority Triage</p>
         </div>
 
-        <div className="admin-card border-l-4 border-l-blue-600">
-          <p className="text-xs font-semibold text-[#6b7280] uppercase tracking-wider">Shifted to ICU</p>
-          <p className="text-2xl font-bold text-blue-600 mt-1">{icuAdmittedCount}</p>
-          <p className="text-[11px] text-blue-700 font-medium mt-0.5">Critical Care Unit</p>
+        <div className="p-4">
+          <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider">Shifted to ICU</p>
+          <p className="text-2xl font-bold text-[#0f4c81] mt-1">{icuAdmittedCount}</p>
+          <p className="text-xs text-slate-600 mt-1">Critical Care</p>
         </div>
 
-        <div className="admin-card border-l-4 border-l-green-600">
-          <p className="text-xs font-semibold text-[#6b7280] uppercase tracking-wider">Stabilized Patients</p>
-          <p className="text-2xl font-bold text-green-600 mt-1">{stabilizedCount}</p>
-          <p className="text-[11px] text-green-700 font-medium mt-0.5">Safe & Responding</p>
+        <div className="p-4">
+          <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider">Stabilized</p>
+          <p className="text-2xl font-bold text-[#0f766e] mt-1">{stabilizedCount}</p>
+          <p className="text-xs text-slate-600 mt-1">Safe &amp; Responding</p>
         </div>
       </div>
 

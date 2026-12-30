@@ -169,10 +169,10 @@ export default function SettingsPage() {
 
   return (
     <div className="space-y-4">
-      <div className="pb-2 border-b border-slate-200 flex flex-wrap justify-between items-center gap-2">
+      <div className="pb-3 border-b border-slate-200 flex flex-wrap justify-between items-center gap-2">
         <div>
-          <h2 className="text-xl font-bold text-slate-800">Settings, RBAC Logins &amp; Automated Backups</h2>
-          <p className="text-xs text-slate-500">Configure Vardan Hospital profile, Hindi Voice Note replies, Staff RBAC credentials, and encrypted daily backups.</p>
+          <h2 className="text-xl font-bold text-slate-900">Clinic Settings</h2>
+          <p className="text-xs text-slate-600 mt-1">Hospital profile, Hindi voice replies, staff roles, and backups.</p>
         </div>
         {savedNotice && (
           <span className="text-xs bg-emerald-100 text-emerald-800 px-3 py-1 rounded font-semibold">{savedNotice}</span>
