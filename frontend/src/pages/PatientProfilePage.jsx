@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { Calendar, MessageSquare, Clock, ArrowLeft, Plus, RefreshCw, Phone } from 'lucide-react';
+import { Calendar, MessageSquare, Clock, ArrowLeft, Plus, RefreshCw, Phone, Upload, Send } from 'lucide-react';
 import api from '../services/api';
 
 export default function PatientProfilePage() {
@@ -9,6 +9,24 @@ export default function PatientProfilePage() {
   const [loading, setLoading] = useState(true);
   const [profile, setProfile] = useState(null);
   const [messages, setMessages] = useState([]);
+  const [deliveries, setDeliveries] = useState([]);
+  const [familyMembers, setFamilyMembers] = useState([]);
+  const [showReportModal, setShowReportModal] = useState(false);
+  const [reportFile, setReportFile] = useState(null);
+  const [reportNote, setReportNote] = useState('');
+  const [uploading, setUploading] = useState(false);
+  const [resendingId, setResendingId] = useState('');
+
+  const loadDeliveries = async (patientId, phone) => {
+    try {
+      const repRes = await api.get('/reports/deliveries', { params: { patient_id: patientId } });
+      if (repRes.data?.data) setDeliveries(repRes.data.data);
+      if (phone) {
+        const famRes = await api.get('/patients/family', { params: { phone } }).catch(() => ({ data: { data: [] } }));
+        if (famRes.data?.data) setFamilyMembers(famRes.data.data);
+      }
+    } catch (e) {}
+  };
 
   useEffect(() => {
     const loadProfile = async () => {
@@ -17,11 +35,12 @@ export default function PatientProfilePage() {
         const res = await api.get(`/patients/${encodeURIComponent(id)}`);
         if (res.data?.success && res.data.data) {
           setProfile(res.data.data);
-          const phone = res.data.data.patient?.phone;
-          if (phone) {
-            const msgRes = await api.get(`/whatsapp/messages?phone=${encodeURIComponent(phone)}&limit=50`).catch(() => ({ data: { data: [] } }));
+          const pat = res.data.data.patient;
+          if (pat?.phone) {
+            const msgRes = await api.get(`/whatsapp/messages?phone=${encodeURIComponent(pat.phone)}&limit=50`).catch(() => ({ data: { data: [] } }));
             setMessages(msgRes.data?.data || []);
           }
+          await loadDeliveries(pat?.id || id, pat?.phone);
         }
       } catch (e) {
         console.warn('Patient profile load error:', e.message);
@@ -31,6 +50,45 @@ export default function PatientProfilePage() {
     };
     loadProfile();
   }, [id]);
+
+  const handleUploadReportSubmit = async (e) => {
+    e.preventDefault();
+    if (!reportFile || !profile?.patient?.phone) return;
+    setUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', reportFile);
+      fd.append('patient_id', profile.patient.id);
+      fd.append('patient_name', profile.patient.name);
+      fd.append('phone', profile.patient.phone);
+      fd.append('note', reportNote.trim());
+      const res = await api.post('/reports/upload-send', fd, {
+        headers: { 'Content-Type': 'multipart/form-data' }
+      });
+      alert(res.data?.message || 'Report uploaded & sent!');
+      setShowReportModal(false);
+      setReportFile(null);
+      setReportNote('');
+      await loadDeliveries(profile.patient.id, profile.patient.phone);
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to upload report');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleResendReport = async (repId) => {
+    setResendingId(repId);
+    try {
+      const res = await api.post(`/reports/deliveries/${repId}/resend`);
+      alert(res.data?.message || 'Resent!');
+      await loadDeliveries(profile.patient.id, profile.patient.phone);
+    } catch (err) {
+      alert(err.response?.data?.message || 'Resend failed');
+    } finally {
+      setResendingId('');
+    }
+  };
 
   if (loading) {
     return (
@@ -98,11 +156,14 @@ export default function PatientProfilePage() {
           </div>
         </div>
 
-        <div className="flex items-center space-x-2">
-          <Link to="/appointments" className="wp-button-primary">
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" onClick={() => setShowReportModal(true)} className="btn-secondary text-xs text-[#0f766e]">
+            <Upload className="w-3.5 h-3.5" /> Upload &amp; Send Report
+          </button>
+          <Link to="/appointments" className="btn-primary text-xs">
             <Plus className="w-3.5 h-3.5" /> Book Appointment
           </Link>
-          <Link to="/messages" className="wp-button-secondary">
+          <Link to="/messages" className="btn-secondary text-xs">
             <MessageSquare className="w-3.5 h-3.5" /> WhatsApp Inbox
           </Link>
         </div>
@@ -110,8 +171,8 @@ export default function PatientProfilePage() {
 
       {/* Tabs Menu */}
       <div className="wp-card p-0 border-b-0 overflow-hidden">
-        <div className="flex border-b border-slate-200 bg-slate-50 text-xs font-semibold">
-          {['Overview', 'Appointments', 'Follow-ups', 'Messages'].map((tab) => (
+        <div className="flex flex-wrap border-b border-slate-200 bg-slate-50 text-xs font-semibold">
+          {['Overview', 'Appointments', 'Follow-ups', 'Reports', 'Messages'].map((tab) => (
             <button
               key={tab}
               onClick={() => setActiveTab(tab)}
@@ -200,6 +261,67 @@ export default function PatientProfilePage() {
             </table>
           )}
 
+          {activeTab === 'Reports' && (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+                <h3 className="text-sm font-bold text-slate-800">Uploaded Reports &amp; WhatsApp Delivery</h3>
+                <button type="button" onClick={() => setShowReportModal(true)} className="btn-primary text-xs py-1 px-2.5">
+                  <Upload className="w-3.5 h-3.5" /> Upload &amp; Send Report
+                </button>
+              </div>
+              {deliveries.length === 0 ? (
+                <p className="text-xs text-slate-500">No reports sent for this patient yet.</p>
+              ) : (
+                <table className="admin-table text-xs">
+                  <thead>
+                    <tr>
+                      <th>File Name</th>
+                      <th>Status</th>
+                      <th>Sent Time</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {deliveries.map((d) => (
+                      <tr key={d.id}>
+                        <td className="font-semibold">{d.file_name}</td>
+                        <td>
+                          <span className={`badge ${d.sent_status === 'sent' ? 'badge-success' : d.sent_status === 'queued' ? 'badge-warning' : 'badge-danger'}`}>
+                            {(d.sent_status || 'queued').toUpperCase()}
+                          </span>
+                        </td>
+                        <td className="text-slate-600">{d.sent_at || d.created_at || '-'}</td>
+                        <td>
+                          <button
+                            type="button"
+                            disabled={resendingId === d.id}
+                            onClick={() => handleResendReport(d.id)}
+                            className="btn-secondary py-1 px-2 text-xs"
+                          >
+                            <Send className="w-3 h-3" /> {resendingId === d.id ? 'Sending...' : 'Resend'}
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+
+              {familyMembers.length > 0 && (
+                <div className="pt-3 border-t border-slate-200">
+                  <h4 className="text-xs font-bold text-slate-700 mb-2">Linked Family Members on {patient.phone}</h4>
+                  <div className="flex flex-wrap gap-2">
+                    {familyMembers.map((fm) => (
+                      <span key={fm.id} className="px-2.5 py-1 rounded bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-800">
+                        {fm.member_name} ({fm.relation || 'Self'}) {fm.age ? `• ${fm.age}y` : ''}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           {activeTab === 'Messages' && (
             <div className="space-y-2 text-xs">
               {messages.length === 0 ? (
@@ -223,6 +345,45 @@ export default function PatientProfilePage() {
           )}
         </div>
       </div>
+
+      {showReportModal && (
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-lg shadow-xl w-full max-w-md p-5 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-2.5">
+              <h3 className="font-bold text-sm text-slate-900">Upload &amp; Send Report to {patient.name}</h3>
+              <button type="button" onClick={() => setShowReportModal(false)} className="text-slate-500 font-bold text-lg">&times;</button>
+            </div>
+            <form onSubmit={handleUploadReportSubmit} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Report File (PDF, JPG, PNG) *</label>
+                <input
+                  type="file"
+                  required
+                  accept=".pdf,.jpg,.jpeg,.png"
+                  onChange={(e) => setReportFile(e.target.files?.[0] || null)}
+                  className="admin-input"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Note for Patient</label>
+                <input
+                  type="text"
+                  value={reportNote}
+                  onChange={(e) => setReportNote(e.target.value)}
+                  placeholder="e.g. Blood sugar fasting report"
+                  className="admin-input"
+                />
+              </div>
+              <div className="modal-footer-sticky flex justify-end gap-2 pt-3 border-t border-slate-200">
+                <button type="button" onClick={() => setShowReportModal(false)} className="btn-secondary">Cancel</button>
+                <button type="submit" disabled={uploading} className="btn-primary">
+                  <Send className="w-3.5 h-3.5" /> {uploading ? 'Sending...' : 'Confirm & Send'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

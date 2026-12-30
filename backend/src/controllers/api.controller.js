@@ -1,3 +1,5 @@
+const fs = require('fs');
+const path = require('path');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const { JWT_SECRET, ROLES } = require('../middleware/auth.middleware');
@@ -300,8 +302,9 @@ async function deleteDoctor(req, res) {
 
 // --- APPOINTMENT CONTROLLERS ---
 async function getAvailableSlots(req, res) {
-  const { doctor_id, date } = req.query;
-  const slots = await AppointmentService.getAvailableSlots(req.hospitalId, doctor_id, date);
+  const { doctor_id, date, include_booked } = req.query;
+  const includeBooked = include_booked === '1' || include_booked === 'true';
+  const slots = await AppointmentService.getAvailableSlots(req.hospitalId, doctor_id, date, { includeBooked });
   res.json({ success: true, data: slots });
 }
 
@@ -350,7 +353,12 @@ async function bookAppointment(req, res) {
   } catch (err) {
     console.error('[bookAppointment Controller Error]', err);
     const status = err.statusCode || 400;
-    res.status(status).json({ success: false, message: err.message || 'Failed to book appointment' });
+    res.status(status).json({
+      success: false,
+      code: err.code || 'BOOKING_FAILED',
+      message: err.message || 'Failed to book appointment',
+      alternativeSlots: err.alternativeSlots || []
+    });
   }
 }
 
@@ -2246,6 +2254,272 @@ async function getBackupHistory(req, res) {
   }
 }
 
+// --- LIVE QUEUE, TOKEN RESEND, FAMILY MEMBERS, FEEDBACK & REPORTS DELIVERY CONTROLLERS ---
+async function getLiveQueueStatus(req, res) {
+  try {
+    const data = await AppointmentService.getLiveQueueStatus(req.hospitalId, {
+      doctorId: req.query.doctor_id || '',
+      date: req.query.date || ''
+    });
+    res.json({ success: true, data });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+async function nextQueuePatient(req, res) {
+  try {
+    const result = await AppointmentService.nextQueuePatient(req.hospitalId, req.params.id);
+    scheduleSavePersistentBackup();
+    res.json({
+      success: true,
+      data: result,
+      message: `Token #${result.currentToken} called into consultation${result.nearTurnAlert?.sent ? ` (alert sent to Token #${result.nearTurnAlert.targetTokenNum})` : ''}`
+    });
+  } catch (err) {
+    res.status(err.statusCode || 400).json({ success: false, message: err.message });
+  }
+}
+
+async function completeQueueAppointment(req, res) {
+  try {
+    const result = await AppointmentService.completeQueueAppointment(req.hospitalId, req.params.id);
+    scheduleSavePersistentBackup();
+    res.json({
+      success: true,
+      data: result,
+      message: `Appointment Token #${result.currentToken} marked completed`
+    });
+  } catch (err) {
+    res.status(err.statusCode || 400).json({ success: false, message: err.message });
+  }
+}
+
+async function sendAppointmentTokenWhatsApp(req, res) {
+  try {
+    const result = await AppointmentService.sendTokenSlipWhatsApp(
+      req.hospitalId,
+      req.params.id,
+      req.body?.phone || ''
+    );
+    res.json({
+      success: true,
+      data: result,
+      message: result.success
+        ? `Token #${result.tokenNumber} slip sent on WhatsApp!`
+        : `Token #${result.tokenNumber} slip queued (WhatsApp currently offline)`
+    });
+  } catch (err) {
+    res.status(err.statusCode || 400).json({ success: false, message: err.message });
+  }
+}
+
+async function listFamilyMembers(req, res) {
+  try {
+    const members = await PatientService.listFamilyMembersByPhone(req.hospitalId, req.query.phone || '');
+    res.json({ success: true, data: members });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+async function upsertFamilyMember(req, res) {
+  try {
+    const member = await PatientService.upsertFamilyMember(req.hospitalId, req.body || {});
+    if (!member) return res.status(400).json({ success: false, message: 'Phone and member_name are required' });
+    res.status(201).json({ success: true, data: member });
+  } catch (err) {
+    res.status(400).json({ success: false, message: err.message });
+  }
+}
+
+async function listFeedbackLogs(req, res) {
+  try {
+    const statusFilter = req.query.status || '';
+    let sql = `SELECT f.*, d.name AS doctor_name FROM feedback_logs f LEFT JOIN doctors d ON f.doctor_id = d.id WHERE f.hospital_id = ?`;
+    const params = [req.hospitalId];
+    if (statusFilter) {
+      sql += ` AND f.status = ?`;
+      params.push(statusFilter);
+    }
+    sql += ` ORDER BY f.created_at DESC LIMIT 100`;
+    const rows = await all(sql, params);
+    res.json({ success: true, data: rows });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+async function resolveFeedbackLog(req, res) {
+  try {
+    await run(`UPDATE feedback_logs SET status = 'resolved' WHERE hospital_id = ? AND id = ?`, [req.hospitalId, req.params.id]);
+    syncMemoryCache('feedback_logs');
+    scheduleSavePersistentBackup();
+    res.json({ success: true, message: 'Feedback marked resolved' });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+async function uploadAndSendReport(req, res) {
+  try {
+    if (!req.file) {
+      return res.status(400).json({ success: false, message: 'Please attach a PDF or Image (JPG/PNG) report file.' });
+    }
+    const {
+      patient_id = null,
+      appointment_id = null,
+      patient_name = '',
+      phone = '',
+      note = ''
+    } = req.body || {};
+
+    let resolvedPhone = String(phone || '').trim();
+    let resolvedName = String(patient_name || '').trim();
+    if ((!resolvedPhone || !resolvedName) && patient_id) {
+      const pRow = await get(`SELECT * FROM patients WHERE hospital_id = ? AND id = ?`, [req.hospitalId, patient_id]).catch(() => null);
+      if (pRow) {
+        if (!resolvedPhone) resolvedPhone = pRow.phone || '';
+        if (!resolvedName) resolvedName = pRow.name || '';
+      }
+    }
+
+    if (!resolvedPhone) {
+      return res.status(400).json({ success: false, message: 'Patient WhatsApp phone number is required to send report.' });
+    }
+
+    const displayName = resolvedName || 'Patient';
+    const fileBuffer = fs.readFileSync(req.file.path);
+    const mimeType = req.file.mimetype || (req.file.originalname.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/jpeg');
+    const caption = `Namaste ${displayName} ji, aapki Vardan Hospital ki report/prescription attach hai. Kripya doctor ko dikhane ya record ke liye save rakhein.${note ? `\n\nNote: ${note}` : ''}`;
+
+    const id = 'rep_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+    const isImage = mimeType.startsWith('image/');
+
+    let waRes;
+    try {
+      waRes = isImage
+        ? await WhatsAppService.sendImageMessage(resolvedPhone, fileBuffer, caption, {
+            hospitalId: req.hospitalId,
+            patientId: patient_id || null,
+            mimeType,
+            source: 'report_delivery'
+          })
+        : await WhatsAppService.sendDocumentMessage(
+            resolvedPhone,
+            fileBuffer,
+            req.file.originalname,
+            mimeType,
+            caption,
+            {
+              hospitalId: req.hospitalId,
+              patientId: patient_id || null,
+              source: 'report_delivery'
+            }
+          );
+    } catch (waErr) {
+      waRes = { success: false, status: 'failed', error: waErr.message };
+    }
+
+    const sentStatus = waRes?.success ? 'sent' : waRes?.status === 'queued' || waRes?.queued ? 'queued' : 'failed';
+    const sentAt = waRes?.success ? AppointmentService.getKolkataTimestampIso() : null;
+    const relativePath = path.relative(path.resolve(__dirname, '../..'), req.file.path).replace(/\\/g, '/');
+
+    await run(
+      `INSERT INTO reports_delivery (id, hospital_id, patient_id, appointment_id, phone, file_name, file_path, mime_type, sent_status, sent_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [id, req.hospitalId, patient_id || null, appointment_id || null, resolvedPhone, req.file.originalname, relativePath, mimeType, sentStatus, sentAt]
+    );
+    syncMemoryCache('reports_delivery');
+    scheduleSavePersistentBackup();
+
+    const record = await get(`SELECT * FROM reports_delivery WHERE id = ?`, [id]);
+    res.status(201).json({
+      success: true,
+      data: record,
+      whatsapp: waRes,
+      message: sentStatus === 'sent'
+        ? `Report "${req.file.originalname}" uploaded and sent to ${resolvedPhone} on WhatsApp!`
+        : `Report "${req.file.originalname}" saved and queued (WhatsApp currently offline).`
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+async function listReportDeliveries(req, res) {
+  try {
+    const { patient_id, phone } = req.query || {};
+    let sql = `SELECT * FROM reports_delivery WHERE hospital_id = ?`;
+    const params = [req.hospitalId];
+    if (patient_id) {
+      sql += ` AND patient_id = ?`;
+      params.push(patient_id);
+    }
+    if (phone) {
+      const digits = String(phone).replace(/[^\d]/g, '').slice(-10);
+      if (digits) {
+        sql += ` AND phone LIKE ?`;
+        params.push(`%${digits}%`);
+      }
+    }
+    sql += ` ORDER BY created_at DESC LIMIT 100`;
+    const rows = await all(sql, params);
+    res.json({ success: true, data: rows });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+async function resendReportDelivery(req, res) {
+  try {
+    const record = await get(`SELECT * FROM reports_delivery WHERE hospital_id = ? AND id = ?`, [req.hospitalId, req.params.id]);
+    if (!record) return res.status(404).json({ success: false, message: 'Report record not found' });
+
+    const fullPath = path.isAbsolute(record.file_path)
+      ? record.file_path
+      : path.resolve(__dirname, '../..', record.file_path);
+    if (!fs.existsSync(fullPath)) {
+      return res.status(404).json({ success: false, message: 'Report file not found on server' });
+    }
+
+    const fileBuffer = fs.readFileSync(fullPath);
+    const caption = `Namaste ji, aapki Vardan Hospital ki report/prescription attach hai. Kripya doctor ko dikhane ya record ke liye save rakhein.`;
+    const isImage = String(record.mime_type || '').startsWith('image/');
+    const waRes = isImage
+      ? await WhatsAppService.sendImageMessage(record.phone, fileBuffer, caption, {
+          hospitalId: req.hospitalId,
+          patientId: record.patient_id,
+          mimeType: record.mime_type
+        })
+      : await WhatsAppService.sendDocumentMessage(
+          record.phone,
+          fileBuffer,
+          record.file_name,
+          record.mime_type,
+          caption,
+          { hospitalId: req.hospitalId, patientId: record.patient_id }
+        );
+
+    const nextStatus = waRes?.success ? 'sent' : waRes?.status === 'queued' || waRes?.queued ? 'queued' : 'failed';
+    const nextSentAt = waRes?.success ? AppointmentService.getKolkataTimestampIso() : record.sent_at;
+    await run(
+      `UPDATE reports_delivery SET sent_status = ?, sent_at = ? WHERE id = ?`,
+      [nextStatus, nextSentAt, record.id]
+    );
+    syncMemoryCache('reports_delivery');
+    scheduleSavePersistentBackup();
+
+    res.json({
+      success: true,
+      data: { ...record, sent_status: nextStatus, sent_at: nextSentAt },
+      message: nextStatus === 'sent' ? 'Report resent successfully!' : 'Report queued for WhatsApp delivery'
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+}
+
 module.exports = {
   getDbDiagnostics,
   login,
@@ -2364,5 +2638,16 @@ module.exports = {
   updatePatientConsent,
   exportBackup,
   runCloudBackup,
-  getBackupHistory
+  getBackupHistory,
+  getLiveQueueStatus,
+  nextQueuePatient,
+  completeQueueAppointment,
+  sendAppointmentTokenWhatsApp,
+  listFamilyMembers,
+  upsertFamilyMember,
+  listFeedbackLogs,
+  resolveFeedbackLog,
+  uploadAndSendReport,
+  listReportDeliveries,
+  resendReportDelivery
 };

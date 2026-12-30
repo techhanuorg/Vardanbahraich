@@ -67,6 +67,9 @@ const mockDb = {
   ipd_discharges: [],
   consent_logs: [],
   push_subscriptions: [],
+  family_members: [],
+  feedback_logs: [],
+  reports_delivery: [],
   message_templates: [],
   messages: [],
   campaigns: [],
@@ -140,7 +143,7 @@ const ALL_SYNC_TABLES = [
   'wards', 'beds', 'bed_allocations', 'emergency_cases', 'bills', 'payments',
   'lab_tests', 'lab_orders', 'radiology_orders', 'expenses', 'staff', 'faqs',
   'suggested_faqs', 'followups', 'prescriptions', 'pharmacy_items', 'pharmacy_sales',
-  'ipd_discharges', 'consent_logs', 'push_subscriptions', 'human_handoffs', 'messages',
+  'ipd_discharges', 'consent_logs', 'push_subscriptions', 'family_members', 'feedback_logs', 'reports_delivery', 'human_handoffs', 'messages',
   'campaigns', 'campaign_recipients', 'wa_daily_usage', 'wa_outbound_queue', 'conversations', 'audit_logs'
 ];
 

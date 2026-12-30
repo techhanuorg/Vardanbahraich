@@ -347,13 +347,106 @@ class PatientService {
   async deletePatient(hospitalId, patientId) {
     try {
       await run('DELETE FROM patients WHERE hospital_id = ? AND (id = ? OR patient_code = ?)', [hospitalId, patientId, patientId]);
-      syncMemoryCache();
+      syncMemoryCache('patients');
       const { savePersistentBackup } = require('../db/persistent_backup');
       await savePersistentBackup();
       return true;
     } catch (e) {
       console.warn('[PatientService.deletePatient Error]', e.message);
       return false;
+    }
+  }
+
+  /**
+   * List all saved family members linked to a WhatsApp phone number (plus primary Self record)
+   */
+  async listFamilyMembersByPhone(hospitalId, rawPhone) {
+    const norm = normalizePhoneNumber(rawPhone);
+    const searchPhone = norm.valid ? norm.normalized : String(rawPhone || '').replace(/[^\d]/g, '');
+    const last10 = searchPhone.slice(-10);
+    if (!last10 || last10.length < 6) return [];
+
+    let savedMembers = [];
+    try {
+      const rows = await all(
+        `SELECT * FROM family_members WHERE hospital_id = ? ORDER BY created_at ASC`,
+        [hospitalId]
+      );
+      savedMembers = rows.filter((m) => String(m.phone || '').replace(/[^\d]/g, '').slice(-10) === last10);
+    } catch (e) {
+      savedMembers = (mockDb.family_members || []).filter(
+        (m) => m.hospital_id === hospitalId && String(m.phone || '').replace(/[^\d]/g, '').slice(-10) === last10
+      );
+    }
+
+    const primary = await this.findByPhone(hospitalId, searchPhone).catch(() => null);
+    if (
+      primary &&
+      primary.name &&
+      !['WhatsApp User', 'Valued Patient', 'Unknown Patient'].includes(primary.name) &&
+      !savedMembers.some((m) => m.member_name.toLowerCase() === primary.name.toLowerCase())
+    ) {
+      savedMembers.unshift({
+        id: 'self_' + primary.id,
+        hospital_id: hospitalId,
+        phone: searchPhone,
+        member_name: primary.name,
+        relation: 'Self',
+        age: primary.age || null,
+        gender: primary.gender || null,
+        is_primary_patient: true
+      });
+    }
+
+    return savedMembers;
+  }
+
+  /**
+   * Add or update a family member under a WhatsApp phone number
+   */
+  async upsertFamilyMember(hospitalId, { phone, member_name, relation = 'Self', age = null, gender = null }) {
+    const norm = normalizePhoneNumber(phone);
+    const cleanPhone = norm.valid ? norm.normalized : String(phone || '').replace(/[^\d]/g, '');
+    const cleanName = String(member_name || '').trim();
+    const cleanRelation = String(relation || 'Self').trim() || 'Self';
+    if (!cleanPhone || !cleanName) return null;
+
+    const last10 = cleanPhone.slice(-10);
+    try {
+      const existingRows = await all(
+        `SELECT * FROM family_members WHERE hospital_id = ?`,
+        [hospitalId]
+      );
+      const match = existingRows.find(
+        (m) =>
+          String(m.phone || '').replace(/[^\d]/g, '').slice(-10) === last10 &&
+          m.member_name.toLowerCase() === cleanName.toLowerCase()
+      );
+      if (match) {
+        const nextAge = age !== null && age !== undefined ? parseInt(age, 10) : match.age;
+        const nextGender = gender || match.gender;
+        await run(
+          `UPDATE family_members SET relation = ?, age = ?, gender = ?, phone = ? WHERE id = ?`,
+          [cleanRelation, nextAge, nextGender, cleanPhone, match.id]
+        );
+        syncMemoryCache('family_members');
+        return { ...match, relation: cleanRelation, age: nextAge, gender: nextGender, phone: cleanPhone };
+      }
+
+      const id = 'fam_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+      const numAge = age !== null && age !== undefined ? parseInt(age, 10) : null;
+      await run(
+        `INSERT INTO family_members (id, hospital_id, phone, member_name, relation, age, gender)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [id, hospitalId, cleanPhone, cleanName, cleanRelation, Number.isNaN(numAge) ? null : numAge, gender || null]
+      );
+      syncMemoryCache('family_members');
+      const { scheduleSavePersistentBackup } = require('../db/persistent_backup');
+      scheduleSavePersistentBackup();
+      return { id, hospital_id: hospitalId, phone: cleanPhone, member_name: cleanName, relation: cleanRelation, age: numAge, gender: gender || null };
+    } catch (e) {
+      console.warn('[PatientService.upsertFamilyMember Error]', e.message);
+      return null;
     }
   }
 }

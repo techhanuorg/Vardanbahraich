@@ -129,7 +129,10 @@ export default function DoctorsPage() {
     consultation_fee: 400,
     photo_url: DEFAULT_AVATARS[0],
     available_days: 'Mon - Sat',
-    available_time: '09:00 AM - 05:00 PM'
+    available_time: '09:00 AM - 05:00 PM',
+    expertise_summary: '',
+    specialization_tags: '',
+    services_offered: ''
   });
 
   // Client-side lightweight photo compression (resizes to max 400x400 JPEG ~25KB)
@@ -224,7 +227,10 @@ export default function DoctorsPage() {
       consultation_fee: 400,
       photo_url: DEFAULT_AVATARS[Math.floor(Math.random() * DEFAULT_AVATARS.length)],
       available_days: 'Mon - Sat',
-      available_time: '09:00 AM - 05:00 PM'
+      available_time: '09:00 AM - 05:00 PM',
+      expertise_summary: '',
+      specialization_tags: '',
+      services_offered: ''
     });
     setShowAddModal(true);
   };
@@ -241,7 +247,10 @@ export default function DoctorsPage() {
       consultation_fee: doc.consultation_fee || 400,
       photo_url: doc.photo_url || DEFAULT_AVATARS[0],
       available_days: doc.available_days || 'Mon - Sat',
-      available_time: doc.available_hours ? `${doc.available_hours.start} - ${doc.available_hours.end}` : '09:00 AM - 05:00 PM'
+      available_time: doc.available_hours ? `${doc.available_hours.start} - ${doc.available_hours.end}` : '09:00 AM - 05:00 PM',
+      expertise_summary: doc.expertise_summary || '',
+      specialization_tags: doc.specialization_tags || '',
+      services_offered: doc.services_offered || ''
     });
     setShowAddModal(true);
   };
@@ -406,6 +415,25 @@ export default function DoctorsPage() {
                 <span className="text-slate-600 font-medium">Consultation Fee:</span>
                 <span className="font-mono text-[#0f766e] font-bold text-xs">₹{d.consultation_fee || d.fee || 400}</span>
               </div>
+              {d.expertise_summary && (
+                <p className="text-[11px] text-slate-700 pt-1.5 border-t border-slate-100 line-clamp-2">
+                  <span className="font-semibold text-slate-900">Expertise:</span> {d.expertise_summary}
+                </p>
+              )}
+              {d.specialization_tags && (
+                <div className="flex flex-wrap gap-1 pt-1">
+                  {String(d.specialization_tags).split(',').map((tag) => tag.trim()).filter(Boolean).slice(0, 6).map((tag, idx) => (
+                    <span key={idx} className="px-1.5 py-0.5 rounded bg-blue-50 text-[#0f4c81] border border-blue-200 text-[10px] font-semibold">
+                      {tag}
+                    </span>
+                  ))}
+                </div>
+              )}
+              {d.services_offered && (
+                <p className="text-[11px] text-slate-600 truncate" title={d.services_offered}>
+                  <span className="font-semibold text-slate-800">Services:</span> {d.services_offered}
+                </p>
+              )}
             </div>
 
             {/* Action Buttons */}
@@ -652,6 +680,39 @@ export default function DoctorsPage() {
                     placeholder="09:00 AM - 08:00 PM"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="font-semibold text-gray-700 mb-1 block">Visesagya Vivran / Expertise Summary</label>
+                <textarea
+                  rows={2}
+                  value={formData.expertise_summary}
+                  onChange={(e) => setFormData({ ...formData, expertise_summary: e.target.value })}
+                  className="admin-input"
+                  placeholder="Short Hinglish/Hindi/English summary of what conditions & symptoms this doctor treats..."
+                />
+              </div>
+
+              <div>
+                <label className="font-semibold text-gray-700 mb-1 block">Bimari / Symptom Tags (comma separated)</label>
+                <input
+                  type="text"
+                  value={formData.specialization_tags}
+                  onChange={(e) => setFormData({ ...formData, specialization_tags: e.target.value })}
+                  className="admin-input"
+                  placeholder="fever, bukhar, cold, khansi, bp, sugar"
+                />
+              </div>
+
+              <div>
+                <label className="font-semibold text-gray-700 mb-1 block">Available Services / Treatments (comma separated)</label>
+                <input
+                  type="text"
+                  value={formData.services_offered}
+                  onChange={(e) => setFormData({ ...formData, services_offered: e.target.value })}
+                  className="admin-input"
+                  placeholder="OPD Checkup, ECG, Sugar Monitoring, Blood Test"
+                />
               </div>
 
               <div className="modal-footer-sticky flex justify-end space-x-2">

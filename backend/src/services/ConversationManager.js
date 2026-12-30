@@ -1,4 +1,4 @@
-const { mockDb } = require('../db');
+const { mockDb, all, get, run, syncMemoryCache, safeJsonParse } = require('../db');
 const { normalizePhoneNumber } = require('../utils/phoneNormalizer');
 const PatientService = require('./PatientService');
 const DoctorService = require('./DoctorService');
@@ -7,6 +7,41 @@ const GoogleSheetsService = require('./GoogleSheetsService');
 const HandoffService = require('./HandoffService');
 const AIService = require('./AIService');
 const HospitalInfoService = require('./HospitalInfoService');
+
+function parseFamilySelection(text = '') {
+  const cleaned = String(text || '').trim().replace(/^2[\.\)\-\s:]*/, '').trim();
+  const relations = [
+    { key: 'Mummy', pattern: /\b(mummy|mother|mom|maa|ammi)\b/i },
+    { key: 'Papa', pattern: /\b(papa|father|dad|pita|abbu|pitaji)\b/i },
+    { key: 'Wife', pattern: /\b(wife|patni|biwi)\b/i },
+    { key: 'Husband', pattern: /\b(husband|pati)\b/i },
+    { key: 'Beta', pattern: /\b(beta|son|ladka)\b/i },
+    { key: 'Beti', pattern: /\b(beti|daughter|ladki)\b/i },
+    { key: 'Bhai', pattern: /\b(bhai|brother)\b/i },
+    { key: 'Behen', pattern: /\b(behen|sister|didi)\b/i },
+    { key: 'Self', pattern: /\b(self|khud|apne liye|myself)\b/i }
+  ];
+
+  // Try separated format e.g. "Mummy - Sunita Devi" or "Papa: Ramesh"
+  const sepMatch = cleaned.match(/^([A-Za-z]+)\s*[-:]\s*(.+)$/);
+  if (sepMatch) {
+    const rawRel = sepMatch[1].trim();
+    const rawName = sepMatch[2].trim();
+    const matchedRel = relations.find((r) => r.pattern.test(rawRel))?.key || (rawRel.charAt(0).toUpperCase() + rawRel.slice(1).toLowerCase());
+    return { relation: matchedRel, memberName: rawName };
+  }
+
+  let detectedRel = 'Other';
+  let remainder = cleaned;
+  for (const r of relations) {
+    if (r.pattern.test(remainder)) {
+      detectedRel = r.key;
+      remainder = remainder.replace(r.pattern, '').replace(/[-:,]/g, ' ').trim();
+      break;
+    }
+  }
+  return { relation: detectedRel, memberName: remainder };
+}
 
 // In-Memory Stateful Session Storage keyed by clean phone number
 const sessions = new Map();
@@ -51,6 +86,10 @@ class ConversationManager {
         patientPhone: cleanPhone,
         patientAge: null,
         patientGender: null,
+        patientRelation: 'Self',
+        patientMemberName: null,
+        recommendedDoctorId: null,
+        savedFamilyMembers: [],
         availableSlots: [],
         isHumanHandoff: false
       });
@@ -76,6 +115,10 @@ class ConversationManager {
       patientPhone: cleanPhone,
       patientAge: null,
       patientGender: null,
+      patientRelation: 'Self',
+      patientMemberName: null,
+      recommendedDoctorId: null,
+      savedFamilyMembers: [],
       availableSlots: [],
       isHumanHandoff: false
     });
@@ -139,6 +182,71 @@ class ConversationManager {
     const existingPatient = await PatientService.findByPhone(hospitalId, cleanPhone).catch(() => null);
 
     // -------------------------------------------------------------
+    // 1B. POST-VISIT FEEDBACK / REVIEW SHIELD (1-5 Rating Reply)
+    // -------------------------------------------------------------
+    const ratingMatch = text.match(/^\s*([1-5])(?:\s*(?:stars?|star|\/\s*5))?\s*$/i);
+    if (state.step === 'IDLE' && ratingMatch) {
+      const last10 = cleanPhone.slice(-10);
+      try {
+        const completedApts = await all(
+          `SELECT a.*, p.phone AS joined_phone
+           FROM appointments a
+           LEFT JOIN patients p ON a.patient_id = p.id
+           WHERE a.hospital_id = ?
+             AND COALESCE(a.feedback_requested, 0) = 1
+             AND (a.queue_status = 'completed' OR a.status = 'completed')
+           ORDER BY COALESCE(a.completed_at, a.created_at) DESC`,
+          [hospitalId]
+        );
+        const pendingApt = completedApts.find((a) => {
+          const phones = [a.joined_phone, a.patient_phone, a.notes].filter(Boolean).join(' ');
+          return phones.includes(last10) || a.patient_id === existingPatient?.id;
+        });
+
+        if (pendingApt) {
+          const alreadyLogged = await get(
+            `SELECT id FROM feedback_logs WHERE hospital_id = ? AND appointment_id = ? LIMIT 1`,
+            [hospitalId, pendingApt.id]
+          ).catch(() => null);
+
+          if (!alreadyLogged) {
+            const rating = parseInt(ratingMatch[1], 10);
+            const fbId = 'fb_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+            const fbStatus = rating >= 4 ? 'resolved' : 'pending_callback';
+            const patDisplayName = pendingApt.patient_member_name || pendingApt.patient_name || existingPatient?.name || 'Valued Patient';
+
+            await run(
+              `INSERT INTO feedback_logs (id, hospital_id, appointment_id, patient_name, phone, doctor_id, rating, comment, status)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              [fbId, hospitalId, pendingApt.id, patDisplayName, cleanPhone, pendingApt.doctor_id, rating, text, fbStatus]
+            );
+            syncMemoryCache('feedback_logs');
+            const { scheduleSavePersistentBackup } = require('../db/persistent_backup');
+            scheduleSavePersistentBackup();
+
+            let googleReviewUrl = process.env.GOOGLE_REVIEW_URL || '';
+            try {
+              const hospRow = await get(`SELECT settings FROM hospitals WHERE id = ?`, [hospitalId]);
+              const settings = safeJsonParse(hospRow?.settings, {});
+              if (settings.google_review_url) googleReviewUrl = settings.google_review_url;
+            } catch (e) {}
+            if (!googleReviewUrl) {
+              googleReviewUrl = 'https://g.page/r/VardanHospitalBahraich/review';
+            }
+
+            if (rating >= 4) {
+              return `🙏 *Dhanyawad ${patDisplayName} ji!*\n\nAapke *${rating}/5* feedback ke liye bahut-bahut shukriya. Agar aapko humari seva acchi lagi ho, toh kripya Google par chhota sa review zaroor likhein:\n\n⭐ ${googleReviewUrl}\n\nSwasth rahein — Vardan Hospital, Bahraich`;
+            } else {
+              return `🙏 *Kshama karein ${patDisplayName} ji (${rating}/5 Rating Received)*\n\nHumein khed hai ki aapka anubhav humari ummeed ke anuroop nahi raha. Humne aapka feedback senior hospital management ko callback ke liye bhej diya hai — hamari team jald hi aapse sampark karegi.\n\nDirect Sahayata: +91 83181 41915`;
+            }
+          }
+        }
+      } catch (fbErr) {
+        console.warn('[ConversationManager Feedback Check Error]', fbErr.message);
+      }
+    }
+
+    // -------------------------------------------------------------
     // 2. INSTANT GREETINGS & MENU TRIGGER (0ms Latency)
     // -------------------------------------------------------------
     const isGreeting = ['hi', 'hello', 'namaste', 'hey', 'start', 'hosp', 'pranam', 'ram ram', 'reset', 'restart', 'menu', 'shuru'].some((g) => input === g || input.startsWith(g + ' ') || input.startsWith(g + '!'));
@@ -150,7 +258,7 @@ class ConversationManager {
     // -------------------------------------------------------------
     // 3. MEDICAL EMERGENCY SAFETY GUARDRAIL
     // -------------------------------------------------------------
-    const emergencyKeywords = ['chest pain', 'sine me dard', 'saans nahi aari', 'unconscious', 'behoshi', 'blood loss', 'heart attack', 'accident', 'emergency', 'khoon beh raha hai'];
+    const emergencyKeywords = ['chest pain', 'sine me dard', 'heavy bleeding', 'khoon beh', 'khoon bah', 'breathing difficulty', 'saans nahi aari', 'saans lene me', 'unconscious', 'behoshi', 'blood loss', 'heart attack', 'accident', 'emergency'];
     if (emergencyKeywords.some((kw) => input.includes(kw))) {
       await HandoffService.triggerHandoff(hospitalId, {
         patientId: existingPatient?.id || null,
@@ -215,23 +323,57 @@ class ConversationManager {
     }
 
     // -------------------------------------------------------------
-    // 7. EXISTING APPOINTMENT STATUS CHECK
+    // 7. LIVE QUEUE STATUS & EXISTING APPOINTMENT CHECK (STATUS / QUEUE)
     // -------------------------------------------------------------
-    if (state.step === 'IDLE' && (input === '4' || input.includes('meri appointment') || input.includes('check appointment') || input.includes('my appointment'))) {
+    const isQueueStatusCmd =
+      state.step === 'IDLE' &&
+      (/^(status|queue)$/i.test(input) ||
+        input === '4' ||
+        input.includes('token status') ||
+        input.includes('queue status') ||
+        input.includes('meri turn') ||
+        input.includes('kitna wait') ||
+        input.includes('meri appointment') ||
+        input.includes('check appointment') ||
+        input.includes('my appointment'));
+
+    if (isQueueStatusCmd) {
+      const kolkataToday = HospitalInfoService.getKolkataCurrentDateInfo().dateStr;
       const apts = await AppointmentService.listAppointments(hospitalId, {});
       const last10 = cleanPhone.slice(-10);
-      const userApts = apts.filter((a) =>
-        (existingPatient && a.patient_id === existingPatient.id) ||
-        a.patient_id === 'pat_' + cleanPhone ||
-        (a.patient_phone && a.patient_phone.includes(last10)) ||
-        (a.notes && a.notes.includes(last10))
+      const userApts = apts.filter(
+        (a) =>
+          !['cancelled', 'rejected'].includes(String(a.status || '').toLowerCase()) &&
+          ((existingPatient && a.patient_id === existingPatient.id) ||
+            a.patient_id === 'pat_' + cleanPhone ||
+            (a.patient_phone && a.patient_phone.includes(last10)) ||
+            (a.notes && a.notes.includes(last10)))
       );
+
+      const todaysActive = userApts.filter((a) => a.appointment_date === kolkataToday && a.queue_status !== 'completed' && a.status !== 'completed');
+      if (todaysActive.length > 0) {
+        const lines = [];
+        for (const apt of todaysActive) {
+          const liveQ = await AppointmentService.getLiveQueueStatus(hospitalId, { doctorId: apt.doctor_id, date: kolkataToday });
+          const patientToken = AppointmentService.parseTokenSeq(apt.token_number);
+          const runningToken = liveQ.currentToken || 0;
+          const tokensAhead = Math.max(0, patientToken - runningToken);
+          const etaMins = tokensAhead * (liveQ.avgMinsPerPatient || 5);
+          const memberLabel = `${apt.patient_member_name || apt.patient_name}${apt.patient_relation && apt.patient_relation !== 'Self' ? ` (${apt.patient_relation})` : ''}`;
+
+          lines.push(
+            `🎫 *${memberLabel}* (${apt.doctor_name})\nAbhi Token #${runningToken} chal raha hai, aapka Token #${patientToken} hai — lagbhag ${etaMins} min mein number aayega.`
+          );
+        }
+        return `🏥 *Live OPD Queue Status (${kolkataToday} IST)*\n\n${lines.join('\n\n')}\n\n📍 Vardan Hospital, RTO Office Road, Bahraich`;
+      }
+
       if (userApts.length > 0) {
         const latest = userApts[0];
-        return `📅 **Aapka Upcoming Appointment - Vardan Hospital**\n\nPatient: **${latest.patient_name}**\nDoctor: **${latest.doctor_name}**\nDate: **${latest.appointment_date}**\nTime: **${latest.appointment_time}**\nToken: **${latest.token_number}**\nStatus: **${String(latest.status || 'confirmed').toUpperCase()}**\nCode: **${latest.appointment_code}**\n\n📍 RTO Office Road, Nazir Pura, Bahraich (24x7 Open)`;
-      } else {
-        return `Aapka koi active appointment record nahi mila. Naya appointment book karne ke liye **1** reply karein.`;
+        return `📅 *Aapka Upcoming Appointment - Vardan Hospital*\n\nPatient: *${latest.patient_member_name || latest.patient_name}*\nDoctor: *${latest.doctor_name}*\nDate: *${latest.appointment_date}*\nTime: *${latest.appointment_time}*\nToken: *#${AppointmentService.parseTokenSeq(latest.token_number) || latest.token_number}*\nStatus: *${String(latest.status || 'confirmed').toUpperCase()}*\nCode: *${latest.appointment_code}*\n\n📍 RTO Office Road, Nazir Pura, Bahraich (24x7 Open)`;
       }
+
+      return `Aapka koi active appointment record nahi mila. Naya appointment book karne ke liye *1* reply karein.`;
     }
 
     // -------------------------------------------------------------
@@ -298,9 +440,8 @@ class ConversationManager {
       state.appointmentDate = targetDate;
       state.step = 'SELECT_DOCTOR';
 
-      // Check if user already mentioned a doctor in their initial message!
-      // e.g. "kal skin doctor se milna hai", "dr amit sharma ko dikhana hai", "priya gupta"
-      const prematched = liveDoctors.find((d) => {
+      // Check if user already mentioned a doctor in their initial message or came from a symptom recommendation!
+      let prematched = liveDoctors.find((d) => {
         const normDocName = d.name.toLowerCase().replace(/dr\.?|\s+/g, '');
         const cleanMsg = input.replace(/dr\.?|\s+/g, '');
         const spec = (d.specialization || '').toLowerCase();
@@ -309,6 +450,9 @@ class ConversationManager {
         const parts = d.name.toLowerCase().split(/\s+/).filter((p) => p.length >= 4 && p !== 'doctor');
         return parts.some((p) => input.includes(p));
       });
+      if (!prematched && (input === '1' || input === 'book') && state.recommendedDoctorId) {
+        prematched = liveDoctors.find((d) => d.id === state.recommendedDoctorId) || null;
+      }
 
       if (prematched) {
         state.doctorId = prematched.id;
@@ -401,9 +545,70 @@ class ConversationManager {
       }
 
       state.appointmentTime = chosenSlot.time;
-      state.step = 'COLLECT_PATIENT_DETAILS';
+      const savedMembers = await PatientService.listFamilyMembersByPhone(hospitalId, cleanPhone).catch(() => []);
+      state.savedFamilyMembers = savedMembers;
+      state.step = 'SELECT_FAMILY_MEMBER';
 
-      return `⏰ Time Slot Selected: *${chosenSlot.formattedTime}*\n\nKripya patient ki jankari bhejein:\n\n1. *Patient Ka Naam (Full Name)*\n2. *Mobile Number*\n3. *Umar (Age)*\n4. *Gender (Male / Female)*\n\n(Aap ek saath bhi reply kar sakte hain, e.g. "Nitin Singh, 9876543210, 25 saal, Male")`;
+      let savedPrompt = '';
+      if (savedMembers.length > 0) {
+        const listStr = savedMembers
+          .map((m, idx) => `• ${m.member_name} (${m.relation || 'Self'})${idx === 0 ? '' : ''}`)
+          .join('\n');
+        savedPrompt = `\n\n*Saved Profiles on this number:*\n${listStr}`;
+      }
+
+      return `⏰ Time Slot Selected: *${chosenSlot.formattedTime}*\n\nYeh appointment kiske liye hai? (1. Apne liye / Self, 2. Family member — naam aur rishta likhein, jaise: Mummy - Sunita Devi)${savedPrompt}`;
+    }
+
+    // STEP C2: Family Member Selection
+    if (state.step === 'SELECT_FAMILY_MEMBER') {
+      const savedMembers = state.savedFamilyMembers || [];
+
+      if (input === '1' || /^(self|apne liye|khud|myself|me)$/i.test(input)) {
+        state.patientRelation = 'Self';
+        const selfMember = savedMembers.find((m) => (m.relation || '').toLowerCase() === 'self');
+        if (selfMember) {
+          state.patientMemberName = selfMember.member_name;
+          state.patientName = selfMember.member_name;
+          if (selfMember.age) state.patientAge = selfMember.age;
+          if (selfMember.gender) state.patientGender = selfMember.gender;
+        } else if (existingPatient && !['WhatsApp User', 'Valued Patient', 'Unknown Patient'].includes(existingPatient.name)) {
+          state.patientMemberName = existingPatient.name;
+          state.patientName = existingPatient.name;
+          if (existingPatient.age) state.patientAge = existingPatient.age;
+          if (existingPatient.gender) state.patientGender = existingPatient.gender;
+        }
+        state.step = 'COLLECT_PATIENT_DETAILS';
+        if (state.patientName && state.patientAge && state.patientGender) {
+          // Everything already known for Self -> fall straight into COLLECT_PATIENT_DETAILS confirmation below!
+        } else {
+          return `✅ Booking for: *Self*${state.patientName ? ` (${state.patientName})` : ''}\n\nKripya patient ki baaki jankari bhejein (Full Name, Age, Gender — e.g. *"Ramesh Singh, 32 saal, Male"*):`;
+        }
+      } else if (input === '2' || /^(family|family member)$/i.test(input)) {
+        return `Kripya family member ka *Rishta aur Naam* likhkar bhejein (e.g. *Mummy - Sunita Devi* ya *Papa - Mohan Lal*):`;
+      } else {
+        const parsedFam = parseFamilySelection(text);
+        const matchedSaved = savedMembers.find(
+          (m) =>
+            m.member_name.toLowerCase() === text.toLowerCase() ||
+            (parsedFam.memberName && m.member_name.toLowerCase() === parsedFam.memberName.toLowerCase())
+        );
+
+        state.patientRelation = matchedSaved?.relation || parsedFam.relation || 'Family Member';
+        state.patientMemberName = matchedSaved?.member_name || parsedFam.memberName || '';
+        state.patientName = state.patientMemberName || null;
+        if (matchedSaved?.age) state.patientAge = matchedSaved.age;
+        if (matchedSaved?.gender) state.patientGender = matchedSaved.gender;
+
+        if (!state.patientName) {
+          return `Kripya family member ka naam aur rishta dono likhein (jaise: *Mummy - Sunita Devi*):`;
+        }
+
+        state.step = 'COLLECT_PATIENT_DETAILS';
+        if (!(state.patientAge && state.patientGender)) {
+          return `✅ Family Member: *${state.patientName}* (${state.patientRelation})\n\nKripya *${state.patientName}* ki *Umar (Age)* aur *Gender (Male/Female)* bhejein (e.g. *"55 saal, Female"*):`;
+        }
+      }
     }
 
     // STEP D: Patient Details Collection & Finalization
@@ -416,7 +621,7 @@ class ConversationManager {
       if (extractedInfo.gender && !state.patientGender) state.patientGender = extractedInfo.gender;
 
       // Single-field step fallback
-      if (!state.patientName && text.length >= 2 && !/\d/.test(text) && !/male|female|purush|mahila/i.test(text)) {
+      if (!state.patientName && text.length >= 2 && !/\d/.test(text) && !/male|female|purush|mahila|self|apne liye/i.test(text)) {
         state.patientName = text.trim();
       } else if (!state.patientAge && /\b\d{1,2}\b/.test(text)) {
         const num = parseInt(text.match(/\b\d{1,2}\b/)[0], 10);
@@ -431,7 +636,7 @@ class ConversationManager {
       if (!state.patientGender) missingFields.push('Gender (Male / Female)');
 
       if (missingFields.length > 0) {
-        let capturedMsg = `Selected Doctor: **${state.doctorName}**\nTime Slot: **${state.appointmentTime}**\n`;
+        let capturedMsg = `Selected Doctor: **${state.doctorName}**\nTime Slot: **${state.appointmentTime}**\nRelation: **${state.patientRelation || 'Self'}**\n`;
         if (state.patientName) capturedMsg += `- Name: ${state.patientName}\n`;
         if (state.patientAge) capturedMsg += `- Age: ${state.patientAge}\n`;
         if (state.patientGender) capturedMsg += `- Gender: ${state.patientGender}\n`;
@@ -442,38 +647,49 @@ class ConversationManager {
       // All details gathered -> Book in SQLite!
       try {
         const finalPhone = state.patientPhone || cleanPhone;
-        const finalName = state.patientName || 'Valued Patient';
+        const finalName = state.patientMemberName || state.patientName || 'Valued Patient';
+        const finalRelation = state.patientRelation || 'Self';
         const finalAge = state.patientAge || 30;
         const finalGender = state.patientGender || 'Male';
         const finalDate = state.appointmentDate || todayStr;
         const finalTime = state.appointmentTime || '10:00:00';
 
-        const patientRes = await PatientService.createPatient(hospitalId, {
-          name: finalName,
-          phone: finalPhone,
-          age: finalAge,
-          gender: finalGender,
-          address: 'Bahraich',
-          city: 'Bahraich',
-          source: 'whatsapp'
-        });
+        let resolvedPatId = existingPatient?.id || null;
+        if (!resolvedPatId || finalRelation === 'Self') {
+          const patientRes = await PatientService.createPatient(hospitalId, {
+            name: finalName,
+            phone: finalPhone,
+            age: finalAge,
+            gender: finalGender,
+            relation: finalRelation,
+            address: 'Bahraich',
+            city: 'Bahraich',
+            source: 'whatsapp'
+          });
+          resolvedPatId = patientRes.patient.id;
+        }
 
         const appointment = await AppointmentService.bookAppointment(hospitalId, {
-          patientId: patientRes.patient.id,
+          patientId: resolvedPatId,
           patientName: finalName,
           patientPhone: finalPhone,
+          patientRelation: finalRelation,
+          patientMemberName: finalName,
+          age: finalAge,
+          gender: finalGender,
           doctorId: state.doctorId,
           appointmentDate: finalDate,
           appointmentTime: finalTime,
-          notes: `WhatsApp Booking for ${finalName} (${finalPhone})`,
+          notes: `WhatsApp Booking for ${finalName} (${finalRelation}) [${finalPhone}]`,
           bookingSource: 'whatsapp'
         });
 
         const liveDoctors = await DoctorService.listDoctors(hospitalId, {});
         const docObj = liveDoctors.find((d) => d.id === state.doctorId);
+        const tokenNumDisplay = AppointmentService.parseTokenSeq(appointment.token_number) || appointment.token_number || 1;
 
         const confirmedDetails = {
-          tokenNumber: appointment.token_number || '#1',
+          tokenNumber: `#${tokenNumDisplay}`,
           appointmentCode: appointment.appointment_code,
           patientName: finalName,
           patientPhone: finalPhone,
@@ -492,16 +708,35 @@ class ConversationManager {
 
         this.resetSession(cleanPhone);
 
-        return `✅ *APPOINTMENT CONFIRMED*\n\n🎫 *TOKEN NO*: *${confirmedDetails.tokenNumber}*\n\n👤 Patient: *${confirmedDetails.patientName}*\n📱 Phone: *${confirmedDetails.patientPhone}*\n🎂 Age/Gender: *${confirmedDetails.age} yrs (${confirmedDetails.gender})*\n👨‍⚕️ Doctor: *${confirmedDetails.doctorName}*\n📅 Date: *${confirmedDetails.date}*\n⏰ Time: *${confirmedDetails.time.substring(0, 5)}*\n\n📍 *Vardan Hospital*, RTO Office Road, Next to Adnan Complex, Nazir Pura, Bahraich (Pin: 271801)\n📞 Helpline: +91 83181 41915`;
+        return `✅ *APPOINTMENT CONFIRMED*\n\n🎫 *TOKEN NO*: *#${tokenNumDisplay}*\n\n👤 Patient: *${confirmedDetails.patientName}*${finalRelation !== 'Self' ? ` (${finalRelation})` : ''}\n📱 Phone: *${confirmedDetails.patientPhone}*\n🎂 Age/Gender: *${confirmedDetails.age} yrs (${confirmedDetails.gender})*\n👨‍⚕️ Doctor: *${confirmedDetails.doctorName}*\n📅 Date: *${confirmedDetails.date}*\n⏰ Time: *${confirmedDetails.time.substring(0, 5)}*\n\n🖼️ Aapka Token Slip Image WhatsApp par bhej diya gaya hai.\n📍 *Vardan Hospital*, RTO Office Road, Next to Adnan Complex, Nazir Pura, Bahraich (Pin: 271801)\n📞 Helpline: +91 83181 41915`;
       } catch (err) {
         console.error('[ConversationManager Booking Error]', err);
+        if (err.code === 'APPOINTMENT_SLOT_TAKEN' && Array.isArray(err.alternativeSlots) && err.alternativeSlots.length > 0) {
+          state.availableSlots = err.alternativeSlots;
+          state.step = 'SELECT_TIME_SLOT';
+          const altList = err.alternativeSlots.map((s, idx) => `[${idx + 1}] *${s.formattedTime}*`).join('\n');
+          return `⚠️ Maaf kijiye, yeh slot abhi kisi aur patient ne book kar liya hai.\n\n⏰ *Agle Available Slots (${state.doctorName})*:\n${altList}\n\nKripya naya *Slot Number (1, 2, 3...)* reply karein.`;
+        }
         this.resetSession(cleanPhone);
         return `⚠️ Appointment booking me samasya aayi: ${err.message || 'Slot unavailable'}. Kripya reception par call karein: +91 83181 41915`;
       }
     }
 
     // -------------------------------------------------------------
-    // 11. FAQ MATCHING FALLBACK
+    // 11. SYMPTOM & DOCTOR EXPERTISE MATCHING (LIVE DB)
+    // -------------------------------------------------------------
+    try {
+      const symptomResult = await AIService.matchDoctorsBySymptom(hospitalId, text, state.language || 'hinglish');
+      if (symptomResult) {
+        if (symptomResult.recommendedDoctor?.id) {
+          state.recommendedDoctorId = symptomResult.recommendedDoctor.id;
+        }
+        return symptomResult.replyText;
+      }
+    } catch (e) {}
+
+    // -------------------------------------------------------------
+    // 12. FAQ MATCHING FALLBACK
     // -------------------------------------------------------------
     try {
       const FaqService = require('./FaqService');

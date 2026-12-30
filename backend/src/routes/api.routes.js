@@ -55,7 +55,9 @@ router.get('/dashboard/summary', controller.getDashboardSummary);
 router.get('/reports/summary', denyRoles(ROLES.LAB_TECH), controller.getReportsSummary);
 router.get('/health', controller.getSystemHealth);
 
-// Patients
+// Patients (specific /patients/family routes must precede /patients/:id)
+router.get('/patients/family', controller.listFamilyMembers);
+router.post('/patients/family', denyRoles(ROLES.LAB_TECH), controller.upsertFamilyMember);
 router.get('/patients', controller.listPatients);
 router.post('/patients', denyRoles(ROLES.LAB_TECH), controller.createPatient);
 router.get('/patients/:id', controller.getPatientProfile);
@@ -67,11 +69,15 @@ router.post('/doctors', requireRole(ROLES.HOSPITAL_ADMIN), controller.createDoct
 router.put('/doctors/:id', requireRole(ROLES.HOSPITAL_ADMIN), controller.updateDoctor);
 router.delete('/doctors/:id', requireRole(ROLES.HOSPITAL_ADMIN), controller.deleteDoctor);
 
-// Appointments
+// Appointments & Live Token Queue
+router.get('/queue/live', controller.getLiveQueueStatus);
 router.get('/appointments/slots', controller.getAvailableSlots);
 router.get('/appointments', denyRoles(ROLES.LAB_TECH), controller.listAppointments);
 router.post('/appointments', denyRoles(ROLES.LAB_TECH), controller.bookAppointment);
 router.post('/appointments/reminders/run', controller.runAppointmentReminders);
+router.post('/appointments/:id/next', denyRoles(ROLES.LAB_TECH, ROLES.PHARMACIST), controller.nextQueuePatient);
+router.post('/appointments/:id/complete', denyRoles(ROLES.LAB_TECH, ROLES.PHARMACIST), controller.completeQueueAppointment);
+router.post('/appointments/:id/send-token', denyRoles(ROLES.LAB_TECH), controller.sendAppointmentTokenWhatsApp);
 router.put('/appointments/:id/status', denyRoles(ROLES.LAB_TECH, ROLES.PHARMACIST), controller.updateAppointmentStatus);
 
 // Follow-ups
@@ -81,8 +87,36 @@ router.put('/followups/:id', controller.updateFollowup);
 router.post('/followups/request-prescription', controller.requestPrescriptionFollowup);
 router.post('/followups/:id/reminder', controller.triggerFollowupReminder);
 
+const fs = require('fs');
+const path = require('path');
 const multer = require('multer');
 const upload = multer({ storage: multer.memoryStorage() });
+
+const reportsUploadDir = path.resolve(__dirname, '../../uploads/reports');
+if (!fs.existsSync(reportsUploadDir)) {
+  fs.mkdirSync(reportsUploadDir, { recursive: true });
+}
+const reportUpload = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, reportsUploadDir),
+    filename: (_req, file, cb) => {
+      const ext = path.extname(file.originalname || '').toLowerCase() || '.pdf';
+      const safeBase = path.basename(file.originalname || 'report', ext).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 40);
+      cb(null, `${Date.now()}_${safeBase}${ext}`);
+    }
+  }),
+  limits: { fileSize: 15 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    const allowedMimes = ['application/pdf', 'image/jpeg', 'image/jpg', 'image/png'];
+    const allowedExts = ['.pdf', '.jpg', '.jpeg', '.png'];
+    if (allowedMimes.includes(file.mimetype) || allowedExts.includes(ext)) {
+      cb(null, true);
+    } else {
+      cb(new Error('Only PDF, JPG, JPEG, or PNG files are allowed (max 15 MB).'));
+    }
+  }
+});
 
 // Imports & Google Sheets
 router.post('/imports/preview', upload.single('file'), controller.previewImport);
@@ -153,7 +187,7 @@ router.post('/bills', denyRoles(ROLES.LAB_TECH, ROLES.DOCTOR), controller.create
 router.post('/bills/:id/payments', denyRoles(ROLES.LAB_TECH, ROLES.DOCTOR), controller.recordPayment);
 router.get('/payments', denyRoles(ROLES.LAB_TECH, ROLES.DOCTOR), controller.listPayments);
 
-// Lab Tests & Radiology
+// Lab Tests & Radiology & Direct Report Delivery
 router.get('/lab/tests', controller.listLabTests);
 router.get('/lab/orders', denyRoles(ROLES.PHARMACIST), controller.listLabOrders);
 router.post('/lab/orders', denyRoles(ROLES.PHARMACIST), controller.createLabOrder);
@@ -161,6 +195,13 @@ router.put('/lab/orders/:id', denyRoles(ROLES.PHARMACIST), controller.updateLabO
 router.get('/radiology/orders', denyRoles(ROLES.PHARMACIST), controller.listRadiologyOrders);
 router.post('/radiology/orders', denyRoles(ROLES.PHARMACIST), controller.createRadiologyOrder);
 router.put('/radiology/orders/:id', denyRoles(ROLES.PHARMACIST), controller.updateRadiologyOrder);
+router.post('/reports/upload-send', denyRoles(ROLES.PHARMACIST), reportUpload.single('file'), controller.uploadAndSendReport);
+router.get('/reports/deliveries', controller.listReportDeliveries);
+router.post('/reports/deliveries/:id/resend', denyRoles(ROLES.PHARMACIST), controller.resendReportDelivery);
+
+// Post-Visit Patient Feedback / Review Shield
+router.get('/feedback', controller.listFeedbackLogs);
+router.put('/feedback/:id/resolve', requireRole(ROLES.HOSPITAL_ADMIN, ROLES.RECEPTIONIST), controller.resolveFeedbackLog);
 
 // Hospital Expenses (Receptionist & non-admins cannot delete expenses or audit finances)
 router.get('/expenses', requireRole(ROLES.HOSPITAL_ADMIN, ROLES.RECEPTIONIST), controller.listExpenses);

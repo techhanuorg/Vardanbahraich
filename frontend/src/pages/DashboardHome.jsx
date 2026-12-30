@@ -4,7 +4,7 @@ import {
   Users, Calendar, Clock, 
   RefreshCw, Activity, BedDouble, 
   TrendingUp, TrendingDown, IndianRupee, Layers, ChevronRight,
-  Wallet, Check
+  Wallet, Check, Star, AlertTriangle, Phone
 } from 'lucide-react';
 import api from '../services/api';
 import { getISTDateString } from '../utils/istDate';
@@ -15,6 +15,7 @@ export default function DashboardHome() {
   const { canAction } = useAuth();
   const showFinancialProfit = canAction('view_profit');
   const [summary, setSummary] = useState(null);
+  const [feedbackAlerts, setFeedbackAlerts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [hoveredVitalIdx, setHoveredVitalIdx] = useState(null);
   const [visibleVitals, setVisibleVitals] = useState({
@@ -39,9 +40,15 @@ export default function DashboardHome() {
     }
 
     try {
-      const res = await api.get(url);
+      const [res, fbRes] = await Promise.all([
+        api.get(url),
+        api.get('/feedback?status=pending_callback').catch(() => ({ data: { data: [] } }))
+      ]);
       if (res.data?.data) {
         setSummary(res.data.data);
+      }
+      if (Array.isArray(fbRes.data?.data)) {
+        setFeedbackAlerts(fbRes.data.data);
       }
     } catch (err) {
       console.warn('Failed to fetch dashboard summary:', err.message);
@@ -59,6 +66,15 @@ export default function DashboardHome() {
     setCustomDate(val);
     setSelectedDateFilter('custom');
     fetchSummary(true, 'custom', val);
+  };
+
+  const handleResolveFeedback = async (id) => {
+    try {
+      await api.put(`/feedback/${id}/resolve`);
+      setFeedbackAlerts((prev) => prev.filter((item) => item.id !== id));
+    } catch (err) {
+      alert(err.response?.data?.message || 'Could not resolve feedback alert');
+    }
   };
 
   useEffect(() => {
@@ -682,6 +698,51 @@ export default function DashboardHome() {
             )}
           </div>
         </div>
+      </div>
+
+      {/* Patient Feedback Alerts (Review Shield 1-3 Low Ratings) */}
+      <div className="admin-card p-4 space-y-3">
+        <div className="flex items-center justify-between border-b border-gray-100 pb-2.5">
+          <div className="flex items-center gap-1.5">
+            <AlertTriangle className="w-4 h-4 text-rose-700" aria-hidden="true" />
+            <h3 className="font-bold text-gray-900 text-sm">Patient Feedback Alerts (Callback Needed)</h3>
+          </div>
+          <span className="badge badge-danger">{feedbackAlerts.length} Pending</span>
+        </div>
+
+        {feedbackAlerts.length === 0 ? (
+          <p className="text-xs text-slate-600 text-left">
+            No unresolved low-rating (1–3 star) patient feedback alerts at this moment.
+          </p>
+        ) : (
+          <div className="divide-y divide-slate-200 text-xs">
+            {feedbackAlerts.map((fb) => (
+              <div key={fb.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
+                <div className="space-y-0.5 text-left">
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-slate-900">{fb.patient_name || 'Patient'}</span>
+                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-rose-50 text-rose-800 border border-rose-200 font-bold">
+                      <Star className="w-3 h-3 fill-rose-600 text-rose-600" /> {fb.rating}/5
+                    </span>
+                    {fb.doctor_name && <span className="text-slate-600">• {fb.doctor_name}</span>}
+                  </div>
+                  <p className="text-slate-600 flex items-center gap-1.5">
+                    <Phone className="w-3 h-3 text-[#0f4c81]" />
+                    <span className="font-mono font-semibold">{fb.phone}</span>
+                    {fb.comment && <span>• &quot;{fb.comment}&quot;</span>}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleResolveFeedback(fb.id)}
+                  className="btn-secondary py-1 px-2.5 text-xs text-[#0f766e]"
+                >
+                  <Check className="w-3.5 h-3.5" /> Mark Resolved
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
       </LazySection>
     </div>

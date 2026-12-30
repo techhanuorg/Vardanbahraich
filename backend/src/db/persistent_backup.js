@@ -22,7 +22,11 @@ const DEFAULT_INITIAL_DATA = {
   pharmacy_items: [],
   pharmacy_sales: [],
   ipd_discharges: [],
-  consent_logs: []
+  consent_logs: [],
+  family_members: [],
+  feedback_logs: [],
+  reports_delivery: [],
+  doctors_expertise: []
 };
 
 /**
@@ -52,6 +56,13 @@ async function savePersistentBackup() {
     const pharmacySales = await all('SELECT * FROM pharmacy_sales WHERE hospital_id = ?', ['hosp_techhanu_001']).catch(() => []);
     const ipdDischarges = await all('SELECT * FROM ipd_discharges WHERE hospital_id = ?', ['hosp_techhanu_001']).catch(() => []);
     const consentLogs = await all('SELECT * FROM consent_logs WHERE hospital_id = ?', ['hosp_techhanu_001']).catch(() => []);
+    const familyMembers = await all('SELECT * FROM family_members WHERE hospital_id = ?', ['hosp_techhanu_001']).catch(() => []);
+    const feedbackLogs = await all('SELECT * FROM feedback_logs WHERE hospital_id = ?', ['hosp_techhanu_001']).catch(() => []);
+    const reportsDelivery = await all('SELECT * FROM reports_delivery WHERE hospital_id = ?', ['hosp_techhanu_001']).catch(() => []);
+    const doctorsExpertise = await all(
+      'SELECT id, expertise_summary, specialization_tags, services_offered FROM doctors WHERE hospital_id = ?',
+      ['hosp_techhanu_001']
+    ).catch(() => []);
 
     // Persist authoritative SQLite records so deletions stay deleted and new saves are kept
     const snapshot = {
@@ -67,7 +78,11 @@ async function savePersistentBackup() {
       pharmacy_items: pharmacyItems,
       pharmacy_sales: pharmacySales,
       ipd_discharges: ipdDischarges,
-      consent_logs: consentLogs
+      consent_logs: consentLogs,
+      family_members: familyMembers,
+      feedback_logs: feedbackLogs,
+      reports_delivery: reportsDelivery,
+      doctors_expertise: doctorsExpertise
     };
 
     fs.writeFileSync(BACKUP_FILE, JSON.stringify(snapshot, null, 2), 'utf8');
@@ -208,13 +223,13 @@ async function restorePersistentBackup() {
       for (const a of backupData.appointments) {
         if (!a.id) continue;
         await run(
-          `INSERT OR IGNORE INTO appointments (id, hospital_id, appointment_code, token_number, patient_id, patient_name, doctor_id, doctor_name, department_id, appointment_date, appointment_time, status, booking_source, notes, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')))`,
+          `INSERT OR IGNORE INTO appointments (id, hospital_id, appointment_code, token_number, patient_id, patient_name, doctor_id, doctor_name, department_id, appointment_date, appointment_time, status, queue_status, near_turn_alert_sent, completed_at, feedback_requested, patient_relation, patient_member_name, booking_source, notes, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')))`,
           [
             a.id,
             a.hospital_id || 'hosp_techhanu_001',
             a.appointment_code || ('HSP-' + Math.floor(10000 + Math.random() * 90000)),
-            a.token_number || 'TOKEN #01',
+            a.token_number ?? null,
             a.patient_id || '',
             a.patient_name || '',
             a.doctor_id || '',
@@ -223,6 +238,12 @@ async function restorePersistentBackup() {
             a.appointment_date || '',
             a.appointment_time || '',
             a.status || 'confirmed',
+            a.queue_status || 'waiting',
+            a.near_turn_alert_sent || 0,
+            a.completed_at || null,
+            a.feedback_requested || 0,
+            a.patient_relation || 'Self',
+            a.patient_member_name || a.patient_name || '',
             a.booking_source || 'direct',
             a.notes || '',
             a.created_at || null
@@ -402,6 +423,57 @@ async function restorePersistentBackup() {
             cl.reason || '',
             cl.recorded_at || null
           ]
+        ).catch(() => {});
+      }
+    }
+
+    // 12. Restore Doctor Expertise Metadata (additive update only)
+    if (Array.isArray(backupData.doctors_expertise) && backupData.doctors_expertise.length > 0) {
+      for (const dex of backupData.doctors_expertise) {
+        if (!dex.id) continue;
+        await run(
+          `UPDATE doctors SET
+             expertise_summary = COALESCE(NULLIF(expertise_summary, ''), ?),
+             specialization_tags = COALESCE(NULLIF(specialization_tags, ''), ?),
+             services_offered = COALESCE(NULLIF(services_offered, ''), ?)
+           WHERE id = ?`,
+          [dex.expertise_summary || null, dex.specialization_tags || null, dex.services_offered || null, dex.id]
+        ).catch(() => {});
+      }
+    }
+
+    // 13. Restore Family Members
+    if (Array.isArray(backupData.family_members) && backupData.family_members.length > 0) {
+      for (const fm of backupData.family_members) {
+        if (!fm.id) continue;
+        await run(
+          `INSERT OR IGNORE INTO family_members (id, hospital_id, phone, member_name, relation, age, gender, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')))`,
+          [fm.id, fm.hospital_id || 'hosp_techhanu_001', fm.phone || '', fm.member_name || '', fm.relation || 'Self', fm.age || null, fm.gender || null, fm.created_at || null]
+        ).catch(() => {});
+      }
+    }
+
+    // 14. Restore Feedback Logs
+    if (Array.isArray(backupData.feedback_logs) && backupData.feedback_logs.length > 0) {
+      for (const fb of backupData.feedback_logs) {
+        if (!fb.id) continue;
+        await run(
+          `INSERT OR IGNORE INTO feedback_logs (id, hospital_id, appointment_id, patient_name, phone, doctor_id, rating, comment, status, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')))`,
+          [fb.id, fb.hospital_id || 'hosp_techhanu_001', fb.appointment_id || null, fb.patient_name || '', fb.phone || '', fb.doctor_id || null, fb.rating || 5, fb.comment || '', fb.status || 'resolved', fb.created_at || null]
+        ).catch(() => {});
+      }
+    }
+
+    // 15. Restore Reports Delivery
+    if (Array.isArray(backupData.reports_delivery) && backupData.reports_delivery.length > 0) {
+      for (const rd of backupData.reports_delivery) {
+        if (!rd.id) continue;
+        await run(
+          `INSERT OR IGNORE INTO reports_delivery (id, hospital_id, patient_id, appointment_id, phone, file_name, file_path, mime_type, sent_status, sent_at, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')))`,
+          [rd.id, rd.hospital_id || 'hosp_techhanu_001', rd.patient_id || null, rd.appointment_id || null, rd.phone || '', rd.file_name || '', rd.file_path || '', rd.mime_type || 'application/pdf', rd.sent_status || 'queued', rd.sent_at || null, rd.created_at || null]
         ).catch(() => {});
       }
     }

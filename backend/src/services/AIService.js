@@ -117,7 +117,12 @@ class AIService {
       return { success: true, intent: 'hospital_timing', language: lang, replyText: reply, requiresHandoff: false };
     }
 
-    // 1B. Doctor Query & Schedule
+    // 1B. Symptom & Expertise Matching + Doctor Query & Schedule (Live DB Data Only)
+    const symptomMatch = await this.matchDoctorsBySymptom(hospitalId, userMessage, lang);
+    if (symptomMatch) {
+      return symptomMatch;
+    }
+
     const isDoctorQuery = /\b(doctor|dr|timing|timings|aaj|kal|available|aate|schedule|fee|fees|opd|specialist|physician|neurologist|cardiologist|ent|child)\b/i.test(input);
 
     if (isDoctorQuery) {
@@ -223,7 +228,16 @@ class AIService {
     } catch (e) {}
 
     const liveDocs = await DoctorService.listDoctors(hospitalId, { status: 'active' });
-    const docsFormatted = liveDocs.map(d => `- ${d.name} (${d.specialization}, Days: ${d.available_days.join('/')}, Time: ${d.available_hours.start}-${d.available_hours.end}, Fee: Rs ${d.consultation_fee})`).join('\n');
+    const docsFormatted = liveDocs
+      .map(
+        (d) =>
+          `- ${d.name} (${d.specialization}, Days: ${(d.available_days || []).join('/')}, Time: ${d.available_hours?.start || '09:00'}-${d.available_hours?.end || '20:00'}, Fee: Rs ${d.consultation_fee}${
+            d.expertise_summary ? `, Expertise: ${d.expertise_summary}` : ''
+          }${d.specialization_tags ? `, Symptoms/Tags: ${d.specialization_tags}` : ''}${
+            d.services_offered ? `, Services: ${d.services_offered}` : ''
+          })`
+      )
+      .join('\n');
 
     const langInstruction = lang === 'hi'
       ? 'Respond strictly in clear HINDI using Devenagari script.'
@@ -250,12 +264,14 @@ ${activeFaqsText}
 
 ${langInstruction}
 
-CRITICAL NO-HALLUCINATION RULE:
+CRITICAL NO-HALLUCINATION & MEDICAL SAFETY RULE:
 1. You MUST ONLY use the authorized hospital data provided above.
 2. NEVER invent or guess doctor names, timings, fees, hospital hours, facilities, departments, or emergency numbers.
-3. If the user asks for hospital-specific facts, doctor timings, or services that ARE NOT explicitly listed in the authorized data above, you MUST respond ONLY with exact text:
-"Is information ka record abhi available nahi hai. Aap hospital reception se confirm kar sakte hain."
-4. Do NOT make up any hospital information.`;
+3. NEVER prescribe medicines or give a final medical diagnosis. Always recommend an in-person doctor consultation.
+4. For emergency symptoms (chest pain, heavy bleeding, breathing difficulty, unconsciousness), immediately advise visiting Vardan Hospital Emergency Ward (24x7) or calling ${hospSummary.emergencyPhone}.
+5. If user describes symptoms matching a doctor's Specialization, Tags, or Expertise above, warmly recommend the matching doctor with their OPD days/timings, available services, and invite them to reply "1" to book an appointment.
+6. If the user asks for hospital-specific facts, doctor timings, or services that ARE NOT explicitly listed in the authorized data above, respond ONLY with exact text:
+"Is information ka record abhi available nahi hai. Aap hospital reception se confirm kar sakte hain."`;
 
     let replyText = null;
     if (this.provider === 'openrouter') {
@@ -313,16 +329,131 @@ CRITICAL NO-HALLUCINATION RULE:
     const hindiRegex = /[\u0900-\u097F]/;
     if (hindiRegex.test(input)) return 'hi';
 
-    const hinglishKeywords = ['naam', 'mera', 'dikhaana', 'h', 'dawa', 'kb', 'hai', 'mujhe', 'chahiye', 'karna', 'aap', 'se', 'milna', 'kahan', 'address', 'samay', 'timings'];
+    const hinglishKeywords = ['naam', 'mera', 'dikhaana', 'h', 'dawa', 'kb', 'hai', 'mujhe', 'chahiye', 'karna', 'aap', 'se', 'milna', 'kahan', 'address', 'samay', 'timings', 'bukhar', 'khansi', 'dard', 'din'];
     if (hinglishKeywords.some(kw => input.includes(kw))) return 'hinglish';
 
     return 'en';
   }
 
+  /**
+   * Match patient symptoms (Hindi / Hinglish / English) against live DB doctors'
+   * manual specialization_tags, expertise_summary, services_offered & specialization.
+   * Never prescribes medicines or invents doctors.
+   */
+  async matchDoctorsBySymptom(hospitalId, userMessage = '', preferredLang = null) {
+    const input = String(userMessage || '').trim().toLowerCase();
+    if (!input || input.length < 3) return null;
+
+    // Immediate medical emergency guardrail
+    const emergencyKeywords = [
+      'chest pain', 'sine me dard', 'heavy bleeding', 'khoon beh', 'khoon bah',
+      'breathing difficulty', 'saans nahi', 'saans lene me', 'unconscious',
+      'behoshi', 'behosh', 'heart attack', 'stroke', 'accident'
+    ];
+    if (emergencyKeywords.some((kw) => input.includes(kw))) {
+      const hospSummary = HospitalInfoService.getHospitalSummary(hospitalId);
+      return {
+        success: true,
+        intent: 'emergency_medical',
+        language: preferredLang || 'hinglish',
+        requiresHandoff: true,
+        replyText: `⚠️ *VARDAN HOSPITAL 24x7 EMERGENCY ALERT*\n\nAapke lakshan gambhir ho sakte hain — kripya der na karein aur turant *Vardan Hospital Emergency Ward* pahunchein ya turant helpline par call karein:\n\n📍 ${hospSummary.address}\n📞 Emergency Helpline: *${hospSummary.emergencyPhone}*`
+      };
+    }
+
+    const liveDocs = await DoctorService.listDoctors(hospitalId, { status: 'active' });
+    if (!liveDocs || liveDocs.length === 0) return null;
+
+    const cleanWords = input
+      .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length >= 2 && !['hai', 'hain', 'mujhe', 'mere', 'mein', 'se', 'aur', 'kya', 'ka', 'ke', 'ki', 'ko', 'for', 'the', 'and', 'with', 'days', 'din'].includes(w));
+
+    let bestDoc = null;
+    let bestScore = 0;
+    let matchedReasons = [];
+
+    for (const doc of liveDocs) {
+      let score = 0;
+      const hits = [];
+      const tags = String(doc.specialization_tags || '')
+        .toLowerCase()
+        .split(',')
+        .map((t) => t.trim())
+        .filter(Boolean);
+      const summary = String(doc.expertise_summary || '').toLowerCase();
+      const services = String(doc.services_offered || '').toLowerCase();
+      const spec = String(doc.specialization || '').toLowerCase();
+
+      for (const tag of tags) {
+        if (tag.length >= 2 && input.includes(tag)) {
+          score += 12;
+          hits.push(tag);
+        }
+      }
+
+      for (const word of cleanWords) {
+        if (word.length < 3) continue;
+        if (tags.some((t) => t.split(/\s+/).includes(word))) {
+          score += 6;
+          if (!hits.includes(word)) hits.push(word);
+        }
+        if (summary.includes(word)) {
+          score += 4;
+          if (!hits.includes(word)) hits.push(word);
+        }
+        if (services.includes(word)) {
+          score += 3;
+        }
+        if (spec.includes(word)) {
+          score += 3;
+        }
+      }
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestDoc = doc;
+        matchedReasons = hits;
+      }
+    }
+
+    if (!bestDoc || bestScore < 4) return null;
+
+    const lang = preferredLang || this.detectLanguage(userMessage);
+    const daysText = Array.isArray(bestDoc.available_days) && bestDoc.available_days.length > 0
+      ? bestDoc.available_days.join(', ')
+      : 'Monday to Saturday';
+    const timingText = bestDoc.available_hours
+      ? `${bestDoc.available_hours.start || '09:00'} - ${bestDoc.available_hours.end || '20:00'}`
+      : '09:00 - 20:00';
+    const servicesText = bestDoc.services_offered
+      ? bestDoc.services_offered
+      : 'OPD Consultation aur Doctor Checkup';
+
+    let replyText = '';
+    if (lang === 'en') {
+      replyText = `🩺 *Recommended Specialist at Vardan Hospital Bahraich*\n\nBased on your symptoms, we recommend consulting:\n👨‍⚕️ *${bestDoc.name}* — ${bestDoc.specialization}${bestDoc.expertise_summary ? `\n📋 Expertise: ${bestDoc.expertise_summary}` : ''}\n📅 *Available:* ${daysText} (${timingText}) | Fee: ₹${bestDoc.consultation_fee}\n🔬 *Services / Checkups:* ${servicesText}\n\n📅 Reply *1* to book your OPD appointment right away.\n*(Note: Only a consulting doctor can prescribe medicines after checkup.)*`;
+    } else if (lang === 'hi') {
+      replyText = `🩺 *वर्दान अस्पताल बहराइच — विशेषज्ञ सलाह*\n\nआपके लक्षणों के आधार पर आप इन डॉक्टर से परामर्श ले सकते हैं:\n👨‍⚕️ *${bestDoc.name}* (${bestDoc.specialization})${bestDoc.expertise_summary ? `\n📋 विशेषज्ञता: ${bestDoc.expertise_summary}` : ''}\n📅 *उपलब्धता:* ${daysText} | समय: ${timingText} | फीस: ₹${bestDoc.consultation_fee}\n🔬 *उपलब्ध जांच / सेवाएं:* ${servicesText}\n\n📅 अपॉइंटमेंट बुक करने के लिए *1* रिप्लाई करें।\n*(नोट: बिना जांच किसी दवा की सलाह नहीं दी जाती, कृपया डॉक्टर से मिलें।)*`;
+    } else {
+      replyText = `Namaste ji! Aapki samasya ke liye **Vardan Hospital, Bahraich** mein best doctor:\n\n👨‍⚕️ *${bestDoc.name}* (${bestDoc.specialization})${bestDoc.expertise_summary ? `\n📋 *Visheshagya:* ${bestDoc.expertise_summary}` : ''}\n📅 *OPD Days & Timing:* ${daysText} (${timingText}) | Fee: ₹${bestDoc.consultation_fee}\n🔬 *Available Checkups / Services:* ${servicesText}\n\n📅 Seedha appointment book karne ke liye *1* ya *book* reply karein.\n*(Note: Hum online dawa prescribe nahi karte — sahi checkup aur ilaj ke liye doctor se OPD mein milein.)*`;
+    }
+
+    return {
+      success: true,
+      intent: 'symptom_recommendation',
+      language: lang,
+      recommendedDoctor: bestDoc,
+      matchedSymptoms: matchedReasons,
+      replyText,
+      requiresHandoff: false
+    };
+  }
+
   detectIntent(text = '') {
     const input = text.toLowerCase();
 
-    const emergencyKeywords = ['chest pain', 'blood loss', 'heart attack', 'unconscious', 'emergency', 'saans nahi aari', 'sine me dard', 'accidents', 'behoshi', 'emergency 24x7'];
+    const emergencyKeywords = ['chest pain', 'heavy bleeding', 'breathing difficulty', 'saans lene me dikkat', 'blood loss', 'heart attack', 'unconscious', 'emergency', 'saans nahi aari', 'sine me dard', 'accidents', 'behoshi', 'khoon bahna', 'emergency 24x7'];
     if (emergencyKeywords.some(kw => input.includes(kw))) {
       return { intent: 'emergency_medical', confidence: 0.99, requiresHandoff: true };
     }
@@ -330,6 +461,11 @@ CRITICAL NO-HALLUCINATION RULE:
     const handoffKeywords = ['staff', 'human', 'baat karni hai', 'receptionist', 'manager', 'shikayat', 'agent'];
     if (handoffKeywords.some(kw => input.includes(kw))) {
       return { intent: 'human_staff_request', confidence: 0.95, requiresHandoff: true };
+    }
+
+    const symptomKeywords = ['fever', 'bukhar', 'khansi', 'cough', 'cold', 'jukham', 'dard', 'pain', 'sugar', 'bp', 'infection', 'pet', 'headache', 'sir dard', 'chakkar', 'ulti', 'vomit', 'khujli', 'rash', 'kidney', 'stone', 'pathri', 'haddi', 'joint', 'ghutne', 'urine', 'bimari', 'takleef', 'problem', 'symptom'];
+    if (symptomKeywords.some(kw => input.includes(kw))) {
+      return { intent: 'symptom_triage', confidence: 0.91, requiresHandoff: false };
     }
 
     if (input.includes('address') || input.includes('kahan') || input.includes('location') || input.includes('rto') || input.includes('rasta')) {

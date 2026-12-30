@@ -9,10 +9,10 @@ class ReminderScheduler {
   }
 
   /**
-   * Start Cron Scheduler for Appointment Reminders
+   * Start Cron Scheduler for Appointment Reminders & Post-Visit Feedback (every 15 mins)
    */
-  start(intervalMs = 3600000) { // Every 1 hour
-    console.log('⏰ [ReminderScheduler] Starting Appointment Reminder Scheduler...');
+  start(intervalMs = 15 * 60 * 1000) {
+    console.log('⏰ [ReminderScheduler] Starting Appointment Reminder & Feedback Scheduler...');
     if (process.env.NODE_ENV !== 'test') {
       const runSafely = () => {
         this.checkAndSendReminders('hosp_techhanu_001').catch((err) => {
@@ -27,6 +27,9 @@ class ReminderScheduler {
               allowQueue: true
             }).catch(() => {});
           } catch (e) {}
+        });
+        this.checkAndSendPostVisitFeedback('hosp_techhanu_001').catch((err) => {
+          console.warn('[ReminderScheduler Feedback Warning]', err.message);
         });
         try {
           const BackupService = require('./BackupService');
@@ -183,6 +186,82 @@ class ReminderScheduler {
       optedOut: optedOutCount,
       date: tomorrowStr
     };
+  }
+
+  /**
+   * Post-Visit Feedback / Review Shield Scheduler:
+   * Finds appointments completed 1 to 2 hours ago (IST) with feedback_requested = 0,
+   * respects STOP opt-outs, sends 1–5 rating prompt, and marks feedback_requested = 1.
+   */
+  async checkAndSendPostVisitFeedback(hospitalId = 'hosp_techhanu_001', options = {}) {
+    const minMinutesAgo = Number(options.minMinutesAgo ?? 60);
+    const maxMinutesAgo = Number(options.maxMinutesAgo ?? 120);
+    const nowMs = options.nowMs ?? Date.now();
+
+    let candidates = [];
+    try {
+      candidates = await all(
+        `SELECT a.*, p.phone AS joined_phone, p.consent_status AS patient_consent
+         FROM appointments a
+         LEFT JOIN patients p ON a.patient_id = p.id
+         WHERE a.hospital_id = ?
+           AND (a.queue_status = 'completed' OR a.status = 'completed')
+           AND COALESCE(a.feedback_requested, 0) = 0
+           AND a.completed_at IS NOT NULL`,
+        [hospitalId]
+      );
+    } catch (e) {
+      candidates = mockDb.appointments.filter(
+        (a) =>
+          a.hospital_id === hospitalId &&
+          (a.queue_status === 'completed' || a.status === 'completed') &&
+          !a.feedback_requested &&
+          a.completed_at
+      );
+    }
+
+    let sentCount = 0;
+    let optedOutCount = 0;
+
+    for (const apt of candidates) {
+      const completedMs = new Date(apt.completed_at).getTime();
+      if (Number.isNaN(completedMs)) continue;
+
+      const diffMins = (nowMs - completedMs) / 60000;
+      if (diffMins < minMinutesAgo || diffMins > maxMinutesAgo) continue;
+
+      const phone = apt.joined_phone || apt.patient_phone || apt.notes?.match(/[6-9]\d{9}/)?.[0] || '';
+      if (!phone) continue;
+
+      const optedOut =
+        apt.patient_consent === 'opted_out' || (await PatientService.isOptedOut(hospitalId, phone));
+      if (optedOut) {
+        optedOutCount++;
+        continue;
+      }
+
+      const displayName = apt.patient_member_name || apt.patient_name || 'ji';
+      const promptText = `Namaste ${displayName} ji, Vardan Hospital Bahraich mein aapka anubhav kaisa raha? Kripya *1 se 5* ke beech reply karein (5 = Bahut Accha).`;
+
+      const sendRes = options.senderFn
+        ? await options.senderFn(phone, promptText, apt)
+        : await WhatsAppService.sendText(phone, promptText, {
+            hospitalId,
+            patientId: apt.patient_id,
+            isReminder: true,
+            respectOptOut: true
+          });
+
+      if (sendRes?.success || sendRes?.status === 'sent' || sendRes?.status === 'queued') {
+        await run(`UPDATE appointments SET feedback_requested = 1 WHERE id = ?`, [apt.id]).catch(() => {});
+        const memApt = mockDb.appointments.find((a) => a.id === apt.id);
+        if (memApt) memApt.feedback_requested = 1;
+        sentCount++;
+      }
+    }
+
+    if (sentCount > 0) syncMemoryCache('appointments');
+    return { checked: candidates.length, sent: sentCount, optedOut: optedOutCount };
   }
 }
 

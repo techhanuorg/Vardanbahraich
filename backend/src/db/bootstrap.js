@@ -45,6 +45,9 @@ const TABLE_SCHEMAS = [
       bio TEXT,
       available_days TEXT,
       available_hours TEXT,
+      expertise_summary TEXT,
+      specialization_tags TEXT,
+      services_offered TEXT,
       status TEXT DEFAULT 'active',
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
   );`,
@@ -68,10 +71,16 @@ const TABLE_SCHEMAS = [
       patient_id TEXT NOT NULL,
       doctor_id TEXT NOT NULL,
       appointment_code TEXT,
-      token_number TEXT,
+      token_number INTEGER,
       appointment_date TEXT NOT NULL,
       appointment_time TEXT NOT NULL,
       status TEXT DEFAULT 'confirmed',
+      queue_status TEXT DEFAULT 'waiting',
+      near_turn_alert_sent INTEGER DEFAULT 0,
+      completed_at TEXT,
+      feedback_requested INTEGER DEFAULT 0,
+      patient_relation TEXT DEFAULT 'Self',
+      patient_member_name TEXT,
       booking_source TEXT DEFAULT 'direct',
       notes TEXT,
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
@@ -428,6 +437,41 @@ const TABLE_SCHEMAS = [
       device_label TEXT,
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );`,
+  `CREATE TABLE IF NOT EXISTS family_members (
+      id TEXT PRIMARY KEY,
+      hospital_id TEXT NOT NULL,
+      phone TEXT NOT NULL,
+      member_name TEXT NOT NULL,
+      relation TEXT DEFAULT 'Self',
+      age INTEGER,
+      gender TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );`,
+  `CREATE TABLE IF NOT EXISTS feedback_logs (
+      id TEXT PRIMARY KEY,
+      hospital_id TEXT NOT NULL,
+      appointment_id TEXT,
+      patient_name TEXT,
+      phone TEXT,
+      doctor_id TEXT,
+      rating INTEGER NOT NULL,
+      comment TEXT,
+      status TEXT DEFAULT 'resolved',
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );`,
+  `CREATE TABLE IF NOT EXISTS reports_delivery (
+      id TEXT PRIMARY KEY,
+      hospital_id TEXT NOT NULL,
+      patient_id TEXT,
+      appointment_id TEXT,
+      phone TEXT NOT NULL,
+      file_name TEXT NOT NULL,
+      file_path TEXT NOT NULL,
+      mime_type TEXT,
+      sent_status TEXT DEFAULT 'queued',
+      sent_at TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
   );`
 ];
 
@@ -467,9 +511,16 @@ async function bootstrapDatabase() {
       await ensureColumn('beds', 'expected_discharge', 'TEXT');
       await ensureColumn('beds', 'notes', 'TEXT');
 
+      // Ensure all columns exist for doctors (manual symptom & expertise fields)
+      await ensureColumn('doctors', 'expertise_summary', 'TEXT');
+      await ensureColumn('doctors', 'specialization_tags', 'TEXT');
+      await ensureColumn('doctors', 'services_offered', 'TEXT');
+
       // Ensure all columns exist for patients
       await ensureColumn('patients', 'patient_code', 'TEXT');
       await ensureColumn('patients', 'alternate_phone', 'TEXT');
+      await ensureColumn('patients', 'primary_phone', 'TEXT');
+      await ensureColumn('patients', 'relation', "TEXT DEFAULT 'Self'");
       await ensureColumn('patients', 'preferred_language', "TEXT DEFAULT 'hi'");
       await ensureColumn('patients', 'consent_status', "TEXT DEFAULT 'opted_in'");
       await ensureColumn('patients', 'wa_opt_out_at', 'TEXT');
@@ -487,13 +538,19 @@ async function bootstrapDatabase() {
       await ensureColumn('payments', 'reference_no', 'TEXT');
 
       // Ensure all columns exist for appointments
-      await ensureColumn('appointments', 'token_number', "TEXT DEFAULT 'TOKEN #01'");
+      await ensureColumn('appointments', 'token_number', 'INTEGER');
       await ensureColumn('appointments', 'doctor_name', 'TEXT');
       await ensureColumn('appointments', 'patient_name', 'TEXT');
       await ensureColumn('appointments', 'department_id', "TEXT DEFAULT 'dept_genmed'");
       await ensureColumn('appointments', 'cancel_reason', 'TEXT');
       await ensureColumn('appointments', 'reminder_sent', 'INTEGER DEFAULT 0');
       await ensureColumn('appointments', 'reminder_sent_at', 'TEXT');
+      await ensureColumn('appointments', 'queue_status', "TEXT DEFAULT 'waiting'");
+      await ensureColumn('appointments', 'near_turn_alert_sent', 'INTEGER DEFAULT 0');
+      await ensureColumn('appointments', 'completed_at', 'TEXT');
+      await ensureColumn('appointments', 'feedback_requested', 'INTEGER DEFAULT 0');
+      await ensureColumn('appointments', 'patient_relation', "TEXT DEFAULT 'Self'");
+      await ensureColumn('appointments', 'patient_member_name', 'TEXT');
 
       // Ensure all columns exist for emergency cases
       await ensureColumn('emergency_cases', 'case_code', 'TEXT');
@@ -594,10 +651,19 @@ async function bootstrapDatabase() {
         'CREATE INDEX IF NOT EXISTS idx_pharmacy_sales_hosp_created ON pharmacy_sales(hospital_id, created_at DESC)',
         'CREATE INDEX IF NOT EXISTS idx_ipd_discharges_hosp_created ON ipd_discharges(hospital_id, created_at DESC)',
         'CREATE INDEX IF NOT EXISTS idx_consent_logs_hosp_phone ON consent_logs(hospital_id, phone, recorded_at DESC)',
-        'CREATE INDEX IF NOT EXISTS idx_audit_logs_hosp_res_created ON audit_logs(hospital_id, resource, created_at DESC)'
+        'CREATE INDEX IF NOT EXISTS idx_audit_logs_hosp_res_created ON audit_logs(hospital_id, resource, created_at DESC)',
+        'CREATE INDEX IF NOT EXISTS idx_appointments_queue ON appointments(hospital_id, doctor_id, appointment_date, queue_status)',
+        'CREATE INDEX IF NOT EXISTS idx_family_members_hosp_phone ON family_members(hospital_id, phone)',
+        'CREATE INDEX IF NOT EXISTS idx_feedback_logs_hosp_status ON feedback_logs(hospital_id, status, created_at DESC)',
+        'CREATE INDEX IF NOT EXISTS idx_reports_delivery_hosp_patient ON reports_delivery(hospital_id, patient_id, created_at DESC)',
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_unique_doctor_slot ON appointments(doctor_id, appointment_date, appointment_time) WHERE status NOT IN ('cancelled', 'Cancelled')"
       ];
       for (const idxSql of indexSqls) {
-        await run(idxSql);
+        try {
+          await run(idxSql);
+        } catch (idxErr) {
+          console.warn('Index creation note:', idxErr.message);
+        }
       }
       await run('PRAGMA optimize;').catch(() => {});
     } catch (colErr) {

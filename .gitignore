@@ -24,3 +24,4 @@ backend/scratch/
 *.db-shm
 *.db-wal
 .playwright-mcp/
+backend/uploads/

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { FlaskConical, Activity, Plus, RefreshCw, FileText, CheckCircle2, Clock } from 'lucide-react';
+import { FlaskConical, Activity, Plus, RefreshCw, FileText, CheckCircle2, Clock, Upload, Send } from 'lucide-react';
 import api from '../services/api';
 
 export default function LabRadiologyPage() {
@@ -32,13 +32,21 @@ export default function LabRadiologyPage() {
 
   const [submitting, setSubmitting] = useState(false);
 
+  // Direct PDF / Image Report Upload & WhatsApp Delivery
+  const [deliveries, setDeliveries] = useState([]);
+  const [showUploadModal, setShowUploadModal] = useState(false);
+  const [uploadForm, setUploadForm] = useState({ patientName: '', phone: '', note: '', file: null });
+  const [uploadingReport, setUploadingReport] = useState(false);
+  const [resendingId, setResendingId] = useState('');
+
   const fetchData = async () => {
     setLoading(true);
     try {
-      const [testsRes, labRes, radRes] = await Promise.all([
+      const [testsRes, labRes, radRes, delRes] = await Promise.all([
         api.get('/lab/tests'),
         api.get('/lab/orders'),
-        api.get('/radiology/orders')
+        api.get('/radiology/orders'),
+        api.get('/reports/deliveries').catch(() => ({ data: { data: [] } }))
       ]);
       if (testsRes.data?.data) {
         setTests(testsRes.data.data);
@@ -48,10 +56,64 @@ export default function LabRadiologyPage() {
       }
       if (labRes.data?.data) setLabOrders(labRes.data.data);
       if (radRes.data?.data) setRadOrders(radRes.data.data);
+      if (delRes.data?.data) setDeliveries(delRes.data.data);
     } catch (err) {
       console.warn('Failed to load lab data:', err.message);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleOpenUploadModal = (prefill = {}) => {
+    setUploadForm({
+      patientName: prefill.patient_name || '',
+      phone: prefill.patient_phone || '',
+      note: prefill.note || '',
+      file: null
+    });
+    setShowUploadModal(true);
+  };
+
+  const handleUploadSendReport = async (e) => {
+    e.preventDefault();
+    if (!uploadForm.file) {
+      alert('Please choose a PDF, JPG, or PNG file.');
+      return;
+    }
+    if (!uploadForm.phone.trim()) {
+      alert('Patient WhatsApp phone number is required.');
+      return;
+    }
+    setUploadingReport(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', uploadForm.file);
+      fd.append('patient_name', uploadForm.patientName.trim());
+      fd.append('phone', uploadForm.phone.trim());
+      fd.append('note', uploadForm.note.trim());
+      const res = await api.post('/reports/upload-send', fd, {
+        headers: { 'Content-Type': 'multipart/form-data' }
+      });
+      alert(res.data?.message || 'Report processed');
+      setShowUploadModal(false);
+      fetchData();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to upload & send report');
+    } finally {
+      setUploadingReport(false);
+    }
+  };
+
+  const handleResendReport = async (deliveryId) => {
+    setResendingId(deliveryId);
+    try {
+      const res = await api.post(`/reports/deliveries/${deliveryId}/resend`);
+      alert(res.data?.message || 'Report resend updated');
+      fetchData();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to resend report');
+    } finally {
+      setResendingId('');
     }
   };
 
@@ -148,9 +210,12 @@ export default function LabRadiologyPage() {
           </p>
         </div>
 
-        <div className="flex items-center space-x-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button onClick={fetchData} className="btn-secondary text-xs">
             <RefreshCw className="w-3.5 h-3.5" /> Refresh
+          </button>
+          <button onClick={() => handleOpenUploadModal()} className="btn-secondary text-xs text-[#0f766e]">
+            <Upload className="w-3.5 h-3.5" /> Upload &amp; Send Report
           </button>
           {activeTab === 'radiology' ? (
             <button onClick={() => setShowRadModal(true)} className="btn-primary text-xs">
@@ -189,6 +254,14 @@ export default function LabRadiologyPage() {
           }`}
         >
           X-Ray / Radiology ({radOrders.length})
+        </button>
+        <button 
+          onClick={() => setActiveTab('deliveries')}
+          className={`pb-2.5 px-4 border-b-2 transition-colors ${
+            activeTab === 'deliveries' ? 'border-[#0f4c81] text-[#0f4c81]' : 'border-transparent text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          Sent Reports ({deliveries.length})
         </button>
       </div>
 
@@ -239,12 +312,18 @@ export default function LabRadiologyPage() {
                         <td className="py-2.5 px-3 text-gray-500 text-[11px]">
                           {new Date(lo.ordered_at).toLocaleDateString()}
                         </td>
-                        <td className="py-2.5 px-3 text-right">
+                        <td className="py-2.5 px-3 text-right space-x-1.5 whitespace-nowrap">
                           <button 
                             onClick={() => handleOpenResultModal(lo)}
                             className="px-2 py-1 rounded text-xs font-semibold bg-gray-100 hover:bg-gray-200 text-gray-700 border border-gray-300"
                           >
                             Update Findings
+                          </button>
+                          <button
+                            onClick={() => handleOpenUploadModal({ patient_name: lo.patient_name, patient_phone: lo.patient_phone, note: lo.test_name })}
+                            className="px-2 py-1 rounded text-xs font-semibold bg-emerald-50 hover:bg-emerald-100 text-[#0f766e] border border-emerald-200"
+                          >
+                            Upload &amp; Send Report
                           </button>
                         </td>
                       </tr>
@@ -511,6 +590,123 @@ export default function LabRadiologyPage() {
                 <button type="button" onClick={() => setShowRadModal(false)} className="px-3 py-1.5 rounded border border-gray-300 text-gray-700 hover:bg-gray-100 font-medium">Cancel</button>
                 <button type="submit" disabled={submitting} className="px-4 py-1.5 rounded bg-indigo-600 text-white font-semibold hover:bg-indigo-700 disabled:opacity-50">
                   {submitting ? 'Submitting...' : 'Save Scan Record'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+      {/* Tab 4: Report Delivery Logs */}
+      {activeTab === 'deliveries' && (
+        <div className="admin-card overflow-hidden p-0">
+          <div className="overflow-x-auto">
+            <table className="admin-table text-xs">
+              <thead>
+                <tr>
+                  <th>File Name</th>
+                  <th>Phone</th>
+                  <th>Type</th>
+                  <th>Status</th>
+                  <th>Sent At</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {deliveries.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="py-6 text-center text-slate-500">
+                      No reports uploaded &amp; sent yet. Click &quot;Upload &amp; Send Report&quot; to share PDF/Image reports on WhatsApp.
+                    </td>
+                  </tr>
+                ) : (
+                  deliveries.map((d) => (
+                    <tr key={d.id}>
+                      <td className="font-semibold text-slate-900">{d.file_name}</td>
+                      <td className="font-mono text-slate-700">{d.phone}</td>
+                      <td className="text-slate-600">{d.mime_type}</td>
+                      <td>
+                        <span className={`badge ${
+                          d.sent_status === 'sent' ? 'badge-success' : d.sent_status === 'queued' ? 'badge-warning' : 'badge-danger'
+                        }`}>
+                          {(d.sent_status || 'queued').toUpperCase()}
+                        </span>
+                      </td>
+                      <td className="text-slate-600">{d.sent_at || d.created_at || '-'}</td>
+                      <td>
+                        <button
+                          type="button"
+                          disabled={resendingId === d.id}
+                          onClick={() => handleResendReport(d.id)}
+                          className="btn-secondary py-1 px-2 text-xs"
+                        >
+                          <Send className="w-3 h-3" /> {resendingId === d.id ? 'Sending...' : 'Resend'}
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Upload & Send Report Modal */}
+      {showUploadModal && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-lg shadow-xl w-full max-w-md p-5 space-y-4">
+            <div className="flex items-center justify-between pb-2.5 border-b border-slate-200">
+              <h3 className="font-bold text-sm text-slate-900 flex items-center gap-1.5">
+                <Upload className="w-4 h-4 text-[#0f766e]" /> Upload &amp; Send Lab / Rx Report
+              </h3>
+              <button type="button" onClick={() => setShowUploadModal(false)} className="text-slate-500 font-bold text-lg">&times;</button>
+            </div>
+            <form onSubmit={handleUploadSendReport} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Patient Name</label>
+                <input
+                  type="text"
+                  value={uploadForm.patientName}
+                  onChange={(e) => setUploadForm({ ...uploadForm, patientName: e.target.value })}
+                  placeholder="e.g. Ramesh Yadav"
+                  className="admin-input"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">WhatsApp Phone Number *</label>
+                <input
+                  type="text"
+                  required
+                  value={uploadForm.phone}
+                  onChange={(e) => setUploadForm({ ...uploadForm, phone: e.target.value })}
+                  placeholder="e.g. 9876543210"
+                  className="admin-input font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Report File (PDF, JPG, PNG - max 15 MB) *</label>
+                <input
+                  type="file"
+                  required
+                  accept=".pdf,.jpg,.jpeg,.png"
+                  onChange={(e) => setUploadForm({ ...uploadForm, file: e.target.files?.[0] || null })}
+                  className="admin-input"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Optional Note for Patient</label>
+                <input
+                  type="text"
+                  value={uploadForm.note}
+                  onChange={(e) => setUploadForm({ ...uploadForm, note: e.target.value })}
+                  placeholder="e.g. CBC Blood Report"
+                  className="admin-input"
+                />
+              </div>
+              <div className="modal-footer-sticky flex justify-end gap-2 pt-3 border-t border-slate-200">
+                <button type="button" onClick={() => setShowUploadModal(false)} className="btn-secondary">Cancel</button>
+                <button type="submit" disabled={uploadingReport} className="btn-primary">
+                  <Send className="w-3.5 h-3.5" /> {uploadingReport ? 'Sending...' : 'Confirm & Send on WhatsApp'}
                 </button>
               </div>
             </form>

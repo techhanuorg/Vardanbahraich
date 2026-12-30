@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { 
   Stethoscope, Clock, Users, CheckCircle2, AlertCircle, Plus, 
   RefreshCw, Phone, UserPlus, Send, FileText, ChevronRight,
-  Search, Calendar, IndianRupee, Sparkles, Printer, Camera, Volume2, ShoppingCart, Trash2
+  Search, Calendar, IndianRupee, Sparkles, Printer, Camera, Volume2, ShoppingCart, Trash2, Play, Upload
 } from 'lucide-react';
 import api from '../services/api';
 import { getISTDateString } from '../utils/istDate';
@@ -37,6 +37,17 @@ export default function OpdPage() {
   const [regPaymentMode, setRegPaymentMode] = useState('Cash');
   const [regChiefComplaint, setRegChiefComplaint] = useState('');
   const [regSendWhatsApp, setRegSendWhatsApp] = useState(true);
+  const [regRelation, setRegRelation] = useState('Self');
+  const [regSlotTime, setRegSlotTime] = useState('');
+  const [opdSlots, setOpdSlots] = useState([]);
+  const [opdFamilyMembers, setOpdFamilyMembers] = useState([]);
+  const [liveQueue, setLiveQueue] = useState({ currentToken: 0, waitingCount: 0, completedCount: 0, waitingList: [], currentAppointment: null });
+  const [queueBusyId, setQueueBusyId] = useState('');
+  const [sendingTokenId, setSendingTokenId] = useState('');
+  const [reportModalApt, setReportModalApt] = useState(null);
+  const [reportFile, setReportFile] = useState(null);
+  const [reportNote, setReportNote] = useState('');
+  const [uploadingReport, setUploadingReport] = useState(false);
   const [regSubmitting, setRegSubmitting] = useState(false);
 
   // MODAL 2: OPD Prescription & Advice State
@@ -61,11 +72,12 @@ export default function OpdPage() {
   const fetchData = async (showLoading = false) => {
     if (showLoading) setLoading(true);
     try {
-      const [aptRes, docRes, patRes, rxRes] = await Promise.all([
+      const [aptRes, docRes, patRes, rxRes, qRes] = await Promise.all([
         api.get(`/appointments?date=${todayStr}`),
         api.get('/doctors'),
         api.get('/patients'),
-        api.get('/prescriptions').catch(() => ({ data: { data: [] } }))
+        api.get('/prescriptions').catch(() => ({ data: { data: [] } })),
+        api.get('/queue/live', { params: { doctor_id: selectedDoctorId !== 'all' ? selectedDoctorId : '', date: todayStr } }).catch(() => ({ data: { data: null } }))
       ]);
 
       if (aptRes.data?.data && Array.isArray(aptRes.data.data)) {
@@ -73,6 +85,7 @@ export default function OpdPage() {
       } else {
         setAppointments([]);
       }
+      if (qRes.data?.data) setLiveQueue(qRes.data.data);
 
       const docList = Array.isArray(docRes.data?.data) ? docRes.data.data : [];
       setDoctors(docList);
@@ -110,7 +123,90 @@ export default function OpdPage() {
     setRegPaymentMode('Cash');
     setRegChiefComplaint('');
     setRegSendWhatsApp(true);
+    setRegRelation('Self');
+    setRegSlotTime('');
+    setOpdSlots([]);
+    setOpdFamilyMembers([]);
     setShowRegisterModal(true);
+  };
+
+  useEffect(() => {
+    if (!showRegisterModal || !regDoctorId) {
+      setOpdSlots([]);
+      return;
+    }
+    api
+      .get('/appointments/slots', { params: { doctor_id: regDoctorId, date: todayStr, include_booked: '1' } })
+      .then((res) => {
+        const list = Array.isArray(res.data?.data) ? res.data.data : [];
+        setOpdSlots(list);
+        const firstOpen = list.find((s) => s.available);
+        if (firstOpen) setRegSlotTime(firstOpen.time);
+      })
+      .catch(() => setOpdSlots([]));
+  }, [showRegisterModal, regDoctorId]);
+
+  useEffect(() => {
+    const digits = String(manualPhone || '').replace(/[^\d]/g, '');
+    if (!showRegisterModal || digits.length < 10) {
+      setOpdFamilyMembers([]);
+      return;
+    }
+    api
+      .get('/patients/family', { params: { phone: digits } })
+      .then((res) => setOpdFamilyMembers(Array.isArray(res.data?.data) ? res.data.data : []))
+      .catch(() => setOpdFamilyMembers([]));
+  }, [showRegisterModal, manualPhone]);
+
+  const handleQueueAction = async (aptId, action) => {
+    setQueueBusyId(aptId);
+    try {
+      const res = await api.post(`/appointments/${aptId}/${action}`);
+      if (res.data?.message) alert(res.data.message);
+      fetchData(false);
+    } catch (err) {
+      alert(err.response?.data?.message || `Failed to update queue`);
+    } finally {
+      setQueueBusyId('');
+    }
+  };
+
+  const handleSendTokenWhatsApp = async (apt) => {
+    setSendingTokenId(apt.id);
+    try {
+      const res = await api.post(`/appointments/${apt.id}/send-token`, { phone: apt.patient_phone || '' });
+      alert(res.data?.message || 'Token slip sent on WhatsApp');
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to send Token slip');
+    } finally {
+      setSendingTokenId('');
+    }
+  };
+
+  const handleUploadReportSubmit = async (e) => {
+    e.preventDefault();
+    if (!reportModalApt || !reportFile) return;
+    setUploadingReport(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', reportFile);
+      fd.append('patient_id', reportModalApt.patient_id || '');
+      fd.append('appointment_id', reportModalApt.id || '');
+      fd.append('patient_name', reportModalApt.patient_member_name || reportModalApt.patient_name || 'Patient');
+      fd.append('phone', reportModalApt.patient_phone || '');
+      fd.append('note', reportNote.trim());
+      const res = await api.post('/reports/upload-send', fd, {
+        headers: { 'Content-Type': 'multipart/form-data' }
+      });
+      alert(res.data?.message || 'Report sent on WhatsApp');
+      setReportModalApt(null);
+      setReportFile(null);
+      setReportNote('');
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to upload & send report');
+    } finally {
+      setUploadingReport(false);
+    }
   };
 
   const handleDoctorChange = (docId) => {
@@ -170,11 +266,14 @@ export default function OpdPage() {
       await api.post('/appointments', {
         patientId: finalPatientId,
         patientName: finalPatientName,
+        patientMemberName: finalPatientName,
+        patientRelation: regRelation || 'Self',
         patientPhone: finalPhone,
         doctorId: regDoctorId,
         appointmentDate: todayStr,
-        appointmentTime: nowTime + ':00',
+        appointmentTime: regSlotTime || (nowTime + ':00'),
         bookingSource: 'reception_opd',
+        skipTokenImage: !regSendWhatsApp,
         notes: `OPD Walk-in Registration [Fee: ₹${regFee} (${regPaymentMode})] - Complaint: ${regChiefComplaint || 'Routine Consultation'}`
       });
 
@@ -467,6 +566,42 @@ export default function OpdPage() {
         </div>
       </div>
 
+      {/* Live Queue Control Bar */}
+      <div className="bg-slate-50 border border-slate-200 rounded-md px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div className="flex flex-wrap items-center gap-4">
+          <div className="flex items-center gap-1.5">
+            <span className="font-semibold text-slate-600">Current Token #:</span>
+            <span className="font-mono font-bold text-sm px-2 py-0.5 rounded bg-blue-100 text-[#0f4c81]">
+              #{liveQueue.currentToken || 0}
+            </span>
+          </div>
+          <span className="text-slate-600">Waiting: <strong className="text-amber-700">{liveQueue.waitingCount ?? waitingCount}</strong></span>
+          <span className="text-slate-600">Completed: <strong className="text-[#0f766e]">{liveQueue.completedCount ?? completedCount}</strong></span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {liveQueue.waitingList?.[0] && (
+            <button
+              type="button"
+              disabled={queueBusyId === liveQueue.waitingList[0].id}
+              onClick={() => handleQueueAction(liveQueue.waitingList[0].id, 'next')}
+              className="btn-primary py-1 px-2.5 text-xs"
+            >
+              <Play className="w-3 h-3" /> Next Patient (#{liveQueue.waitingList[0].token_seq || liveQueue.waitingList[0].token_number})
+            </button>
+          )}
+          {liveQueue.currentAppointment && (
+            <button
+              type="button"
+              disabled={queueBusyId === liveQueue.currentAppointment.id}
+              onClick={() => handleQueueAction(liveQueue.currentAppointment.id, 'complete')}
+              className="btn-secondary py-1 px-2.5 text-xs text-[#0f766e]"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" /> Completed (#{liveQueue.currentToken})
+            </button>
+          )}
+        </div>
+      </div>
+
       {/* Live OPD Queue Table */}
       <div className="admin-card p-0 overflow-hidden border border-gray-200 bg-white shadow-2xs">
         <div className="p-3 border-b border-gray-200 bg-gray-50 flex items-center justify-between">
@@ -523,11 +658,18 @@ export default function OpdPage() {
                     <tr key={apt.id} className="hover:bg-gray-50/75 transition-colors">
                       <td className="py-2.5 px-3">
                         <span className="font-mono text-xs font-extrabold px-2.5 py-1 rounded bg-blue-50 text-blue-700 border border-blue-200 shadow-2xs inline-block">
-                          {apt.token_number || '#1'}
+                          TOKEN #{String(apt.token_number ?? '1').replace(/^[^\d]*/, '') || '1'}
                         </span>
                       </td>
                       <td className="py-2.5 px-3">
-                        <p className="font-bold text-gray-900">{apt.patient_name || 'Patient'}</p>
+                        <p className="font-bold text-gray-900">
+                          {apt.patient_member_name || apt.patient_name || 'Patient'}
+                          {apt.patient_relation && apt.patient_relation !== 'Self' && (
+                            <span className="ml-1.5 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-blue-50 text-[#0f4c81]">
+                              {apt.patient_relation}
+                            </span>
+                          )}
+                        </p>
                         <p className="text-[11px] text-gray-500 font-mono">
                           {apt.patient_phone || apt.notes?.match(/\d{10}/)?.[0] || 'Walk-in'}
                         </p>
@@ -565,11 +707,12 @@ export default function OpdPage() {
                         {isWaiting && (
                           <button
                             type="button"
-                            onClick={() => handleUpdateStatus(apt.id, 'in_consultation')}
+                            disabled={queueBusyId === apt.id}
+                            onClick={() => handleQueueAction(apt.id, 'next')}
                             className="bg-purple-600 hover:bg-purple-700 text-white font-semibold text-[11px] py-1 px-2.5 rounded shadow-2xs inline-flex items-center gap-1"
                             title="Call patient into consultation cabin"
                           >
-                            <Stethoscope className="w-3 h-3" /> Call In
+                            <Play className="w-3 h-3" /> Next Patient
                           </button>
                         )}
 
@@ -587,12 +730,35 @@ export default function OpdPage() {
                         {!isCompleted && apt.status !== 'cancelled' && (
                           <button
                             type="button"
-                            onClick={() => handleUpdateStatus(apt.id, 'completed')}
+                            disabled={queueBusyId === apt.id}
+                            onClick={() => handleQueueAction(apt.id, 'complete')}
                             className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-[11px] py-1 px-2 rounded shadow-2xs inline-flex items-center gap-1"
                             title="Mark OPD visit as completed"
                           >
-                            <CheckCircle2 className="w-3 h-3" /> Done
+                            <CheckCircle2 className="w-3 h-3" /> Completed
                           </button>
+                        )}
+
+                        {apt.patient_phone && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={sendingTokenId === apt.id}
+                              onClick={() => handleSendTokenWhatsApp(apt)}
+                              className="btn-secondary text-[11px] py-1 px-2 text-[#0f4c81]"
+                              title="Send PNG Token Slip on WhatsApp"
+                            >
+                              <Send className="w-3 h-3" /> Send Token
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setReportModalApt(apt)}
+                              className="btn-secondary text-[11px] py-1 px-2 text-[#0f766e]"
+                              title="Upload & Send Report / Prescription PDF/Image"
+                            >
+                              <Upload className="w-3 h-3" /> Report
+                            </button>
+                          </>
                         )}
 
                         {isWaiting && (
@@ -749,6 +915,38 @@ export default function OpdPage() {
                     />
                   </div>
                   <div>
+                    <label className="font-semibold text-gray-700 block mb-1">Booking For (Relation)</label>
+                    <select
+                      value={regRelation}
+                      onChange={(e) => setRegRelation(e.target.value)}
+                      className="border border-gray-300 rounded px-2.5 py-1.5 text-xs bg-white w-full font-medium"
+                    >
+                      {['Self', 'Papa', 'Mummy', 'Wife', 'Beta', 'Beti', 'Other'].map((r) => (
+                        <option key={r} value={r}>{r}</option>
+                      ))}
+                    </select>
+                  </div>
+                  {opdFamilyMembers.length > 0 && (
+                    <div className="sm:col-span-2 flex flex-wrap gap-1.5 items-center pt-1">
+                      <span className="text-[11px] font-semibold text-[#0f4c81]">Saved Family:</span>
+                      {opdFamilyMembers.map((fm) => (
+                        <button
+                          key={fm.id}
+                          type="button"
+                          onClick={() => {
+                            setManualName(fm.member_name);
+                            setRegRelation(fm.relation || 'Self');
+                            if (fm.age) setManualAge(String(fm.age));
+                            if (fm.gender) setManualGender(fm.gender);
+                          }}
+                          className="px-2 py-0.5 rounded bg-white border border-blue-300 text-[11px] font-semibold text-slate-800 hover:bg-blue-100"
+                        >
+                          {fm.member_name} ({fm.relation || 'Self'})
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <div>
                     <label className="font-semibold text-gray-700 block mb-1">Age (Years)</label>
                     <input
                       type="number"
@@ -805,6 +1003,31 @@ export default function OpdPage() {
                   ))}
                 </select>
               </div>
+
+              {opdSlots.length > 0 && (
+                <div>
+                  <label className="font-semibold text-gray-700 block mb-1">Time Slot (Booked slots disabled)</label>
+                  <div className="grid grid-cols-3 sm:grid-cols-4 gap-1 max-h-28 overflow-y-auto p-1 border border-slate-200 rounded bg-slate-50">
+                    {opdSlots.map((s) => (
+                      <button
+                        key={s.time}
+                        type="button"
+                        disabled={!s.available}
+                        onClick={() => s.available && setRegSlotTime(s.time)}
+                        className={`py-1 px-1.5 rounded text-[11px] font-semibold border ${
+                          !s.available
+                            ? 'bg-slate-200 text-slate-500 border-slate-300 cursor-not-allowed line-through'
+                            : regSlotTime === s.time
+                            ? 'bg-[#0f4c81] text-white border-[#0f4c81]'
+                            : 'bg-white text-slate-800 border-slate-300'
+                        }`}
+                      >
+                        {s.formattedTime} {!s.available ? '(Booked)' : ''}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* Consultation Fee & Payment Mode */}
               <div className="grid grid-cols-2 gap-2">
@@ -868,9 +1091,54 @@ export default function OpdPage() {
                 <button
                   type="submit"
                   disabled={regSubmitting}
-                  className="wp-button-primary text-xs flex items-center gap-1.5"
+                  className="btn-primary text-xs flex items-center gap-1.5"
                 >
                   {regSubmitting ? 'Registering...' : 'Generate Token & Add to Queue'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Upload & Send Report Modal */}
+      {reportModalApt && (
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-lg max-w-md w-full p-5 space-y-4 shadow-xl border border-slate-200">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-2.5">
+              <h3 className="font-bold text-sm text-slate-900 flex items-center gap-1.5">
+                <Upload className="w-4 h-4 text-[#0f766e]" /> Upload &amp; Send Report / Prescription
+              </h3>
+              <button type="button" onClick={() => setReportModalApt(null)} className="text-slate-500 font-bold text-lg">&times;</button>
+            </div>
+            <form onSubmit={handleUploadReportSubmit} className="space-y-3 text-xs">
+              <p className="text-slate-700">
+                Patient: <strong>{reportModalApt.patient_member_name || reportModalApt.patient_name}</strong> ({reportModalApt.patient_phone})
+              </p>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Choose PDF / JPG / PNG *</label>
+                <input
+                  type="file"
+                  required
+                  accept=".pdf,.jpg,.jpeg,.png"
+                  onChange={(e) => setReportFile(e.target.files?.[0] || null)}
+                  className="admin-input"
+                />
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Optional Note</label>
+                <input
+                  type="text"
+                  value={reportNote}
+                  onChange={(e) => setReportNote(e.target.value)}
+                  placeholder="e.g. OPD Prescription / Blood Test Report"
+                  className="admin-input"
+                />
+              </div>
+              <div className="modal-footer-sticky flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setReportModalApt(null)} className="btn-secondary">Cancel</button>
+                <button type="submit" disabled={uploadingReport} className="btn-primary">
+                  <Send className="w-3.5 h-3.5" /> {uploadingReport ? 'Sending...' : 'Confirm & Send'}
                 </button>
               </div>
             </form>
