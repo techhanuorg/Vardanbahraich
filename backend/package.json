@@ -10,12 +10,14 @@
     "db:init": "node scripts/init-db.js"
   },
   "dependencies": {
+    "@resvg/resvg-js": "^2.6.2",
     "@whiskeysockets/baileys": "^7.0.0-rc14",
     "axios": "^1.7.9",
     "bcryptjs": "^2.4.3",
     "compression": "^1.8.2",
     "cors": "^2.8.5",
     "csv-parser": "^3.2.0",
+    "dejavu-fonts-ttf": "^2.37.3",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
     "express-rate-limit": "^7.5.0",
@@ -23,6 +25,7 @@
     "googleapis": "^144.0.0",
     "jsonwebtoken": "^9.0.2",
     "multer": "^1.4.5-lts.1",
+    "opentype.js": "^2.0.2",
     "pg": "^8.13.1",
     "pino": "^10.3.1",
     "qrcode": "^1.5.4",

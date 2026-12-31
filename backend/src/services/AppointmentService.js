@@ -194,6 +194,8 @@ class AppointmentService {
     // 2. Resolve Patient & Family Member info
     let patientName = String(patientMemberName || directPatientName || '').trim();
     let patientPhone = String(directPatientPhone || '').trim();
+    let patientAge = age || null;
+    let patientGender = gender || '';
     let resolvedPatientId = patientId;
 
     if (!resolvedPatientId && patientPhone) {
@@ -201,12 +203,14 @@ class AppointmentService {
       if (foundPat) {
         resolvedPatientId = foundPat.id;
         if (!patientName) patientName = foundPat.name;
+        if (!patientAge && foundPat.age) patientAge = foundPat.age;
+        if (!patientGender && foundPat.gender) patientGender = foundPat.gender;
       } else {
         const created = await PatientService.createPatient(hospitalId, {
           name: patientName || 'Valued Patient',
           phone: patientPhone,
-          age: age || null,
-          gender: gender || null,
+          age: patientAge,
+          gender: patientGender || null,
           relation: patientRelation || 'Self',
           source: bookingSource || 'direct'
         }).catch(() => null);
@@ -214,10 +218,12 @@ class AppointmentService {
       }
     }
 
-    if (!patientName && resolvedPatientId) {
+    if ((!patientName || !patientAge || !patientGender) && resolvedPatientId) {
       const patientProfile = await PatientService.getPatientProfile(hospitalId, resolvedPatientId);
-      patientName = patientProfile?.patient?.name || 'Valued Patient';
+      if (!patientName) patientName = patientProfile?.patient?.name || 'Valued Patient';
       if (!patientPhone) patientPhone = patientProfile?.patient?.phone || '';
+      if (!patientAge && patientProfile?.patient?.age) patientAge = patientProfile.patient.age;
+      if (!patientGender && patientProfile?.patient?.gender) patientGender = patientProfile.patient.gender;
     }
     if (!patientName) patientName = 'Valued Patient';
     if (!resolvedPatientId) resolvedPatientId = 'pat_' + Date.now();
@@ -358,6 +364,8 @@ class AppointmentService {
             appointmentCode,
             patientName: memberDisplayName,
             relation: cleanRelation,
+            age: patientAge,
+            gender: patientGender,
             phone: patientPhone,
             doctorName: doctor.name,
             department: deptName,
@@ -416,7 +424,7 @@ class AppointmentService {
    */
   async sendTokenSlipWhatsApp(hospitalId, appointmentId, overridePhone = '') {
     const apt = await get(
-      `SELECT a.*, p.phone AS joined_phone
+      `SELECT a.*, p.phone AS joined_phone, p.age AS joined_age, p.gender AS joined_gender
        FROM appointments a
        LEFT JOIN patients p ON a.patient_id = p.id
        WHERE a.hospital_id = ? AND a.id = ?`,
@@ -447,6 +455,8 @@ class AppointmentService {
       appointmentCode: apt.appointment_code,
       patientName: displayPatient,
       relation,
+      age: apt.joined_age || null,
+      gender: apt.joined_gender || '',
       phone,
       doctorName: apt.doctor_name || doc?.name || 'Consultant Doctor',
       department: deptName,
