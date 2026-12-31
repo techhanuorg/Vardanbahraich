@@ -457,7 +457,13 @@ export default function SettingsPage() {
                 {dataSummary?.persistence && (
                   <p className="text-[11px] font-mono pt-1 text-blue-800">
                     WA Auth Keys Saved: <strong>{dataSummary.counts?.whatsapp_auth_keys ?? 0}</strong> •
-                    External Postgres Cloud Sync: <strong>{dataSummary.persistence.pgConfigured ? (dataSummary.persistence.pgConnected ? 'CONNECTED' : 'CONFIGURED') : 'NOT SET'}</strong>
+                    Cloud Sync: <strong>
+                      {dataSummary.persistence.pgConfigured
+                        ? (dataSummary.persistence.pgConnected ? 'Postgres CONNECTED' : 'Postgres CONFIGURED')
+                        : dataSummary.persistence.appsScriptConfigured
+                        ? (dataSummary.persistence.appsScriptConnected ? 'Google Sheets Cloud ACTIVE' : 'Google Sheets Cloud READY')
+                        : 'NOT SET'}
+                    </strong>
                     {dataSummary.persistence.persistentDir ? ` • Persistent Disk: ${dataSummary.persistence.persistentDir}` : ''}
                   </p>
                 )}

@@ -965,7 +965,7 @@ async function bootstrapDatabase() {
     // 6. Save synchronized persistent snapshot after bootstrap
     try {
       const { savePersistentBackup } = require('./persistent_backup');
-      await savePersistentBackup();
+      await savePersistentBackup({ fromBootstrap: true });
     } catch (bkErr) {
       console.warn('Persistent backup snapshot warning:', bkErr.message);
     }

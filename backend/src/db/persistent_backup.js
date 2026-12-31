@@ -53,7 +53,8 @@ const DEFAULT_INITIAL_DATA = {
 };
 
 let saveTimer = null;
-let isSaving = false;
+let activeSavePromise = null;
+let queuedSaveOptions = null;
 
 function scheduleSavePersistentBackup(delayMs = 1000) {
   if (saveTimer) clearTimeout(saveTimer);
@@ -101,14 +102,28 @@ async function upsertGenericRows(tableName, rows = [], pkColumn = 'id') {
   }
 }
 
-async function savePersistentBackup() {
-  if (isSaving) return;
-  isSaving = true;
+async function executeSavePersistentBackup(options = {}) {
   try {
+    const existingLocal = fs.existsSync(BACKUP_FILE)
+      ? (() => {
+          try {
+            return JSON.parse(fs.readFileSync(BACKUP_FILE, 'utf8'));
+          } catch (e) {
+            return null;
+          }
+        })()
+      : null;
+    const manualResetAt = options.manualReset
+      ? new Date().toISOString()
+      : options.clearManualReset
+      ? null
+      : existingLocal?.manual_reset_at || null;
+
     const snapshot = {
       version: 2,
       hospital_id: HOSP_ID,
       last_updated: new Date().toISOString(),
+      manual_reset_at: manualResetAt,
       hospitals: await safeAll('SELECT * FROM hospitals WHERE id = ?', [HOSP_ID]),
       users: await safeAll('SELECT * FROM users WHERE hospital_id = ?', [HOSP_ID]),
       departments: await safeAll('SELECT * FROM departments WHERE hospital_id = ?', [HOSP_ID]),
@@ -152,16 +167,43 @@ async function savePersistentBackup() {
     fs.writeFileSync(tmpFile, JSON.stringify(snapshot, null, 2), 'utf8');
     fs.renameSync(tmpFile, BACKUP_FILE);
 
-    // Sync full snapshot (including WhatsApp session auth & all user records) to Postgres Cloud if DATABASE_URL set
-    await CloudSync.saveCloudSnapshot(snapshot);
+    // Sync full snapshot (including WhatsApp session auth & all user records) to Postgres / Apps Script Cloud
+    await CloudSync.saveCloudSnapshot(snapshot, options);
 
     console.log(
       `💾 [PersistentBackup] Saved ${snapshot.patients.length} patients, ${snapshot.appointments.length} appts, ${snapshot.doctors.length} doctors, ${snapshot.whatsapp_auth.length} WA auth keys.`
     );
   } catch (err) {
     console.warn('[PersistentBackup] Error saving backup:', err.message);
-  } finally {
-    isSaving = false;
+  }
+}
+
+async function savePersistentBackup(options = {}) {
+  if (saveTimer) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+
+  if (activeSavePromise) {
+    queuedSaveOptions = { ...(queuedSaveOptions || {}), ...options };
+    await activeSavePromise;
+    if (queuedSaveOptions) {
+      const nextOpts = queuedSaveOptions;
+      queuedSaveOptions = null;
+      return savePersistentBackup(nextOpts);
+    }
+    return;
+  }
+
+  activeSavePromise = executeSavePersistentBackup(options).finally(() => {
+    activeSavePromise = null;
+  });
+
+  await activeSavePromise;
+  if (queuedSaveOptions) {
+    const nextOpts = queuedSaveOptions;
+    queuedSaveOptions = null;
+    return savePersistentBackup(nextOpts);
   }
 }
 
@@ -187,9 +229,15 @@ async function restorePersistentBackup() {
         (localData?.patients?.length || 0) +
         (localData?.appointments?.length || 0) +
         (localData?.whatsapp_auth?.length || 0) > 0;
-      if (!localData || !localHasOps || cloudTs >= localTs) {
+      const cloudHasOps =
+        (cloudData?.patients?.length || 0) +
+        (cloudData?.appointments?.length || 0) +
+        (cloudData?.whatsapp_auth?.length || 0) > 0;
+      const localExplicitReset = Boolean(localData?.manual_reset_at && localTs > cloudTs);
+
+      if (!localData || cloudTs >= localTs || (!localHasOps && cloudHasOps && !localExplicitReset)) {
         backupData = cloudData;
-        console.log('☁️ [PersistentBackup] Using external Cloud Postgres snapshot as authoritative state.');
+        console.log('☁️ [PersistentBackup] Using external Cloud snapshot as authoritative state.');
       }
     }
 

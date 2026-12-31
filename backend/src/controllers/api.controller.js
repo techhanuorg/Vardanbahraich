@@ -2620,7 +2620,14 @@ async function buildDataSummaryPayload(hospitalId) {
       persistentDir: persistentDataDir || null,
       pgConfigured: cloudStatus.pgConfigured,
       pgConnected: cloudStatus.pgConnected,
-      isEphemeralCloudWarning: !cloudStatus.pgConfigured && !persistentDataDir && process.env.NODE_ENV === 'production'
+      appsScriptConfigured: cloudStatus.appsScriptConfigured,
+      appsScriptConnected: cloudStatus.appsScriptConnected,
+      appsScriptLastError: cloudStatus.appsScriptLastError,
+      isEphemeralCloudWarning:
+        !cloudStatus.pgConfigured &&
+        !cloudStatus.appsScriptConfigured &&
+        !persistentDataDir &&
+        process.env.NODE_ENV === 'production'
     }
   };
 }
@@ -2752,7 +2759,7 @@ async function deleteCategoryData(req, res) {
 
     syncMemoryCache();
     await run('PRAGMA wal_checkpoint(TRUNCATE);').catch(() => {});
-    await savePersistentBackup();
+    await savePersistentBackup({ immediate: true, manualReset: category === 'all' });
 
     const summary = await buildDataSummaryPayload(hospitalId);
     res.json({
@@ -2779,7 +2786,7 @@ async function restoreDefaultData(req, res) {
       await setHospitalManualClearFlag(hospitalId, 'beds', false);
     }
     await run('PRAGMA wal_checkpoint(TRUNCATE);').catch(() => {});
-    await savePersistentBackup();
+    await savePersistentBackup({ immediate: true, clearManualReset: true });
     const { bootstrapDatabase } = require('../db/bootstrap');
     await bootstrapDatabase();
     const summary = await buildDataSummaryPayload(hospitalId);

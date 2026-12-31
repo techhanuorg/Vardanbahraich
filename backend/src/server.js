@@ -307,7 +307,7 @@ if (process.env.NODE_ENV !== 'test') {
     } catch (e) {}
     try {
       const { savePersistentBackup } = require('./db/persistent_backup');
-      await savePersistentBackup();
+      await savePersistentBackup({ immediate: true });
     } catch (e) {}
     try {
       const { run } = require('./db');

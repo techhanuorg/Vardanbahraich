@@ -411,8 +411,8 @@ class WhatsAppService {
 
           // Persist WhatsApp credentials cleanly right after connect/pairing
           try {
-            const { scheduleSavePersistentBackup } = require('../db/persistent_backup');
-            scheduleSavePersistentBackup(500);
+            const { savePersistentBackup } = require('../db/persistent_backup');
+            savePersistentBackup({ immediate: true }).catch(() => {});
           } catch (bkErr) {}
 
           // Drain queued messages that accumulated while offline
@@ -458,7 +458,7 @@ class WhatsAppService {
             await this.clearAuthState();
             try {
               const { savePersistentBackup } = require('../db/persistent_backup');
-              await savePersistentBackup();
+              await savePersistentBackup({ immediate: true });
             } catch (bkErr) {}
             this.sessionStatus = 'DISCONNECTED';
             this.connectedPhone = null;
@@ -1861,6 +1861,10 @@ class WhatsAppService {
     }
 
     await this.clearAuthState();
+    try {
+      const { savePersistentBackup } = require('../db/persistent_backup');
+      await savePersistentBackup({ immediate: true });
+    } catch (bkErr) {}
 
     this.sessionStatus = 'DISCONNECTED';
     this.connectedPhone = null;
