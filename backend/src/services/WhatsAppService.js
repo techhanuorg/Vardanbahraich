@@ -20,6 +20,37 @@ const PatientService = require('./PatientService');
 
 const OPT_OUT_FOOTER = '\n\n_Updates band karne ke liye STOP likhein._';
 
+function unwrapMessageContent(rawMsg, depth = 0) {
+  if (!rawMsg || typeof rawMsg !== 'object' || depth > 6) return rawMsg;
+  if (rawMsg.ephemeralMessage?.message) return unwrapMessageContent(rawMsg.ephemeralMessage.message, depth + 1);
+  if (rawMsg.viewOnceMessage?.message) return unwrapMessageContent(rawMsg.viewOnceMessage.message, depth + 1);
+  if (rawMsg.viewOnceMessageV2?.message) return unwrapMessageContent(rawMsg.viewOnceMessageV2.message, depth + 1);
+  if (rawMsg.viewOnceMessageV2Extension?.message) return unwrapMessageContent(rawMsg.viewOnceMessageV2Extension.message, depth + 1);
+  if (rawMsg.documentWithCaptionMessage?.message) return unwrapMessageContent(rawMsg.documentWithCaptionMessage.message, depth + 1);
+  if (rawMsg.editedMessage?.message?.protocolMessage?.editedMessage) {
+    return unwrapMessageContent(rawMsg.editedMessage.message.protocolMessage.editedMessage, depth + 1);
+  }
+  if (rawMsg.editedMessage?.message) return unwrapMessageContent(rawMsg.editedMessage.message, depth + 1);
+  if (rawMsg.deviceSentMessage?.message) return unwrapMessageContent(rawMsg.deviceSentMessage.message, depth + 1);
+  return rawMsg;
+}
+
+function extractMessageText(msgContent = {}) {
+  return (
+    msgContent.conversation ||
+    msgContent.extendedTextMessage?.text ||
+    msgContent.imageMessage?.caption ||
+    msgContent.videoMessage?.caption ||
+    msgContent.documentMessage?.caption ||
+    msgContent.buttonsResponseMessage?.selectedButtonId ||
+    msgContent.buttonsResponseMessage?.selectedDisplayText ||
+    msgContent.listResponseMessage?.singleSelectReply?.selectedRowId ||
+    msgContent.listResponseMessage?.title ||
+    msgContent.templateButtonReplyMessage?.selectedId ||
+    ''
+  );
+}
+
 class WhatsAppService {
   constructor() {
     this.sock = null;
@@ -32,25 +63,114 @@ class WhatsAppService {
     this.connectedUser = null;
     this.batteryLevel = '100%';
     this.connectedAt = null;
+    this.connectingStartedAt = 0;
     this.isInitializing = false;
     this.reconnectAttempts = 0;
     this.reconnectTimer = null;
     this.manualDisconnect = false;
 
-    // Loop prevention & duplicate delivery guards
+    // Loop prevention, duplicate delivery guards & per-phone concurrency queue
     this.sentMessageIds = new Set();
     this.processedInboundIds = new Set();
+    this.phoneQueues = new Map();
     this.authWriteChain = Promise.resolve();
+    this.watchdogTimer = null;
 
-    // Auto-init safely after boot only outside test mode
+    // Auto-init & 60s connection watchdog safely outside test mode
     if (process.env.NODE_ENV !== 'test' && process.env.DISABLE_WA_AUTO_INIT !== 'true') {
       const bootTimer = setTimeout(() => {
         if (!this.sock && !this.isInitializing) {
           this.initBaileys();
         }
+        this.startConnectionWatchdog();
       }, 1500);
       if (typeof bootTimer.unref === 'function') bootTimer.unref();
     }
+  }
+
+  enqueuePhoneTask(phoneKey, fn) {
+    const key = phoneKey || 'default';
+    const prev = this.phoneQueues.get(key) || Promise.resolve();
+    const next = prev
+      .catch(() => {})
+      .then(() => fn())
+      .catch((err) => {
+        console.warn(`[WhatsApp PhoneQueue Error for ${key}]`, err?.message || err);
+      });
+    this.phoneQueues.set(key, next);
+    next.finally(() => {
+      if (this.phoneQueues.get(key) === next) {
+        this.phoneQueues.delete(key);
+      }
+    });
+    return next;
+  }
+
+  startConnectionWatchdog() {
+    if (this.watchdogTimer || process.env.NODE_ENV === 'test') return;
+    this.watchdogTimer = setInterval(async () => {
+      if (this.manualDisconnect || process.env.NODE_ENV === 'test') return;
+      try {
+        // Recover stuck CONNECTING state (> 90s)
+        if (this.isInitializing && this.connectingStartedAt && Date.now() - this.connectingStartedAt > 90000) {
+          console.warn('⚠️ [WhatsApp Watchdog] Stuck initializing >90s. Resetting socket...');
+          this.isInitializing = false;
+        }
+
+        // If CONNECTED but underlying ws actually closed, force clean reconnect
+        if (this.sessionStatus === 'CONNECTED' && (!this.sock || this.sock?.ws?.isClosed)) {
+          console.warn('⚠️ [WhatsApp Watchdog] Detected closed socket while marked CONNECTED. Reconnecting...');
+          this.sessionStatus = 'RECONNECTING';
+          if (!this.reconnectTimer && !this.isInitializing) {
+            this.initBaileys();
+          }
+          return;
+        }
+
+        // If RECONNECTING or DISCONNECTED while saved creds exist and no timer queued, trigger reconnect
+        if (
+          (this.sessionStatus === 'RECONNECTING' || this.sessionStatus === 'DISCONNECTED') &&
+          !this.reconnectTimer &&
+          !this.isInitializing &&
+          !this.qrCodeData
+        ) {
+          const credRow = await get(`SELECT key FROM whatsapp_auth WHERE key = 'creds'`).catch(() => null);
+          const hasDiskCreds = fs.existsSync(path.join(this.authPath, 'creds.json'));
+          if (credRow || hasDiskCreds) {
+            console.log('🔄 [WhatsApp Watchdog] Saved credentials found while disconnected — restoring connection...');
+            this.initBaileys();
+          }
+        }
+      } catch (e) {}
+    }, 60000);
+    if (typeof this.watchdogTimer.unref === 'function') this.watchdogTimer.unref();
+  }
+
+  async resolveMessageSender(msg) {
+    const rawJid = msg?.key?.remoteJid || '';
+    let resolvedPnJid = msg?.key?.remoteJidAlt || '';
+
+    if (rawJid.endsWith('@lid') && !resolvedPnJid && this.sock?.signalRepository?.lidMapping?.getPNForLID) {
+      try {
+        resolvedPnJid = (await this.sock.signalRepository.lidMapping.getPNForLID(rawJid)) || '';
+      } catch (e) {}
+    }
+
+    const phoneSourceJid = resolvedPnJid && resolvedPnJid.includes('@') ? resolvedPnJid : rawJid;
+    const rawDigits = phoneSourceJid.split('@')[0].split(':')[0].replace(/[^\d]/g, '');
+    const norm = normalizePhoneNumber(rawDigits);
+    const cleanPhone = norm.valid ? norm.normalized : rawDigits;
+    const replyJid = (resolvedPnJid && resolvedPnJid.includes('@') ? resolvedPnJid : rawJid).replace(/^\+/, '');
+    return {
+      rawJid,
+      targetJid: replyJid,
+      cleanPhone,
+      senderPhone: '+' + cleanPhone
+    };
+  }
+
+  unwrapMessageContent(rawMsg) {
+    return unwrapMessageContent(rawMsg, 0);
   }
 
   trackSentMessageId(id) {
@@ -204,6 +324,7 @@ class WhatsAppService {
     }
 
     this.isInitializing = true;
+    this.connectingStartedAt = Date.now();
     this.manualDisconnect = false;
 
     try {
@@ -216,13 +337,14 @@ class WhatsAppService {
       }
 
       const { state, saveCreds } = await this.useSQLiteAuthState();
-      let version;
+      let version = [2, 3000, 1043857760];
       try {
-        const vInfo = await fetchLatestBaileysVersion();
-        version = vInfo.version;
-      } catch (e) {
-        version = [2, 3000, 1043857760];
-      }
+        const vInfo = await Promise.race([
+          fetchLatestBaileysVersion(),
+          new Promise((_, reject) => setTimeout(() => reject(new Error('WA version fetch timeout')), 4000))
+        ]);
+        if (vInfo?.version) version = vInfo.version;
+      } catch (e) {}
 
       console.log(`[Baileys Engine] Initializing WhatsApp Socket (v${version.join('.')})...`);
 
@@ -348,7 +470,7 @@ class WhatsAppService {
         }
       });
 
-      // Handle Incoming WhatsApp Messages (Text, Voice Notes, Prescription Images, Opt-Outs, Admin Commands)
+      // Handle Incoming WhatsApp Messages (Text, Voice Notes, Disappearing Messages, @lid JIDs, Prescription Images, Opt-Outs)
       this.sock.ev.on('messages.upsert', async ({ messages, type }) => {
         if (type !== 'notify' || !Array.isArray(messages)) return;
 
@@ -361,215 +483,30 @@ class WhatsAppService {
             continue;
           }
 
-          const targetJid = rawJid.replace(/^\+/, '');
-          const rawDigits = rawJid.split('@')[0].split(':')[0].replace(/[^\d]/g, '');
-          const norm = normalizePhoneNumber(rawDigits);
-          const cleanPhone = norm.valid ? norm.normalized : rawDigits;
-          const senderPhone = '+' + cleanPhone;
+          const msgContent = unwrapMessageContent(msg.message);
+          if (!msgContent || (msgContent.protocolMessage && !msgContent.conversation && !msgContent.extendedTextMessage && !msgContent.audioMessage && !msgContent.imageMessage)) {
+            continue;
+          }
+
+          const { targetJid, cleanPhone, senderPhone } = await this.resolveMessageSender(msg);
           const hospitalId = process.env.DEFAULT_HOSPITAL_ID || 'hosp_techhanu_001';
 
-          let messageText =
-            msg.message?.conversation ||
-            msg.message?.extendedTextMessage?.text ||
-            msg.message?.imageMessage?.caption ||
-            msg.message?.videoMessage?.caption ||
-            msg.message?.documentMessage?.caption ||
-            msg.message?.buttonsResponseMessage?.selectedButtonId ||
-            msg.message?.listResponseMessage?.singleSelectReply?.selectedRowId ||
-            '';
-
-          // Loop guard for own / manual staff messages
-          if (msg.key.fromMe) {
-            if (msg.key.id && this.sentMessageIds.has(msg.key.id)) {
-              continue; // Bot's own outbound message
-            }
-
-            const ownDigits = (this.sock?.user?.id || '').split(':')[0].split('@')[0].replace(/[^\d]/g, '');
-            const ownNorm = normalizePhoneNumber(ownDigits);
-            const ownClean = ownNorm.valid ? ownNorm.normalized : ownDigits;
-            const trimmedCmd = messageText.trim().toLowerCase();
-
-            // Allow admin self-chat quick diagnostics (#status, #quota, #help)
-            if (ownClean && cleanPhone === ownClean && trimmedCmd.startsWith('#')) {
-              const adminReply = await this.handleAdminSelfCommand(hospitalId, trimmedCmd);
-              if (adminReply) {
-                await this.sendText(targetJid, adminReply, { isAutoReply: true, hospitalId, persist: false });
-              }
-            } else if (messageText.trim()) {
-              // Persist manual staff reply written directly from connected phone
-              await this.recordMessage({
-                hospitalId,
-                senderPhone,
-                recipientPhone: senderPhone,
-                direction: 'outbound',
-                messageText: messageText.trim(),
-                waMessageId: msg.key.id
-              });
-            }
-            continue;
-          }
-
-          const AIService = require('./AIService');
-          const patient = await PatientService.findByPhone(hospitalId, cleanPhone).catch(() => null);
-
-          // Voice Note (Audio Message -> Groq Whisper Transcription)
-          if (msg.message?.audioMessage && !messageText.trim()) {
-            try {
-              const audioBuffer = await downloadMediaMessage(
-                msg,
-                'buffer',
-                {},
-                { logger: pino({ level: 'silent' }), reuploadRequest: this.sock.updateMediaMessage }
-              );
-              const mime = msg.message.audioMessage.mimetype || 'audio/ogg';
-              const transcript = await AIService.transcribeAudioBuffer(audioBuffer, mime);
-              if (transcript) {
-                messageText = transcript;
-              } else {
-                await this.recordMessage({
-                  hospitalId,
-                  patientId: patient?.id,
-                  senderPhone,
-                  direction: 'inbound',
-                  messageType: 'audio',
-                  messageText: '[Voice Note received - transcription unavailable]',
-                  waMessageId: msg.key.id
-                });
-                await this.sendText(
-                  targetJid,
-                  'Namaste ji 🙏 Aapka voice note mila, lekin abhi clear sunai nahi diya. Kripya apna sawal chhote text me likhkar bhejein ya +91 83181 41915 par call karein.',
-                  { isAutoReply: true, hospitalId, patientId: patient?.id }
-                );
-                continue;
-              }
-            } catch (audErr) {
-              console.warn('[WhatsApp Audio Download Error]', audErr.message);
-            }
-          }
-
-          // Prescription / Medical Image (Groq Vision -> Summary & Safe Medical Guardrail)
-          if (msg.message?.imageMessage) {
-            const captionText = messageText.trim();
-            await this.recordMessage({
-              hospitalId,
-              patientId: patient?.id,
+          // Dispatch concurrently per phone (sequential within same phone so session state never races)
+          this.enqueuePhoneTask(cleanPhone, async () => {
+            await this.handleSingleInboundMessage({
+              msg,
+              msgContent,
+              targetJid,
+              cleanPhone,
               senderPhone,
-              direction: 'inbound',
-              messageType: 'image',
-              messageText: captionText ? `[Image] ${captionText}` : '[Image uploaded by patient]',
-              waMessageId: msg.key.id
+              hospitalId
             });
-
-            if (!/^(1|book|appointment)$/i.test(captionText)) {
-              try {
-                const imgBuffer = await downloadMediaMessage(
-                  msg,
-                  'buffer',
-                  {},
-                  { logger: pino({ level: 'silent' }), reuploadRequest: this.sock.updateMediaMessage }
-                );
-                const mime = msg.message.imageMessage.mimetype || 'image/jpeg';
-                const ocrData = await AIService.extractPrescriptionFromImage(imgBuffer, mime, captionText);
-                let imgReply = await AIService.analyzeImageBuffer(imgBuffer, mime, captionText);
-
-                if (ocrData?.medicines?.length > 0 && ocrData.followupDays > 0) {
-                  try {
-                    const FollowupService = require('./FollowupService');
-                    const fol = await FollowupService.scheduleFollowup(hospitalId, {
-                      patientId: patient?.id || null,
-                      patientName: patient?.name || ocrData.patientName || 'WhatsApp Patient',
-                      patientPhone: cleanPhone,
-                      durationDays: ocrData.followupDays,
-                      reason: ocrData.diagnosis ? `Rx OCR: ${ocrData.diagnosis}` : 'Prescription Photo OCR Follow-up',
-                      notes: ocrData.medicines.map((m) => `${m.name} (${m.durationDays}d)`).join(', '),
-                      sendWhatsAppRequest: false
-                    });
-                    imgReply = `${imgReply || ocrData.summary}\n\n📅 *Auto Follow-up Scheduled:* ${fol.followup_date} (${ocrData.followupDays} din baad aapko reminder mil jayega).`;
-                  } catch (folErr) {}
-                }
-
-                imgReply =
-                  imgReply ||
-                  '📸 Aapki photo Vardan Hospital desk par prapt hui hai. Kripya follow-up schedule ke liye din likhein (e.g. "7 din baad") ya reception +91 83181 41915 par sampark karein.';
-
-                await this.sendText(targetJid, imgReply, {
-                  isAutoReply: true,
-                  hospitalId,
-                  patientId: patient?.id
-                });
-                continue;
-              } catch (imgErr) {
-                console.warn('[WhatsApp Image Analysis Warning]', imgErr.message);
-              }
-            }
-          }
-
-          if (!messageText || !messageText.trim()) continue;
-          const cleanText = messageText.trim();
-
-          // Persist inbound message in SQLite + memory
-          await this.recordMessage({
-            hospitalId,
-            patientId: patient?.id,
-            senderPhone,
-            direction: 'inbound',
-            messageText: cleanText,
-            waMessageId: msg.key.id
           });
-
-          // Handle STOP / START Opt-Out Commands First
-          const optOutResult = await this.handleOptOutCommand(hospitalId, cleanPhone, cleanText);
-          if (optOutResult.handled) {
-            if (optOutResult.replyText) {
-              await this.sendText(targetJid, optOutResult.replyText, {
-                isAutoReply: true,
-                hospitalId,
-                patientId: patient?.id
-              });
-            }
-            continue;
-          }
-
-          // Process via ConversationManager (booking, FAQs, AI fallback, handoff)
-          try {
-            const ConversationManager = require('./ConversationManager');
-            const replyText = await ConversationManager.processIncomingMessage(hospitalId, cleanPhone, cleanText);
-
-            if (replyText) {
-              await this.sendText(targetJid, replyText, {
-                isAutoReply: true,
-                hospitalId,
-                patientId: patient?.id
-              });
-            }
-
-            // Optional async push to external n8n workflow (non-blocking)
-            this.notifyN8nInbound({
-              hospitalId,
-              phone: senderPhone,
-              message: cleanText,
-              replyText: replyText || '',
-              waMessageId: msg.key.id
-            }).catch(() => {});
-          } catch (err) {
-            console.error('[Baileys Message Processing Error]', err.message);
-            try {
-              const AlertService = require('./AlertService');
-              AlertService.notifyProblem({
-                module: 'WhatsApp Bot',
-                location: 'WhatsAppService.js -> messages.upsert',
-                severity: 'ERROR',
-                error: err,
-                details: { sender: senderPhone },
-                hospitalId,
-                allowQueue: true
-              }).catch(() => {});
-            } catch (e) {}
-          }
         }
       });
     } catch (err) {
       console.error('[Baileys Init Error]', err);
+      this.sessionStatus = 'RECONNECTING';
       try {
         const AlertService = require('./AlertService');
         AlertService.notifyProblem({
@@ -580,8 +517,248 @@ class WhatsAppService {
           allowQueue: true
         }).catch(() => {});
       } catch (e) {}
+      if (!this.manualDisconnect && process.env.NODE_ENV !== 'test' && !this.reconnectTimer) {
+        const delayMs = Math.min(30000, 3000 * Math.pow(2, Math.min(this.reconnectAttempts++, 4)));
+        console.log(`🔄 [Baileys Engine] Scheduling retry after init error in ${delayMs}ms...`);
+        this.reconnectTimer = setTimeout(() => {
+          this.reconnectTimer = null;
+          this.initBaileys();
+        }, delayMs);
+        if (typeof this.reconnectTimer.unref === 'function') this.reconnectTimer.unref();
+      }
     } finally {
       this.isInitializing = false;
+    }
+  }
+
+  /**
+   * Isolated handler for a single incoming WhatsApp message (used by live Baileys socket and unit tests)
+   */
+  async handleSingleInboundMessage({ msg, msgContent, targetJid, cleanPhone, senderPhone, hospitalId }) {
+    let messageText = extractMessageText(msgContent);
+    const isFromMe = Boolean(msg.key?.fromMe);
+
+    // Loop guard for own / manual staff messages
+    if (isFromMe) {
+      if (msg.key?.id && this.sentMessageIds.has(msg.key.id)) {
+        return; // Bot's own outbound message
+      }
+
+      const ownDigits = (this.sock?.user?.id || '').split(':')[0].split('@')[0].replace(/[^\d]/g, '');
+      const ownNorm = normalizePhoneNumber(ownDigits);
+      const ownClean = ownNorm.valid ? ownNorm.normalized : ownDigits;
+      const trimmedCmd = messageText.trim().toLowerCase();
+
+      if (ownClean && cleanPhone === ownClean && trimmedCmd.startsWith('#')) {
+        const adminReply = await this.handleAdminSelfCommand(hospitalId, trimmedCmd);
+        if (adminReply) {
+          await this.sendText(targetJid, adminReply, { isAutoReply: true, hospitalId, persist: false });
+        }
+      } else if (messageText.trim()) {
+        await this.recordMessage({
+          hospitalId,
+          senderPhone,
+          recipientPhone: senderPhone,
+          direction: 'outbound',
+          messageText: messageText.trim(),
+          waMessageId: msg.key?.id
+        });
+      }
+      return;
+    }
+
+    const AIService = require('./AIService');
+    const patient = await PatientService.findByPhone(hospitalId, cleanPhone).catch(() => null);
+
+    // Voice Note (Audio / PTT Message -> Download w/ retry + Whisper / Gemini Transcription)
+    let isAudioMessage = false;
+    if (msgContent?.audioMessage && !messageText.trim()) {
+      isAudioMessage = true;
+      let audioBuffer = null;
+      let downloadErrMsg = null;
+
+      for (let dlAttempt = 0; dlAttempt < 2; dlAttempt++) {
+        try {
+          audioBuffer = await downloadMediaMessage(
+            msg,
+            'buffer',
+            {},
+            { logger: pino({ level: 'silent' }), reuploadRequest: this.sock?.updateMediaMessage }
+          );
+          if (audioBuffer && audioBuffer.length > 0) break;
+        } catch (dlErr) {
+          downloadErrMsg = dlErr?.message || 'Download error';
+          await new Promise((r) => setTimeout(r, 700));
+        }
+      }
+
+      if (!audioBuffer || audioBuffer.length === 0) {
+        console.warn('[WhatsApp Audio Download Failed]', downloadErrMsg);
+        await this.recordMessage({
+          hospitalId,
+          patientId: patient?.id,
+          senderPhone,
+          direction: 'inbound',
+          messageType: 'audio',
+          messageText: '[Voice Note received - media download failed]',
+          waMessageId: msg.key?.id
+        });
+        await this.sendText(
+          targetJid,
+          'Namaste ji 🙏 Aapka voice note download karne me network samasya aayi. Kripya apna sawal chhote text me likhkar bhejein ya +91 83181 41915 par call karein.',
+          { isAutoReply: true, hospitalId, patientId: patient?.id, isAudioMessage: true }
+        );
+        return;
+      }
+
+      const mime = msgContent.audioMessage.mimetype || 'audio/ogg; codecs=opus';
+      const transcript = await AIService.transcribeAudioBuffer(audioBuffer, mime);
+      if (transcript) {
+        messageText = transcript;
+      } else {
+        await this.recordMessage({
+          hospitalId,
+          patientId: patient?.id,
+          senderPhone,
+          direction: 'inbound',
+          messageType: 'audio',
+          messageText: '[Voice Note received - transcription unavailable]',
+          waMessageId: msg.key?.id
+        });
+        await this.sendText(
+          targetJid,
+          'Namaste ji 🙏 Aapka voice note mila, lekin abhi clear sunai nahi diya. Kripya apna sawal chhote text me likhkar bhejein ya +91 83181 41915 par call karein.',
+          { isAutoReply: true, hospitalId, patientId: patient?.id, isAudioMessage: true }
+        );
+        return;
+      }
+    }
+
+    // Prescription / Medical Image (Groq Vision -> Summary & Safe Medical Guardrail)
+    if (msgContent?.imageMessage) {
+      const captionText = messageText.trim();
+      await this.recordMessage({
+        hospitalId,
+        patientId: patient?.id,
+        senderPhone,
+        direction: 'inbound',
+        messageType: 'image',
+        messageText: captionText ? `[Image] ${captionText}` : '[Image uploaded by patient]',
+        waMessageId: msg.key?.id
+      });
+
+      if (!/^(1|book|appointment)$/i.test(captionText)) {
+        try {
+          const imgBuffer = await downloadMediaMessage(
+            msg,
+            'buffer',
+            {},
+            { logger: pino({ level: 'silent' }), reuploadRequest: this.sock?.updateMediaMessage }
+          );
+          const mime = msgContent.imageMessage.mimetype || 'image/jpeg';
+          const ocrData = await AIService.extractPrescriptionFromImage(imgBuffer, mime, captionText);
+          let imgReply = await AIService.analyzeImageBuffer(imgBuffer, mime, captionText);
+
+          if (ocrData?.medicines?.length > 0 && ocrData.followupDays > 0) {
+            try {
+              const FollowupService = require('./FollowupService');
+              const fol = await FollowupService.scheduleFollowup(hospitalId, {
+                patientId: patient?.id || null,
+                patientName: patient?.name || ocrData.patientName || 'WhatsApp Patient',
+                patientPhone: cleanPhone,
+                durationDays: ocrData.followupDays,
+                reason: ocrData.diagnosis ? `Rx OCR: ${ocrData.diagnosis}` : 'Prescription Photo OCR Follow-up',
+                notes: ocrData.medicines.map((m) => `${m.name} (${m.durationDays}d)`).join(', '),
+                sendWhatsAppRequest: false
+              });
+              imgReply = `${imgReply || ocrData.summary}\n\n📅 *Auto Follow-up Scheduled:* ${fol.followup_date} (${ocrData.followupDays} din baad aapko reminder mil jayega).`;
+            } catch (folErr) {}
+          }
+
+          imgReply =
+            imgReply ||
+            '📸 Aapki photo Vardan Hospital desk par prapt hui hai. Kripya follow-up schedule ke liye din likhein (e.g. "7 din baad") ya reception +91 83181 41915 par sampark karein.';
+
+          await this.sendText(targetJid, imgReply, {
+            isAutoReply: true,
+            hospitalId,
+            patientId: patient?.id
+          });
+          return;
+        } catch (imgErr) {
+          console.warn('[WhatsApp Image Analysis Warning]', imgErr.message);
+        }
+      }
+    }
+
+    if (!messageText || !messageText.trim()) return;
+    const cleanText = messageText.trim();
+
+    // Persist inbound message in SQLite + memory
+    await this.recordMessage({
+      hospitalId,
+      patientId: patient?.id,
+      senderPhone,
+      direction: 'inbound',
+      messageType: isAudioMessage ? 'audio' : 'text',
+      messageText: isAudioMessage ? `[Voice Note] ${cleanText}` : cleanText,
+      waMessageId: msg.key?.id
+    });
+
+    // Handle STOP / START Opt-Out Commands First
+    const optOutResult = await this.handleOptOutCommand(hospitalId, cleanPhone, cleanText);
+    if (optOutResult.handled) {
+      if (optOutResult.replyText) {
+        await this.sendText(targetJid, optOutResult.replyText, {
+          isAutoReply: true,
+          hospitalId,
+          patientId: patient?.id
+        });
+      }
+      return;
+    }
+
+    // Process via ConversationManager (booking, symptoms, FAQs, AI fallback, handoff)
+    try {
+      const ConversationManager = require('./ConversationManager');
+      const replyText = await ConversationManager.processIncomingMessage(hospitalId, cleanPhone, cleanText);
+
+      if (replyText) {
+        await this.sendText(targetJid, replyText, {
+          isAutoReply: true,
+          hospitalId,
+          patientId: patient?.id,
+          isAudioMessage
+        });
+      }
+
+      // Optional async push to external n8n workflow (non-blocking)
+      this.notifyN8nInbound({
+        hospitalId,
+        phone: senderPhone,
+        message: cleanText,
+        replyText: replyText || '',
+        waMessageId: msg.key?.id
+      }).catch(() => {});
+    } catch (err) {
+      console.error('[Baileys Message Processing Error]', err.message);
+      await this.sendText(
+        targetJid,
+        'Namaste ji! Vardan Hospital Assistant me technical samasya aayi. Kripya *1* dabakar appointment book karein ya +91 83181 41915 par call karein.',
+        { isAutoReply: true, hospitalId, patientId: patient?.id }
+      ).catch(() => {});
+      try {
+        const AlertService = require('./AlertService');
+        AlertService.notifyProblem({
+          module: 'WhatsApp Bot',
+          location: 'WhatsAppService.js -> handleSingleInboundMessage',
+          severity: 'ERROR',
+          error: err,
+          details: { sender: senderPhone },
+          hospitalId,
+          allowQueue: true
+        }).catch(() => {});
+      } catch (e) {}
     }
   }
 
@@ -889,7 +1066,7 @@ class WhatsAppService {
     let pending = [];
     try {
       pending = await all(
-        `SELECT * FROM wa_outbound_queue WHERE hospital_id = ? AND status = 'pending' AND attempts < max_attempts ORDER BY created_at ASC LIMIT 10`,
+        `SELECT * FROM wa_outbound_queue WHERE hospital_id = ? AND status = 'pending' AND attempts < max_attempts ORDER BY created_at ASC LIMIT 50`,
         [hospitalId]
       );
     } catch (e) {}
@@ -1143,10 +1320,15 @@ class WhatsAppService {
       if (this.sock && this.sessionStatus === 'CONNECTED') {
         if (!options.skipPresence) {
           try {
-            await this.sock.presenceSubscribe(jid);
-            await this.sock.sendPresenceUpdate('composing', jid);
-            await new Promise((r) => setTimeout(r, Number(options.typingMs ?? 450)));
-            await this.sock.sendPresenceUpdate('paused', jid);
+            await Promise.race([
+              (async () => {
+                await this.sock.presenceSubscribe(jid);
+                await this.sock.sendPresenceUpdate('composing', jid);
+                await new Promise((r) => setTimeout(r, Math.min(450, Number(options.typingMs ?? 300))));
+                await this.sock.sendPresenceUpdate('paused', jid);
+              })(),
+              new Promise((resolve) => setTimeout(resolve, 1200))
+            ]);
           } catch (presErr) {}
         }
 
@@ -1182,7 +1364,10 @@ class WhatsAppService {
               await this.sendAudio(jid, tts.buffer, {
                 hospitalId,
                 patientId: options.patientId || null,
-                ptt: true,
+                mimeType: tts.mimeType,
+                ptt: Boolean(tts.isOggOpus),
+                seconds: tts.seconds,
+                waveform: tts.waveform,
                 summaryText: tts.summaryText,
                 persist: false
               });
@@ -1211,6 +1396,27 @@ class WhatsAppService {
       }
     } catch (err) {
       console.error('[Baileys Send Error]', err.message);
+      let queuedId = null;
+      const errLower = String(err.message || '').toLowerCase();
+      const isConnError = errLower.includes('closed') || errLower.includes('timed out') || errLower.includes('not open') || errLower.includes('stream');
+      if (isConnError && options.queueIfDisconnected !== false) {
+        const cleanDigitsOnly = String(recipient || '').split('@')[0].split(':')[0].replace(/[^\d]/g, '');
+        queuedId = await this.queueOutboundMessage({
+          hospitalId,
+          recipientPhone: cleanDigitsOnly,
+          messageText: text,
+          source: options.isBroadcast ? 'broadcast' : options.isReminder ? 'reminder' : 'system',
+          lastError: err.message
+        }).catch(() => null);
+        if (!this.manualDisconnect && process.env.NODE_ENV !== 'test' && !this.reconnectTimer && !this.isInitializing) {
+          this.sessionStatus = 'RECONNECTING';
+          this.reconnectTimer = setTimeout(() => {
+            this.reconnectTimer = null;
+            this.initBaileys();
+          }, 2000);
+          if (typeof this.reconnectTimer.unref === 'function') this.reconnectTimer.unref();
+        }
+      }
       try {
         const AlertService = require('./AlertService');
         if (!AlertService.isRecipientAlertPhone(recipient)) {
@@ -1225,12 +1431,12 @@ class WhatsAppService {
           }).catch(() => {});
         }
       } catch (e) {}
-      return { success: false, status: 'failed', error: err.message };
+      return { success: false, queued: Boolean(queuedId), status: queuedId ? 'queued' : 'failed', error: err.message };
     }
   }
 
   /**
-   * Send WhatsApp Voice Note (PTT Audio)
+   * Send WhatsApp Voice Note (auto-selects PTT only when genuine OGG Opus, else playable audio card)
    */
   async sendAudio(recipient, audioBuffer, options = {}) {
     const hospitalId = options.hospitalId || 'hosp_techhanu_001';
@@ -1238,23 +1444,21 @@ class WhatsAppService {
       return { success: false, status: 'invalid_audio', error: 'Audio buffer is required' };
     }
     try {
-      let jid = String(recipient || '').trim().replace(/^\+/, '');
-      let cleanPhone = jid.split('@')[0].split(':')[0].replace(/[^\d]/g, '');
-      if (!jid.includes('@')) {
-        const norm = normalizePhoneNumber(jid);
-        cleanPhone = norm.valid ? norm.normalized : cleanPhone;
-        jid = `${cleanPhone}@s.whatsapp.net`;
-      } else {
-        const norm = normalizePhoneNumber(cleanPhone);
-        if (norm.valid) cleanPhone = norm.normalized;
-      }
+      const { jid, cleanPhone } = this.resolveRecipient(recipient);
+      const isOggMagic = audioBuffer.length >= 4 && audioBuffer.subarray(0, 4).toString('ascii') === 'OggS';
+      const resolvedMime = isOggMagic ? 'audio/ogg; codecs=opus' : (options.mimeType || 'audio/mpeg');
+      // Critical WhatsApp PTT requirement: ptt:true MUST be OGG/Opus; sending MP3 with ptt:true fails/freezes on mobile!
+      const usePtt = isOggMagic ? (options.ptt !== false) : false;
 
       if (this.sock && this.sessionStatus === 'CONNECTED') {
-        const result = await this.sock.sendMessage(jid, {
+        const audioMsgPayload = {
           audio: audioBuffer,
-          mimetype: options.mimeType || 'audio/mpeg',
-          ptt: options.ptt !== false
-        });
+          mimetype: resolvedMime,
+          ptt: usePtt,
+          ...(options.seconds ? { seconds: Number(options.seconds) } : {}),
+          ...(usePtt && options.waveform ? { waveform: options.waveform } : {})
+        };
+        const result = await this.sock.sendMessage(jid, audioMsgPayload);
         const messageId = result?.key?.id || 'aud_' + Date.now();
         this.trackSentMessageId(messageId);
 
@@ -1271,7 +1475,7 @@ class WhatsAppService {
             status: 'sent'
           });
         }
-        return { success: true, messageId, status: 'sent' };
+        return { success: true, messageId, status: 'sent', ptt: usePtt, mimeType: resolvedMime };
       }
 
       return { success: false, status: 'disconnected', error: 'WhatsApp not connected for audio note' };

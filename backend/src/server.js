@@ -185,13 +185,15 @@ const https = require('https');
 
 function startCloudKeepAlivePing(port) {
   if (process.env.NODE_ENV === 'test') return;
-  const pingUrl = process.env.RENDER_EXTERNAL_URL || `http://localhost:${port}/api/health-check`;
+  const externalBase = process.env.RENDER_EXTERNAL_URL ? process.env.RENDER_EXTERNAL_URL.replace(/\/+$/, '') : '';
+  const pingUrl = externalBase ? `${externalBase}/api/health-check` : `http://localhost:${port}/api/health-check`;
   console.log(`📡 [24x7 Cloud KeepAlive] Anti-Sleep Guard active for: ${pingUrl}`);
   
   const timer = setInterval(() => {
     try {
       const client = pingUrl.startsWith('https') ? https : http;
       client.get(pingUrl, (res) => {
+        res.resume(); // Drain response stream cleanly to prevent socket leak
         console.log(`💓 [24x7 KeepAlive Ping] Cloud Server online & active (Status: ${res.statusCode})`);
       }).on('error', () => {
         // Silently handle transient network warnings

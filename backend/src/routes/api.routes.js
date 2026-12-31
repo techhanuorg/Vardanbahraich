@@ -25,7 +25,10 @@ function loginRateLimiter(req, res, next) {
   next();
 }
 
-// Public Auth, Webhooks, Diagnostics & Support Redirect
+// Public Auth, Webhooks, Health Ping, Diagnostics & Support Redirect
+router.get('/health-check', (_req, res) => {
+  res.json({ status: 'ok', timestamp: new Date().toISOString() });
+});
 router.get('/db-diagnostics', controller.getDbDiagnostics);
 router.post('/auth/login', loginRateLimiter, controller.login);
 router.post('/webhooks/openwa', validateWebhook, webhookController.handleWhatsAppWebhook);

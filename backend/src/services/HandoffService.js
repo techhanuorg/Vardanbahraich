@@ -115,11 +115,14 @@ class HandoffService {
   }
 
   /**
-   * Check whether a phone has an active unresolved handoff
+   * Check whether a phone has an active unresolved handoff (auto-expires stale handoffs > HANDOFF_AUTO_EXPIRE_HOURS so returning patients aren't muted permanently)
    */
   async hasActiveHandoff(hospitalId, phone) {
     const cleanPhone = cleanDigits(phone);
     if (!cleanPhone) return null;
+    const expireHours = Number(process.env.HANDOFF_AUTO_EXPIRE_HOURS || 6);
+    const maxAgeMs = expireHours * 3600 * 1000;
+    const nowMs = Date.now();
 
     try {
       const rows = await all(
@@ -127,12 +130,29 @@ class HandoffService {
         [hospitalId]
       );
       const match = rows.find((h) => cleanDigits(h.phone) === cleanPhone);
-      if (match) return match;
+      if (match) {
+        const createdMs = new Date(match.created_at).getTime();
+        if (!Number.isNaN(createdMs) && nowMs - createdMs > maxAgeMs) {
+          await this.resolveHandoff(hospitalId, match.id, cleanPhone);
+          return null;
+        }
+        return match;
+      }
     } catch (e) {}
 
-    return mockDb.human_handoffs.find(
+    const memMatch = mockDb.human_handoffs.find(
       (h) => h.hospital_id === hospitalId && h.status !== 'resolved' && cleanDigits(h.phone) === cleanPhone
-    ) || null;
+    );
+    if (memMatch) {
+      const createdMs = new Date(memMatch.created_at).getTime();
+      if (!Number.isNaN(createdMs) && nowMs - createdMs > maxAgeMs) {
+        memMatch.status = 'resolved';
+        memMatch.resolved_at = new Date().toISOString();
+        return null;
+      }
+      return memMatch;
+    }
+    return null;
   }
 
   /**

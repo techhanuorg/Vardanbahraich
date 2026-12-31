@@ -269,23 +269,21 @@ class ConversationManager {
     }
 
     // -------------------------------------------------------------
-    // 4. MEDICAL ADVICE SAFETY GUARDRAIL
+    // 4. MEDICAL ADVICE SAFETY GUARDRAIL (Do not silence future bot turns)
     // -------------------------------------------------------------
     const medicalAdviceKeywords = ['konsi dawa khau', 'prescribe', 'diagnose', 'dawa batao', 'treatment batao', 'tablet name'];
     if (medicalAdviceKeywords.some((kw) => input.includes(kw))) {
-      await HandoffService.triggerHandoff(hospitalId, {
-        patientId: existingPatient?.id || null,
-        phone: cleanPhone,
-        reason: 'Medical prescription advice request'
-      });
-      return `Namaste. Hum ek prashasnik (administrative) hospital assistant hain. Chikitsakiy salah ya prescription ke liye kripya doctor se consult karein.\n\nVardan Hospital Receptionist ko soochit kar diya gaya hai. Baat karne ke liye prateeksha karein.`;
+      return `Namaste. Hum ek prashasnik (administrative) hospital assistant hain. Chikitsakiy salah ya prescription ke liye kripya doctor se OPD checkup ke dauran consult karein.\n\nDoctor Appointment book karne ke liye *1* reply karein ya reception par call karein: *+91 83181 41915*`;
     }
 
     // -------------------------------------------------------------
     // 5. HUMAN RECEPTIONIST HANDOFF REQUEST
     // -------------------------------------------------------------
-    const handoffKeywords = ['receptionist', 'reception', 'human', 'staff', 'baat karni hai', 'call', 'agent', 'manager', 'shikayat'];
-    if (handoffKeywords.some((kw) => input.includes(kw)) || (state.step === 'IDLE' && input === '5')) {
+    const explicitHandoff =
+      (state.step === 'IDLE' && input === '5') ||
+      /\b(receptionist|human|staff|agent|manager|shikayat)\b/i.test(input) ||
+      /baat\s+karni\s+hai|call\s*(karo|karein|back|me)\b/i.test(input);
+    if (explicitHandoff) {
       await HandoffService.triggerHandoff(hospitalId, {
         patientId: existingPatient?.id || null,
         phone: cleanPhone,

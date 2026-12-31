@@ -603,7 +603,7 @@ CRITICAL NO-HALLUCINATION & MEDICAL SAFETY RULE:
               'Authorization': `Bearer ${apiKey}`,
               'Content-Type': 'application/json'
             },
-            timeout: 6000
+            timeout: 10000
           }
         );
 
@@ -612,32 +612,37 @@ CRITICAL NO-HALLUCINATION & MEDICAL SAFETY RULE:
           return content.trim();
         }
       } catch (err) {
-        // Rate limit or transient error: try next key or fallback provider
+        console.warn('[AIService.callGroq Warning]', err.response?.status || err.message);
       }
     }
     return null;
   }
 
   async transcribeAudioBuffer(audioBuffer, mimeType = 'audio/ogg') {
-    if (!audioBuffer || this.groqKeyPool.length === 0) return null;
+    if (!audioBuffer || audioBuffer.length === 0) return null;
 
-    const ext = mimeType.includes('mp4') || mimeType.includes('m4a')
+    const rawMime = String(mimeType || 'audio/ogg').toLowerCase();
+    const baseMime = rawMime.split(';')[0].trim() || 'audio/ogg';
+
+    const ext = baseMime.includes('mp4') || baseMime.includes('m4a')
       ? 'm4a'
-      : mimeType.includes('mpeg') || mimeType.includes('mp3')
+      : baseMime.includes('mpeg') || baseMime.includes('mp3')
       ? 'mp3'
-      : mimeType.includes('wav')
+      : baseMime.includes('wav')
       ? 'wav'
-      : mimeType.includes('webm')
+      : baseMime.includes('webm')
       ? 'webm'
       : 'ogg';
 
-    for (let attempt = 0; attempt < Math.min(this.groqKeyPool.length, 3); attempt++) {
+    // 1. Primary: Groq Whisper Large-v3 (supports long 30s-120s voice notes with 30s timeout)
+    const groqAttempts = Math.min(this.groqKeyPool.length, 6);
+    for (let attempt = 0; attempt < groqAttempts; attempt++) {
       const apiKey = this.getGroqApiKey();
       if (!apiKey) continue;
 
       try {
         const form = new FormData();
-        const blob = new Blob([audioBuffer], { type: mimeType || 'audio/ogg' });
+        const blob = new Blob([audioBuffer], { type: baseMime });
         form.append('file', blob, `voice_note.${ext}`);
         form.append('model', this.groqWhisperModel);
         form.append('temperature', '0');
@@ -646,7 +651,7 @@ CRITICAL NO-HALLUCINATION & MEDICAL SAFETY RULE:
           method: 'POST',
           headers: { 'Authorization': `Bearer ${apiKey}` },
           body: form,
-          signal: AbortSignal.timeout(12000)
+          signal: AbortSignal.timeout(30000)
         });
 
         if (response.ok) {
@@ -654,11 +659,62 @@ CRITICAL NO-HALLUCINATION & MEDICAL SAFETY RULE:
           if (data && data.text && data.text.trim()) {
             return data.text.trim();
           }
+        } else {
+          const errTxt = await response.text().catch(() => '');
+          console.warn(`[AIService.transcribeAudioBuffer Groq HTTP ${response.status}]`, errTxt.slice(0, 150));
         }
       } catch (err) {
-        // Try next key on failure
+        console.warn('[AIService.transcribeAudioBuffer Groq Error]', err.message);
       }
     }
+
+    // 2. Fallback: Gemini Native Multimodal Audio Transcription (when Groq keys unavailable or failed)
+    const geminiAttempts = Math.min(this.geminiKeyPool.length, 4);
+    if (geminiAttempts > 0) {
+      const audioBase64 = Buffer.isBuffer(audioBuffer)
+        ? audioBuffer.toString('base64')
+        : Buffer.from(audioBuffer).toString('base64');
+      const geminiMime = baseMime === 'application/ogg' ? 'audio/ogg' : baseMime;
+
+      for (let attempt = 0; attempt < geminiAttempts; attempt++) {
+        const apiKey = this.getGeminiApiKey();
+        if (!apiKey) continue;
+
+        try {
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`;
+          const res = await axios.post(
+            url,
+            {
+              contents: [
+                {
+                  role: 'user',
+                  parts: [
+                    {
+                      text: 'Transcribe this hospital patient voice message accurately word-for-word in its spoken language (Hindi, Hinglish, or English). Output ONLY the plain transcript text, with no quotes or explanation.'
+                    },
+                    {
+                      inline_data: {
+                        mime_type: geminiMime,
+                        data: audioBase64
+                      }
+                    }
+                  ]
+                }
+              ],
+              generationConfig: { temperature: 0.1, maxOutputTokens: 400 }
+            },
+            { headers: { 'Content-Type': 'application/json' }, timeout: 25000 }
+          );
+          const text = res.data?.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (text && text.trim()) {
+            return text.trim();
+          }
+        } catch (err) {
+          console.warn('[AIService.transcribeAudioBuffer Gemini Warning]', err.response?.status || err.message);
+        }
+      }
+    }
+
     return null;
   }
 
@@ -921,7 +977,7 @@ Respond ONLY with valid JSON matching this schema (no markdown fences):
           },
           {
             headers: { 'Content-Type': 'application/json' },
-            timeout: 8000
+            timeout: 11000
           }
         );
 
@@ -930,7 +986,7 @@ Respond ONLY with valid JSON matching this schema (no markdown fences):
           return text.trim();
         }
       } catch (err) {
-        // Fallback to next key or OpenRouter
+        console.warn('[AIService.callGemini Warning]', err.response?.status || err.message);
       }
     }
     return null;
@@ -969,7 +1025,7 @@ Respond ONLY with valid JSON matching this schema (no markdown fences):
                 'X-Title': 'Vardan Hospital WhatsApp',
                 'Content-Type': 'application/json'
               },
-              timeout: 4500 // Quick 4.5s timeout prevents any user hang
+              timeout: 7000
             }
           );
 
@@ -978,7 +1034,7 @@ Respond ONLY with valid JSON matching this schema (no markdown fences):
             return content.trim();
           }
         } catch (err) {
-          // If 429 rate limit or error, quickly try next
+          console.warn('[AIService.callOpenRouter Warning]', err.response?.status || err.message);
         }
       }
     }

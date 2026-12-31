@@ -181,7 +181,10 @@ class PrescriptionService {
         voiceResult = await WhatsAppService.sendAudio(rx.patient_phone, tts.buffer, {
           hospitalId,
           patientId: rx.patient_id,
-          ptt: true,
+          mimeType: tts.mimeType,
+          ptt: Boolean(tts.isOggOpus),
+          seconds: tts.seconds,
+          waveform: tts.waveform,
           summaryText: tts.summaryText
         });
       }

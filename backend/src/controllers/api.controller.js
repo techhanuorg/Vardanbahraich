@@ -142,7 +142,10 @@ async function sendWhatsAppVoiceNote(req, res) {
     const result = await WhatsAppService.sendAudio(phone, tts.buffer, {
       hospitalId: req.hospitalId,
       patientId,
-      ptt: true,
+      mimeType: tts.mimeType,
+      ptt: Boolean(tts.isOggOpus),
+      seconds: tts.seconds,
+      waveform: tts.waveform,
       summaryText: tts.summaryText
     });
     await AuditService.logAction(req.hospitalId, {
