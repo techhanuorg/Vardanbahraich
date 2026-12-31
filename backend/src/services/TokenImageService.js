@@ -1,5 +1,4 @@
 const { Resvg } = require('@resvg/resvg-js');
-const QRCode = require('qrcode');
 const path = require('path');
 
 let BUNDLED_FONT_FILES = [];
@@ -114,26 +113,6 @@ class TokenImageService {
     const tokenFontSize = tokenLabel.length > 9 ? 28 : tokenLabel.length > 8 ? 33 : 38;
     const patientFontSize = displayPatient.length > 24 ? 22 : 26;
 
-    // Build real scannable QR verification SVG embedded natively
-    let qrInnerSvg = '';
-    try {
-      const qrPayload = `VARDAN HOSPITAL BAHRAICH|${tokenLabel}|REF:${displayCode}|PATIENT:${cleanPatient}|DOCTOR:${doctorName}|DATE:${rawDate}|TIME:${displayTime}`;
-      const rawQrSvg = await QRCode.toString(qrPayload, {
-        type: 'svg',
-        margin: 1,
-        width: 102,
-        color: { dark: '#0f172a', light: '#ffffff' }
-      });
-      const vbMatch = rawQrSvg.match(/viewBox="([^"]+)"/i);
-      const innerMatch = rawQrSvg.match(/<svg[^>]*>([\s\S]*?)<\/svg>/i);
-      if (innerMatch) {
-        const vb = vbMatch ? vbMatch[1] : '0 0 41 41';
-        qrInnerSvg = `<svg x="633" y="294" width="96" height="96" viewBox="${escapeXml(vb)}">${innerMatch[1]}</svg>`;
-      }
-    } catch (qrErr) {
-      qrInnerSvg = '';
-    }
-
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="520" viewBox="0 0 800 520">
   <defs>
     <linearGradient id="headerGrad" x1="0%" y1="0%" x2="100%" y2="0%">
@@ -199,24 +178,19 @@ class TokenImageService {
   <circle cx="778" cy="274" r="10" fill="#e8eef5"/>
 
   <!-- Lower Section Box 1: Doctor & Department -->
-  <rect x="48" y="290" width="322" height="132" rx="12" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.5"/>
-  <text x="66" y="314" font-family="DejaVu Sans" font-size="11" font-weight="bold" fill="#64748b">CONSULTING DOCTOR</text>
-  <text x="66" y="344" font-family="DejaVu Sans" font-size="20" font-weight="bold" fill="#0b3b66">${escapeXml(displayDoctor)}</text>
-  <text x="66" y="368" font-family="DejaVu Sans" font-size="13" fill="#475569">${escapeXml(displayDept)}</text>
-  <rect x="66" y="384" width="218" height="24" rx="5" fill="#e0f2fe" stroke="#bae6fd" stroke-width="1"/>
-  <text x="175" y="400" text-anchor="middle" font-family="DejaVu Sans" font-size="11" font-weight="bold" fill="#0369a1">Vardan OPD Desk • Priority Pass</text>
+  <rect x="48" y="290" width="364" height="132" rx="12" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.5"/>
+  <text x="68" y="315" font-family="DejaVu Sans" font-size="11" font-weight="bold" fill="#64748b">CONSULTING DOCTOR</text>
+  <text x="68" y="347" font-family="DejaVu Sans" font-size="22" font-weight="bold" fill="#0b3b66">${escapeXml(truncateText(doctorName || 'Consultant Doctor', 26))}</text>
+  <text x="68" y="373" font-family="DejaVu Sans" font-size="13.5" fill="#475569">${escapeXml(truncateText(department || 'General Medicine', 36))}</text>
+  <rect x="68" y="388" width="234" height="24" rx="5" fill="#e0f2fe" stroke="#bae6fd" stroke-width="1"/>
+  <text x="185" y="404" text-anchor="middle" font-family="DejaVu Sans" font-size="11" font-weight="bold" fill="#0369a1">Vardan OPD Desk • Priority Pass</text>
 
   <!-- Lower Section Box 2: Date & Time -->
-  <rect x="384" y="290" width="214" height="132" rx="12" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.5"/>
-  <text x="402" y="314" font-family="DejaVu Sans" font-size="11" font-weight="bold" fill="#64748b">DATE &amp; REPORTING TIME</text>
-  <text x="402" y="346" font-family="DejaVu Sans" font-size="19" font-weight="bold" fill="#0f172a">${escapeXml(displayDate)}</text>
-  <text x="402" y="378" font-family="DejaVu Sans" font-size="20" font-weight="bold" fill="#059669">${escapeXml(displayTime)}</text>
-  <text x="402" y="404" font-family="DejaVu Sans" font-size="11" fill="#64748b">Timezone: Asia/Kolkata (IST)</text>
-
-  <!-- Lower Section Box 3: QR Verification Stamp -->
-  <rect x="612" y="290" width="140" height="132" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
-  ${qrInnerSvg}
-  <text x="682" y="410" text-anchor="middle" font-family="DejaVu Sans" font-size="10" font-weight="bold" fill="#475569">SCAN AT RECEPTION</text>
+  <rect x="428" y="290" width="324" height="132" rx="12" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.5"/>
+  <text x="448" y="315" font-family="DejaVu Sans" font-size="11" font-weight="bold" fill="#64748b">DATE &amp; REPORTING TIME</text>
+  <text x="448" y="348" font-family="DejaVu Sans" font-size="21" font-weight="bold" fill="#0f172a">${escapeXml(displayDate)} (IST)</text>
+  <text x="448" y="380" font-family="DejaVu Sans" font-size="21" font-weight="bold" fill="#059669">${escapeXml(displayTime)}</text>
+  <text x="448" y="406" font-family="DejaVu Sans" font-size="11.5" fill="#64748b">Reception Helpline: +91 83181 41915</text>
 
   <!-- Branded Footer Strip -->
   <path d="M 22 440 L 778 440 L 778 482 Q 778 500 760 500 L 40 500 Q 22 500 22 482 Z" fill="#eff6ff"/>
