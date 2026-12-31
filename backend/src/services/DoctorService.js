@@ -118,6 +118,15 @@ class DoctorService {
           doctorData.status || 'active'
         ]
       );
+      // Clear manual_clears.doctors flag if staff manually adds a doctor
+      try {
+        const hRow = await get('SELECT settings FROM hospitals WHERE id = ?', [hId]);
+        const s = safeJsonParse(hRow?.settings, {});
+        if (s?.manual_clears?.doctors) {
+          s.manual_clears.doctors = false;
+          await run('UPDATE hospitals SET settings = ? WHERE id = ?', [JSON.stringify(s), hId]);
+        }
+      } catch (e) {}
       syncTable('doctors');
     } catch (err) {
       console.error('[DoctorService.createDoctor SQLite Insert Error]', err);
@@ -213,6 +222,16 @@ class DoctorService {
   async deleteDoctor(hospitalId, doctorId) {
     try {
       const res = await run('DELETE FROM doctors WHERE hospital_id = ? AND id = ?', [hospitalId, doctorId]);
+      // If admin manually deleted remaining doctors, persist flag so bootstrap won't auto-reseed them
+      const rem = await get('SELECT count(*) as cnt FROM doctors WHERE hospital_id = ?', [hospitalId]).catch(() => null);
+      if (rem && Number(rem.cnt) === 0) {
+        try {
+          const hRow = await get('SELECT settings FROM hospitals WHERE id = ?', [hospitalId]);
+          const s = safeJsonParse(hRow?.settings, {});
+          s.manual_clears = { ...(s.manual_clears || {}), doctors: true };
+          await run('UPDATE hospitals SET settings = ? WHERE id = ?', [JSON.stringify(s), hospitalId]);
+        } catch (e) {}
+      }
       syncTable('doctors');
       return res.changes > 0;
     } catch (err) {

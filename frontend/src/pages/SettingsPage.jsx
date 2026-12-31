@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Download, Shield, Users, HardDrive, Volume2, Plus, RefreshCw } from 'lucide-react';
+import { Download, Shield, Users, HardDrive, Volume2, Plus, RefreshCw, Trash2, AlertTriangle, RotateCcw } from 'lucide-react';
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 
@@ -28,6 +28,8 @@ export default function SettingsPage() {
   const [doctors, setDoctors] = useState([]);
   const [backupLogs, setBackupLogs] = useState([]);
   const [backupBusy, setBackupBusy] = useState(false);
+  const [dataSummary, setDataSummary] = useState(null);
+  const [deleteBusyKey, setDeleteBusyKey] = useState('');
 
   const [newUser, setNewUser] = useState({
     name: '',
@@ -55,12 +57,13 @@ export default function SettingsPage() {
 
   const loadAdminExtras = async () => {
     try {
-      const [waRes, setRes, usrRes, docRes, bkRes] = await Promise.all([
+      const [waRes, setRes, usrRes, docRes, bkRes, dataRes] = await Promise.all([
         api.get('/whatsapp/status').catch(() => null),
         api.get('/hospital/settings').catch(() => null),
         canAction('manage_users') ? api.get('/users').catch(() => null) : null,
         api.get('/doctors').catch(() => null),
-        canAction('manage_backups') ? api.get('/backups/history').catch(() => null) : null
+        canAction('manage_backups') ? api.get('/backups/history').catch(() => null) : null,
+        canAction('manage_backups') ? api.get('/admin/data-summary').catch(() => null) : null
       ]);
       if (waRes?.data?.success) setWaStatus(waRes.data.data);
       if (setRes?.data?.data?.settings) {
@@ -69,6 +72,7 @@ export default function SettingsPage() {
       if (usrRes?.data?.data) setUsers(usrRes.data.data);
       if (docRes?.data?.data) setDoctors(docRes.data.data);
       if (bkRes?.data?.data) setBackupLogs(bkRes.data.data);
+      if (dataRes?.data?.data) setDataSummary(dataRes.data.data);
     } catch (e) {}
   };
 
@@ -83,7 +87,7 @@ export default function SettingsPage() {
     'Message Settings',
     'Language Settings',
     ...(canAction('manage_users') ? ['Staff Logins & RBAC'] : []),
-    ...(canAction('manage_backups') ? ['Backups & Cloud Export'] : [])
+    ...(canAction('manage_backups') ? ['Backups & Cloud Export', 'Data Management & Delete'] : [])
   ];
 
   const handleSubmit = async (e) => {
@@ -150,6 +154,42 @@ export default function SettingsPage() {
       alert(err.message || 'Export error');
     } finally {
       setBackupBusy(false);
+    }
+  };
+
+  const handleManualDeleteCategory = async (categoryKey, label, extraQuery = '') => {
+    const confirmText =
+      categoryKey === 'all'
+        ? 'WARNING: Are you sure you want to PERMANENTLY delete ALL selected hospital operational records? Deleted data cannot be recovered.'
+        : `Permanently delete ALL records in "${label}"? This will stay deleted until you add new records.`;
+    if (!window.confirm(confirmText)) return;
+
+    setDeleteBusyKey(categoryKey);
+    try {
+      const res = await api.delete(`/admin/data/${categoryKey}${extraQuery}`);
+      if (res.data?.data) setDataSummary(res.data.data);
+      setSavedNotice(res.data?.message || `${label} deleted!`);
+      setTimeout(() => setSavedNotice(''), 4000);
+      loadAdminExtras();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Delete failed');
+    } finally {
+      setDeleteBusyKey('');
+    }
+  };
+
+  const handleRestoreDefaults = async (target = 'all') => {
+    setDeleteBusyKey(`restore_${target}`);
+    try {
+      const res = await api.post('/admin/data/restore-defaults', { target });
+      if (res.data?.data) setDataSummary(res.data.data);
+      setSavedNotice(res.data?.message || 'Defaults restored!');
+      setTimeout(() => setSavedNotice(''), 4000);
+      loadAdminExtras();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Restore defaults failed');
+    } finally {
+      setDeleteBusyKey('');
     }
   };
 
@@ -401,6 +441,131 @@ export default function SettingsPage() {
                     ))}
                   </tbody>
                 </table>
+              </div>
+            </div>
+          )}
+
+          {activeSection === 'Data Management & Delete' && (
+            <div className="space-y-4 text-xs">
+              <div className="p-3 bg-blue-50 border border-blue-200 rounded-md text-blue-900 space-y-1">
+                <p className="font-bold flex items-center gap-1.5">
+                  <Shield className="w-4 h-4 shrink-0" /> Permanent Record Guard &amp; Manual Deletion Controls
+                </p>
+                <p>
+                  Every patient, doctor, appointment, bill, Rx, report, setting, and WhatsApp link is automatically synced to SQLite + persistent snapshot backup so nothing resets on restart. Records only delete when you click Delete manually below.
+                </p>
+                {dataSummary?.persistence && (
+                  <p className="text-[11px] font-mono pt-1 text-blue-800">
+                    WA Auth Keys Saved: <strong>{dataSummary.counts?.whatsapp_auth_keys ?? 0}</strong> •
+                    External Postgres Cloud Sync: <strong>{dataSummary.persistence.pgConfigured ? (dataSummary.persistence.pgConnected ? 'CONNECTED' : 'CONFIGURED') : 'NOT SET'}</strong>
+                    {dataSummary.persistence.persistentDir ? ` • Persistent Disk: ${dataSummary.persistence.persistentDir}` : ''}
+                  </p>
+                )}
+              </div>
+
+              {dataSummary?.persistence?.isEphemeralCloudWarning && (
+                <div className="p-3 bg-amber-50 border border-amber-300 rounded-md text-amber-900 flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
+                  <span>
+                    Cloud hosting without <code>DATABASE_URL</code> or <code>PERSISTENT_DATA_DIR</code> resets local container files during a fresh code deploy. Add a PostgreSQL <code>DATABASE_URL</code> in Render Environment so every record and WhatsApp link survives code deploys 100% permanently.
+                  </span>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-bold text-slate-800">Selective Category Delete (Immediate &amp; Permanent)</span>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={Boolean(deleteBusyKey)}
+                    onClick={() => handleRestoreDefaults('all')}
+                    className="btn-secondary text-xs"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" /> Restore Default Doctors / FAQs / Beds
+                  </button>
+                  <button
+                    type="button"
+                    onClick={loadAdminExtras}
+                    className="btn-secondary text-xs"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" /> Refresh Counts
+                  </button>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto border border-slate-200 rounded-md">
+                <table className="admin-table text-xs">
+                  <thead>
+                    <tr>
+                      <th>Data Category</th>
+                      <th>Saved Records</th>
+                      <th className="text-right">Manual Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {[
+                      { key: 'patients', label: 'Patients & Family Member Profiles', count: (dataSummary?.counts?.patients ?? 0) + (dataSummary?.counts?.family_members ?? 0) },
+                      { key: 'appointments', label: 'Appointments & Live OPD Token Queue', count: dataSummary?.counts?.appointments ?? 0 },
+                      { key: 'prescriptions', label: 'Digital Prescriptions (Rx)', count: dataSummary?.counts?.prescriptions ?? 0 },
+                      { key: 'followups', label: 'Patient Follow-ups', count: dataSummary?.counts?.followups ?? 0 },
+                      { key: 'billing', label: 'Billing Invoices & Payments', count: dataSummary?.counts?.billing ?? 0 },
+                      { key: 'expenses', label: 'Hospital Expenses', count: dataSummary?.counts?.expenses ?? 0 },
+                      { key: 'pharmacy', label: 'Pharmacy Stock & Sales', count: dataSummary?.counts?.pharmacy ?? 0 },
+                      { key: 'ipd', label: 'IPD Bed Allocations & Discharges (Reset Beds Free)', count: dataSummary?.counts?.ipd ?? 0 },
+                      { key: 'emergency', label: 'Emergency / EPD Cases', count: dataSummary?.counts?.emergency ?? 0 },
+                      { key: 'diagnostics', label: 'Pathology Lab & Radiology Orders', count: dataSummary?.counts?.diagnostics ?? 0 },
+                      { key: 'reports', label: 'Uploaded Report PDFs & Delivery Logs', count: dataSummary?.counts?.reports ?? 0 },
+                      { key: 'feedback', label: 'Patient Feedback & Review Shield Alerts', count: dataSummary?.counts?.feedback ?? 0 },
+                      { key: 'whatsapp_history', label: 'WhatsApp Chats, Handoffs & Campaigns (Keeps WA Connected)', count: dataSummary?.counts?.whatsapp_history ?? 0 },
+                      { key: 'doctors', label: 'Doctors Roster', count: dataSummary?.counts?.doctors ?? 0 },
+                      { key: 'faqs', label: 'Hospital FAQs & Suggested FAQs', count: dataSummary?.counts?.faqs ?? 0 },
+                      { key: 'staff', label: 'Staff Roster & Extra User Logins (Keeps Admin)', count: dataSummary?.counts?.staff ?? 0 },
+                      { key: 'logs', label: 'DPDP Consent & Audit Logs', count: dataSummary?.counts?.logs ?? 0 }
+                    ].map((item) => (
+                      <tr key={item.key}>
+                        <td className="font-semibold text-slate-900">{item.label}</td>
+                        <td className="font-mono font-bold text-[#0f4c81]">{item.count}</td>
+                        <td className="text-right">
+                          <button
+                            type="button"
+                            disabled={Boolean(deleteBusyKey)}
+                            onClick={() => handleManualDeleteCategory(item.key, item.label)}
+                            className="px-2.5 py-1 rounded border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          >
+                            <Trash2 className="w-3 h-3" /> {deleteBusyKey === item.key ? 'Deleting...' : 'Delete'}
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-md flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-0.5 text-rose-900">
+                  <p className="font-bold">Full Hospital Data Reset (Manual)</p>
+                  <p className="text-[11px]">
+                    Clears all operational records cleanly while preserving your Admin login (`vardan`) and linked WhatsApp device session.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={Boolean(deleteBusyKey)}
+                    onClick={() => handleManualDeleteCategory('whatsapp_session', 'WhatsApp Linked Session')}
+                    className="btn-secondary text-xs text-rose-800 border-rose-300"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> Unlink WhatsApp Session
+                  </button>
+                  <button
+                    type="button"
+                    disabled={Boolean(deleteBusyKey)}
+                    onClick={() => handleManualDeleteCategory('all', 'ALL Operational Hospital Data')}
+                    className="px-3 py-1.5 rounded bg-rose-700 hover:bg-rose-800 text-white font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> {deleteBusyKey === 'all' ? 'Deleting All...' : 'Delete ALL Operational Data'}
+                  </button>
+                </div>
               </div>
             </div>
           )}

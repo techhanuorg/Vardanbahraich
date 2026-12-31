@@ -4,10 +4,16 @@ const fs = require('fs');
 const dotenv = require('dotenv');
 dotenv.config();
 
+const persistentDataDir = process.env.PERSISTENT_DATA_DIR
+  ? path.resolve(process.env.PERSISTENT_DATA_DIR)
+  : null;
+
 const dbPath = process.env.SQLITE_DB_PATH
   ? (path.isAbsolute(process.env.SQLITE_DB_PATH)
       ? process.env.SQLITE_DB_PATH
       : path.resolve(__dirname, '../../../', process.env.SQLITE_DB_PATH))
+  : persistentDataDir
+  ? path.join(persistentDataDir, 'vardan_hospital.db')
   : path.resolve(__dirname, '../../../database/vardan_hospital.db');
 
 const dbDir = path.dirname(dbPath);
@@ -227,6 +233,25 @@ function all(sql, params = []) {
   }));
 }
 
+let onWriteMutationHook = null;
+let suspendWriteHook = false;
+
+function registerWriteHook(fn) {
+  onWriteMutationHook = typeof fn === 'function' ? fn : null;
+}
+
+function setSuspendWriteHook(flag) {
+  suspendWriteHook = Boolean(flag);
+}
+
+function shouldTriggerPersist(sql) {
+  if (suspendWriteHook || !onWriteMutationHook) return false;
+  const s = String(sql || '').trim().toUpperCase();
+  if (!/^(INSERT|UPDATE|DELETE|REPLACE)\b/.test(s)) return false;
+  if (/\bINTO\s+audit_logs\b|\bINTO\s+wa_daily_usage\b/i.test(sql)) return false;
+  return true;
+}
+
 /**
  * Execute INSERT/UPDATE/DELETE statement
  */
@@ -235,6 +260,9 @@ function run(sql, params = []) {
     const normalizedSql = sql.replace(/\$\d+/g, '?');
     sqliteDb.run(normalizedSql, params, function (err) {
       if (err) return reject(err);
+      if (shouldTriggerPersist(normalizedSql)) {
+        try { onWriteMutationHook(); } catch (e) {}
+      }
       resolve({ lastID: this.lastID, changes: this.changes });
     });
   }));
@@ -273,6 +301,9 @@ module.exports = {
   syncMemoryCache,
   syncTable,
   safeJsonParse,
-  dbPath
+  registerWriteHook,
+  setSuspendWriteHook,
+  dbPath,
+  persistentDataDir
 };
 

@@ -1,18 +1,23 @@
 const fs = require('fs');
 const path = require('path');
-const { all, run, syncMemoryCache, get } = require('./index');
+const { all, run, syncMemoryCache, registerWriteHook, setSuspendWriteHook, persistentDataDir } = require('./index');
+const CloudSync = require('./cloud_sync');
+
+const HOSP_ID = 'hosp_techhanu_001';
 
 const BACKUP_FILE = process.env.PERSISTENT_BACKUP_PATH
   ? path.resolve(process.env.PERSISTENT_BACKUP_PATH)
-  : (process.env.SQLITE_DB_PATH
-      ? `${path.resolve(process.env.SQLITE_DB_PATH)}.backup.json`
-      : path.resolve(__dirname, 'persistent_data_backup.json'));
+  : process.env.SQLITE_DB_PATH
+  ? `${path.resolve(process.env.SQLITE_DB_PATH)}.backup.json`
+  : persistentDataDir
+  ? path.join(persistentDataDir, 'persistent_data_backup.json')
+  : path.resolve(__dirname, 'persistent_data_backup.json');
 
-/**
- * Baseline initial seed records (empty so fresh deployments start clean).
- */
 const DEFAULT_INITIAL_DATA = {
+  version: 2,
+  hospital_id: HOSP_ID,
   patients: [],
+  family_members: [],
   bills: [],
   payments: [],
   emergency_cases: [],
@@ -23,411 +28,247 @@ const DEFAULT_INITIAL_DATA = {
   pharmacy_sales: [],
   ipd_discharges: [],
   consent_logs: [],
-  family_members: [],
   feedback_logs: [],
   reports_delivery: [],
-  doctors_expertise: []
+  doctors: [],
+  departments: [],
+  wards: [],
+  beds: [],
+  bed_allocations: [],
+  expenses: [],
+  staff: [],
+  lab_orders: [],
+  radiology_orders: [],
+  faqs: [],
+  suggested_faqs: [],
+  messages: [],
+  human_handoffs: [],
+  campaigns: [],
+  campaign_recipients: [],
+  conversations: [],
+  wa_outbound_queue: [],
+  users: [],
+  hospitals: [],
+  whatsapp_auth: []
 };
 
-/**
- * Save current state of persistent tables into persistent_data_backup.json.
- * Debounced to avoid excessive writes.
- */
 let saveTimer = null;
-function scheduleSavePersistentBackup() {
+let isSaving = false;
+
+function scheduleSavePersistentBackup(delayMs = 1000) {
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
-    savePersistentBackup().catch(err => {
+    saveTimer = null;
+    savePersistentBackup().catch((err) => {
       console.warn('[PersistentBackup] Auto-save warning:', err.message);
     });
-  }, 1000);
+  }, delayMs);
+  if (typeof saveTimer.unref === 'function') saveTimer.unref();
 }
 
-async function savePersistentBackup() {
+// Automatically persist ANY SQLite write across all tables cleanly!
+registerWriteHook(() => scheduleSavePersistentBackup(1000));
+
+async function safeAll(sql, params = []) {
   try {
-    const patients = await all('SELECT * FROM patients WHERE hospital_id = ?', ['hosp_techhanu_001']);
-    const bills = await all('SELECT * FROM bills WHERE hospital_id = ?', ['hosp_techhanu_001']);
-    const payments = await all('SELECT * FROM payments WHERE hospital_id = ?', ['hosp_techhanu_001']);
-    const appointments = await all('SELECT * FROM appointments WHERE hospital_id = ?', ['hosp_techhanu_001']);
-    const emergencyCases = await all('SELECT * FROM emergency_cases WHERE hospital_id = ?', ['hosp_techhanu_001']);
-    const followups = await all('SELECT * FROM followups WHERE hospital_id = ?', ['hosp_techhanu_001']);
-    const prescriptions = await all('SELECT * FROM prescriptions WHERE hospital_id = ?', ['hosp_techhanu_001']).catch(() => []);
-    const pharmacyItems = await all('SELECT * FROM pharmacy_items WHERE hospital_id = ?', ['hosp_techhanu_001']).catch(() => []);
-    const pharmacySales = await all('SELECT * FROM pharmacy_sales WHERE hospital_id = ?', ['hosp_techhanu_001']).catch(() => []);
-    const ipdDischarges = await all('SELECT * FROM ipd_discharges WHERE hospital_id = ?', ['hosp_techhanu_001']).catch(() => []);
-    const consentLogs = await all('SELECT * FROM consent_logs WHERE hospital_id = ?', ['hosp_techhanu_001']).catch(() => []);
-    const familyMembers = await all('SELECT * FROM family_members WHERE hospital_id = ?', ['hosp_techhanu_001']).catch(() => []);
-    const feedbackLogs = await all('SELECT * FROM feedback_logs WHERE hospital_id = ?', ['hosp_techhanu_001']).catch(() => []);
-    const reportsDelivery = await all('SELECT * FROM reports_delivery WHERE hospital_id = ?', ['hosp_techhanu_001']).catch(() => []);
-    const doctorsExpertise = await all(
-      'SELECT id, expertise_summary, specialization_tags, services_offered FROM doctors WHERE hospital_id = ?',
-      ['hosp_techhanu_001']
-    ).catch(() => []);
-
-    // Persist authoritative SQLite records so deletions stay deleted and new saves are kept
-    const snapshot = {
-      hospital_id: 'hosp_techhanu_001',
-      last_updated: new Date().toISOString(),
-      patients,
-      bills,
-      payments,
-      appointments,
-      emergency_cases: emergencyCases,
-      followups,
-      prescriptions,
-      pharmacy_items: pharmacyItems,
-      pharmacy_sales: pharmacySales,
-      ipd_discharges: ipdDischarges,
-      consent_logs: consentLogs,
-      family_members: familyMembers,
-      feedback_logs: feedbackLogs,
-      reports_delivery: reportsDelivery,
-      doctors_expertise: doctorsExpertise
-    };
-
-    fs.writeFileSync(BACKUP_FILE, JSON.stringify(snapshot, null, 2), 'utf8');
-    console.log(`💾 [PersistentBackup] Saved ${patients.length} patients, ${bills.length} bills to backup.`);
-  } catch (err) {
-    console.warn('[PersistentBackup] Error saving backup:', err.message);
+    return await all(sql, params);
+  } catch (e) {
+    return [];
   }
 }
 
-/**
- * Restore persistent data from persistent_data_backup.json into SQLite on server startup.
- * Guarantees that patients, bills, appointments, EPD, IPD are NEVER lost across redeployments!
- */
-async function restorePersistentBackup() {
+async function upsertGenericRows(tableName, rows = [], pkColumn = 'id') {
+  if (!Array.isArray(rows) || rows.length === 0) return;
+  const colsInfo = await safeAll(`PRAGMA table_info(${tableName})`);
+  const validCols = new Set(colsInfo.map((c) => c.name));
+  if (validCols.size === 0) return;
+
+  for (const row of rows) {
+    if (!row || row[pkColumn] === undefined || row[pkColumn] === null) continue;
+    const keys = Object.keys(row).filter((k) => validCols.has(k));
+    if (keys.length === 0) continue;
+    const placeholders = keys.map(() => '?').join(', ');
+    const quotedCols = keys.map((k) => `"${k}"`).join(', ');
+    const vals = keys.map((k) => {
+      const v = row[k];
+      if (v !== null && typeof v === 'object') return JSON.stringify(v);
+      return v;
+    });
+    await run(
+      `INSERT OR IGNORE INTO "${tableName}" (${quotedCols}) VALUES (${placeholders})`,
+      vals
+    ).catch(() => {});
+  }
+}
+
+async function savePersistentBackup() {
+  if (isSaving) return;
+  isSaving = true;
   try {
-    let backupData = DEFAULT_INITIAL_DATA;
+    const snapshot = {
+      version: 2,
+      hospital_id: HOSP_ID,
+      last_updated: new Date().toISOString(),
+      hospitals: await safeAll('SELECT * FROM hospitals WHERE id = ?', [HOSP_ID]),
+      users: await safeAll('SELECT * FROM users WHERE hospital_id = ?', [HOSP_ID]),
+      departments: await safeAll('SELECT * FROM departments WHERE hospital_id = ?', [HOSP_ID]),
+      doctors: await safeAll('SELECT * FROM doctors WHERE hospital_id = ?', [HOSP_ID]),
+      wards: await safeAll('SELECT * FROM wards WHERE hospital_id = ?', [HOSP_ID]),
+      beds: await safeAll('SELECT * FROM beds WHERE hospital_id = ?', [HOSP_ID]),
+      bed_allocations: await safeAll('SELECT * FROM bed_allocations WHERE hospital_id = ?', [HOSP_ID]),
+      patients: await safeAll('SELECT * FROM patients WHERE hospital_id = ?', [HOSP_ID]),
+      family_members: await safeAll('SELECT * FROM family_members WHERE hospital_id = ?', [HOSP_ID]),
+      appointments: await safeAll('SELECT * FROM appointments WHERE hospital_id = ?', [HOSP_ID]),
+      followups: await safeAll('SELECT * FROM followups WHERE hospital_id = ?', [HOSP_ID]),
+      prescriptions: await safeAll('SELECT * FROM prescriptions WHERE hospital_id = ?', [HOSP_ID]),
+      pharmacy_items: await safeAll('SELECT * FROM pharmacy_items WHERE hospital_id = ?', [HOSP_ID]),
+      pharmacy_sales: await safeAll('SELECT * FROM pharmacy_sales WHERE hospital_id = ?', [HOSP_ID]),
+      ipd_discharges: await safeAll('SELECT * FROM ipd_discharges WHERE hospital_id = ?', [HOSP_ID]),
+      emergency_cases: await safeAll('SELECT * FROM emergency_cases WHERE hospital_id = ?', [HOSP_ID]),
+      bills: await safeAll('SELECT * FROM bills WHERE hospital_id = ?', [HOSP_ID]),
+      payments: await safeAll('SELECT * FROM payments WHERE hospital_id = ?', [HOSP_ID]),
+      expenses: await safeAll('SELECT * FROM expenses WHERE hospital_id = ?', [HOSP_ID]),
+      staff: await safeAll('SELECT * FROM staff WHERE hospital_id = ?', [HOSP_ID]),
+      lab_orders: await safeAll('SELECT * FROM lab_orders WHERE hospital_id = ?', [HOSP_ID]),
+      radiology_orders: await safeAll('SELECT * FROM radiology_orders WHERE hospital_id = ?', [HOSP_ID]),
+      faqs: await safeAll('SELECT * FROM faqs WHERE hospital_id = ?', [HOSP_ID]),
+      suggested_faqs: await safeAll('SELECT * FROM suggested_faqs WHERE hospital_id = ?', [HOSP_ID]),
+      consent_logs: await safeAll('SELECT * FROM consent_logs WHERE hospital_id = ?', [HOSP_ID]),
+      feedback_logs: await safeAll('SELECT * FROM feedback_logs WHERE hospital_id = ?', [HOSP_ID]),
+      reports_delivery: await safeAll('SELECT * FROM reports_delivery WHERE hospital_id = ?', [HOSP_ID]),
+      human_handoffs: await safeAll('SELECT * FROM human_handoffs WHERE hospital_id = ?', [HOSP_ID]),
+      messages: await safeAll('SELECT * FROM messages WHERE hospital_id = ? ORDER BY created_at DESC LIMIT 2000', [HOSP_ID]),
+      campaigns: await safeAll('SELECT * FROM campaigns WHERE hospital_id = ?', [HOSP_ID]),
+      campaign_recipients: await safeAll('SELECT * FROM campaign_recipients WHERE hospital_id = ?', [HOSP_ID]),
+      conversations: await safeAll('SELECT * FROM conversations WHERE hospital_id = ?', [HOSP_ID]),
+      wa_outbound_queue: await safeAll("SELECT * FROM wa_outbound_queue WHERE hospital_id = ? AND status = 'pending'", [HOSP_ID]),
+      whatsapp_auth: await safeAll('SELECT key, value, updated_at FROM whatsapp_auth')
+    };
+
+    // Atomic file write so partial writes never corrupt persistent JSON
+    const dir = path.dirname(BACKUP_FILE);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    const tmpFile = `${BACKUP_FILE}.tmp`;
+    fs.writeFileSync(tmpFile, JSON.stringify(snapshot, null, 2), 'utf8');
+    fs.renameSync(tmpFile, BACKUP_FILE);
+
+    // Sync full snapshot (including WhatsApp session auth & all user records) to Postgres Cloud if DATABASE_URL set
+    await CloudSync.saveCloudSnapshot(snapshot);
+
+    console.log(
+      `💾 [PersistentBackup] Saved ${snapshot.patients.length} patients, ${snapshot.appointments.length} appts, ${snapshot.doctors.length} doctors, ${snapshot.whatsapp_auth.length} WA auth keys.`
+    );
+  } catch (err) {
+    console.warn('[PersistentBackup] Error saving backup:', err.message);
+  } finally {
+    isSaving = false;
+  }
+}
+
+async function restorePersistentBackup() {
+  setSuspendWriteHook(true);
+  try {
+    let localData = null;
     if (fs.existsSync(BACKUP_FILE)) {
       try {
-        const fileContent = fs.readFileSync(BACKUP_FILE, 'utf8');
-        backupData = JSON.parse(fileContent);
+        localData = JSON.parse(fs.readFileSync(BACKUP_FILE, 'utf8'));
       } catch (e) {
-        console.warn('[PersistentBackup] Error reading backup file, using default seed:', e.message);
-      }
-    } else {
-      // Create initial backup file
-      fs.writeFileSync(BACKUP_FILE, JSON.stringify(DEFAULT_INITIAL_DATA, null, 2), 'utf8');
-      backupData = DEFAULT_INITIAL_DATA;
-    }
-
-    // 1. Restore Patients
-    if (Array.isArray(backupData.patients) && backupData.patients.length > 0) {
-      for (const p of backupData.patients) {
-        if (!p.id) continue;
-        await run(
-          `INSERT OR IGNORE INTO patients (id, hospital_id, patient_code, name, phone, alternate_phone, age, gender, preferred_language, address, city, source, consent_status, notes, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')))`,
-          [
-            p.id,
-            p.hospital_id || 'hosp_techhanu_001',
-            p.patient_code || ('PAT-' + Math.floor(10000 + Math.random() * 90000)),
-            p.name || 'Valued Patient',
-            p.phone || '',
-            p.alternate_phone || '',
-            p.age || null,
-            p.gender || 'unknown',
-            p.preferred_language || 'hi',
-            p.address || 'Bahraich',
-            p.city || 'Bahraich',
-            p.source || 'whatsapp',
-            p.consent_status || 'opted_in',
-            p.notes || '',
-            p.created_at || null
-          ]
-        );
-      }
-      console.log(`✅ [PersistentBackup] Restored ${backupData.patients.length} patients into SQLite.`);
-    }
-
-    // 2. Restore Bills
-    if (Array.isArray(backupData.bills) && backupData.bills.length > 0) {
-      for (const b of backupData.bills) {
-        if (!b.id) continue;
-        await run(
-          `INSERT OR IGNORE INTO bills (id, hospital_id, bill_no, patient_id, patient_name, patient_phone, bill_type, total_amount, discount_amount, paid_amount, balance_amount, payment_status, payment_mode, items_json, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')))`,
-          [
-            b.id,
-            b.hospital_id || 'hosp_techhanu_001',
-            b.bill_no || ('INV-' + Math.floor(10000 + Math.random() * 90000)),
-            b.patient_id || null,
-            b.patient_name || '',
-            b.patient_phone || '',
-            b.bill_type || 'OPD Consultation',
-            b.total_amount || 0,
-            b.discount_amount || 0,
-            b.paid_amount || 0,
-            b.balance_amount || 0,
-            b.payment_status || 'paid',
-            b.payment_mode || 'Cash',
-            b.items_json || '[]',
-            b.created_at || null
-          ]
-        );
-      }
-      console.log(`✅ [PersistentBackup] Restored ${backupData.bills.length} bills into SQLite.`);
-    }
-
-    // 3. Restore Payments
-    if (Array.isArray(backupData.payments) && backupData.payments.length > 0) {
-      for (const pay of backupData.payments) {
-        if (!pay.id) continue;
-        await run(
-          `INSERT OR IGNORE INTO payments (id, hospital_id, bill_id, amount, payment_mode, reference_no, notes, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')))`,
-          [
-            pay.id,
-            pay.hospital_id || 'hosp_techhanu_001',
-            pay.bill_id || '',
-            pay.amount || 0,
-            pay.payment_mode || 'Cash',
-            pay.reference_no || '',
-            pay.notes || '',
-            pay.created_at || null
-          ]
-        );
+        console.warn('[PersistentBackup] Error reading local backup JSON:', e.message);
       }
     }
 
-    // 4. Restore Emergency Cases (EPD)
-    if (Array.isArray(backupData.emergency_cases) && backupData.emergency_cases.length > 0) {
-      for (const e of backupData.emergency_cases) {
-        if (!e.id) continue;
-        await run(
-          `INSERT OR IGNORE INTO emergency_cases (id, hospital_id, case_code, patient_name, phone, age, gender, triage_priority, symptoms, attending_doctor, vitals, status, arrived_at, notes)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), ?)`,
-          [
-            e.id,
-            e.hospital_id || 'hosp_techhanu_001',
-            e.case_code || ('EMG-' + Math.floor(1000 + Math.random() * 9000)),
-            e.patient_name || '',
-            e.phone || '',
-            e.age || null,
-            e.gender || 'Male',
-            e.triage_priority || 'Moderate',
-            e.symptoms || '',
-            e.attending_doctor || 'Dr. Raj Kumar',
-            e.vitals || '',
-            e.status || 'Under Treatment',
-            e.arrived_at || null,
-            e.notes || ''
-          ]
-        );
+    const cloudData = await CloudSync.loadCloudSnapshot(HOSP_ID);
+
+    let backupData = localData || DEFAULT_INITIAL_DATA;
+    if (cloudData) {
+      const localTs = localData?.last_updated ? new Date(localData.last_updated).getTime() : 0;
+      const cloudTs = cloudData?.last_updated ? new Date(cloudData.last_updated).getTime() : 0;
+      const localHasOps =
+        (localData?.patients?.length || 0) +
+        (localData?.appointments?.length || 0) +
+        (localData?.whatsapp_auth?.length || 0) > 0;
+      if (!localData || !localHasOps || cloudTs >= localTs) {
+        backupData = cloudData;
+        console.log('☁️ [PersistentBackup] Using external Cloud Postgres snapshot as authoritative state.');
       }
     }
 
-    // 5. Restore Appointments
-    if (Array.isArray(backupData.appointments) && backupData.appointments.length > 0) {
-      for (const a of backupData.appointments) {
-        if (!a.id) continue;
-        await run(
-          `INSERT OR IGNORE INTO appointments (id, hospital_id, appointment_code, token_number, patient_id, patient_name, doctor_id, doctor_name, department_id, appointment_date, appointment_time, status, queue_status, near_turn_alert_sent, completed_at, feedback_requested, patient_relation, patient_member_name, booking_source, notes, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')))`,
-          [
-            a.id,
-            a.hospital_id || 'hosp_techhanu_001',
-            a.appointment_code || ('HSP-' + Math.floor(10000 + Math.random() * 90000)),
-            a.token_number ?? null,
-            a.patient_id || '',
-            a.patient_name || '',
-            a.doctor_id || '',
-            a.doctor_name || '',
-            a.department_id || 'dept_genmed',
-            a.appointment_date || '',
-            a.appointment_time || '',
-            a.status || 'confirmed',
-            a.queue_status || 'waiting',
-            a.near_turn_alert_sent || 0,
-            a.completed_at || null,
-            a.feedback_requested || 0,
-            a.patient_relation || 'Self',
-            a.patient_member_name || a.patient_name || '',
-            a.booking_source || 'direct',
-            a.notes || '',
-            a.created_at || null
-          ]
-        );
+    if (!fs.existsSync(BACKUP_FILE)) {
+      const dir = path.dirname(BACKUP_FILE);
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(BACKUP_FILE, JSON.stringify(backupData, null, 2), 'utf8');
+    }
+
+    // Restore Hospital Settings (update settings/profile cleanly without clobbering existing if empty)
+    if (Array.isArray(backupData.hospitals)) {
+      for (const h of backupData.hospitals) {
+        if (!h.id) continue;
+        const existingH = await safeAll('SELECT id FROM hospitals WHERE id = ?', [h.id]);
+        if (existingH.length === 0) {
+          await upsertGenericRows('hospitals', [h]);
+        } else if (h.settings) {
+          await run('UPDATE hospitals SET settings = ? WHERE id = ?', [
+            typeof h.settings === 'string' ? h.settings : JSON.stringify(h.settings),
+            h.id
+          ]).catch(() => {});
+        }
       }
     }
 
-    // 6. Restore Followups
-    if (Array.isArray(backupData.followups) && backupData.followups.length > 0) {
-      for (const f of backupData.followups) {
-        if (!f.id) continue;
+    // Restore WhatsApp Auth first so linked session survives deploys & restarts without re-scanning QR!
+    if (Array.isArray(backupData.whatsapp_auth) && backupData.whatsapp_auth.length > 0) {
+      for (const row of backupData.whatsapp_auth) {
+        if (!row.key || !row.value) continue;
         await run(
-          `INSERT OR IGNORE INTO followups (id, hospital_id, patient_id, patient_name, phone, doctor_id, appointment_id, start_date, duration_days, followup_date, status, reason, notes, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')))`,
-          [
-            f.id,
-            f.hospital_id || 'hosp_techhanu_001',
-            f.patient_id || '',
-            f.patient_name || '',
-            f.phone || '',
-            f.doctor_id || '',
-            f.appointment_id || '',
-            f.start_date || '',
-            f.duration_days || 7,
-            f.followup_date || '',
-            f.status || 'scheduled',
-            f.reason || '',
-            f.notes || '',
-            f.created_at || null
-          ]
-        );
-      }
-    }
-
-    // 7. Restore Prescriptions
-    if (Array.isArray(backupData.prescriptions) && backupData.prescriptions.length > 0) {
-      for (const rx of backupData.prescriptions) {
-        if (!rx.id) continue;
-        await run(
-          `INSERT OR IGNORE INTO prescriptions (id, hospital_id, rx_code, patient_id, patient_name, patient_phone, doctor_id, doctor_name, appointment_id, diagnosis, medicines_json, lab_tests, advice, followup_days, followup_date, ocr_source, whatsapp_sent, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')))`,
-          [
-            rx.id,
-            rx.hospital_id || 'hosp_techhanu_001',
-            rx.rx_code || '',
-            rx.patient_id || null,
-            rx.patient_name || '',
-            rx.patient_phone || '',
-            rx.doctor_id || null,
-            rx.doctor_name || '',
-            rx.appointment_id || null,
-            rx.diagnosis || '',
-            typeof rx.medicines_json === 'string' ? rx.medicines_json : JSON.stringify(rx.medicines_json || []),
-            rx.lab_tests || '',
-            rx.advice || '',
-            rx.followup_days || 0,
-            rx.followup_date || null,
-            rx.ocr_source || 'manual',
-            rx.whatsapp_sent || 0,
-            rx.created_at || null
-          ]
+          `INSERT OR IGNORE INTO whatsapp_auth (key, value, updated_at) VALUES (?, ?, COALESCE(?, CURRENT_TIMESTAMP))`,
+          [row.key, row.value, row.updated_at || null]
         ).catch(() => {});
       }
+      console.log(`🔐 [PersistentBackup] Restored ${backupData.whatsapp_auth.length} WhatsApp auth keys.`);
     }
 
-    // 8. Restore Pharmacy Items
-    if (Array.isArray(backupData.pharmacy_items) && backupData.pharmacy_items.length > 0) {
-      for (const item of backupData.pharmacy_items) {
-        if (!item.id) continue;
-        await run(
-          `INSERT OR IGNORE INTO pharmacy_items (id, hospital_id, sku, name, generic_name, category, batch_no, expiry_date, stock_qty, reorder_level, mrp, sale_price, gst_percent, manufacturer, status, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), COALESCE(?, datetime('now')))`,
-          [
-            item.id,
-            item.hospital_id || 'hosp_techhanu_001',
-            item.sku || '',
-            item.name || '',
-            item.generic_name || '',
-            item.category || 'Tablet',
-            item.batch_no || '',
-            item.expiry_date || '',
-            item.stock_qty || 0,
-            item.reorder_level || 10,
-            item.mrp || 0,
-            item.sale_price || 0,
-            item.gst_percent || 5,
-            item.manufacturer || '',
-            item.status || 'active',
-            item.created_at || null,
-            item.updated_at || null
-          ]
-        ).catch(() => {});
+    const orderedTables = [
+      'users',
+      'departments',
+      'doctors',
+      'wards',
+      'beds',
+      'patients',
+      'family_members',
+      'appointments',
+      'followups',
+      'prescriptions',
+      'pharmacy_items',
+      'pharmacy_sales',
+      'bed_allocations',
+      'ipd_discharges',
+      'emergency_cases',
+      'bills',
+      'payments',
+      'expenses',
+      'staff',
+      'lab_orders',
+      'radiology_orders',
+      'faqs',
+      'suggested_faqs',
+      'consent_logs',
+      'feedback_logs',
+      'reports_delivery',
+      'human_handoffs',
+      'messages',
+      'campaigns',
+      'campaign_recipients',
+      'conversations',
+      'wa_outbound_queue'
+    ];
+
+    for (const tbl of orderedTables) {
+      if (Array.isArray(backupData[tbl]) && backupData[tbl].length > 0) {
+        await upsertGenericRows(tbl, backupData[tbl]);
       }
     }
 
-    // 9. Restore Pharmacy Sales
-    if (Array.isArray(backupData.pharmacy_sales) && backupData.pharmacy_sales.length > 0) {
-      for (const sale of backupData.pharmacy_sales) {
-        if (!sale.id) continue;
-        await run(
-          `INSERT OR IGNORE INTO pharmacy_sales (id, hospital_id, sale_no, bill_id, prescription_id, patient_id, patient_name, patient_phone, items_json, subtotal, discount_amount, gst_amount, total_amount, payment_mode, sold_by, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')))`,
-          [
-            sale.id,
-            sale.hospital_id || 'hosp_techhanu_001',
-            sale.sale_no || '',
-            sale.bill_id || null,
-            sale.prescription_id || null,
-            sale.patient_id || null,
-            sale.patient_name || '',
-            sale.patient_phone || '',
-            typeof sale.items_json === 'string' ? sale.items_json : JSON.stringify(sale.items_json || []),
-            sale.subtotal || 0,
-            sale.discount_amount || 0,
-            sale.gst_amount || 0,
-            sale.total_amount || 0,
-            sale.payment_mode || 'Cash',
-            sale.sold_by || '',
-            sale.created_at || null
-          ]
-        ).catch(() => {});
-      }
-    }
-
-    // 10. Restore IPD Discharges
-    if (Array.isArray(backupData.ipd_discharges) && backupData.ipd_discharges.length > 0) {
-      for (const d of backupData.ipd_discharges) {
-        if (!d.id) continue;
-        await run(
-          `INSERT OR IGNORE INTO ipd_discharges (id, hospital_id, discharge_no, bed_id, bed_number, ward_name, patient_id, patient_name, patient_phone, doctor_id, doctor_name, admitted_at, discharged_at, condition_at_discharge, final_diagnosis, hospital_course, discharge_medicines_json, advice, followup_date, summary_text, discharged_by, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')))`,
-          [
-            d.id,
-            d.hospital_id || 'hosp_techhanu_001',
-            d.discharge_no || '',
-            d.bed_id || null,
-            d.bed_number || '',
-            d.ward_name || '',
-            d.patient_id || null,
-            d.patient_name || '',
-            d.patient_phone || '',
-            d.doctor_id || null,
-            d.doctor_name || '',
-            d.admitted_at || null,
-            d.discharged_at || null,
-            d.condition_at_discharge || 'Recovered',
-            d.final_diagnosis || '',
-            d.hospital_course || '',
-            typeof d.discharge_medicines_json === 'string' ? d.discharge_medicines_json : JSON.stringify(d.discharge_medicines_json || []),
-            d.advice || '',
-            d.followup_date || null,
-            d.summary_text || '',
-            d.discharged_by || '',
-            d.created_at || null
-          ]
-        ).catch(() => {});
-      }
-    }
-
-    // 11. Restore DPDP Consent Logs
-    if (Array.isArray(backupData.consent_logs) && backupData.consent_logs.length > 0) {
-      for (const cl of backupData.consent_logs) {
-        if (!cl.id) continue;
-        await run(
-          `INSERT OR IGNORE INTO consent_logs (id, hospital_id, patient_id, patient_name, phone, consent_status, action, source, reason, recorded_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')))`,
-          [
-            cl.id,
-            cl.hospital_id || 'hosp_techhanu_001',
-            cl.patient_id || null,
-            cl.patient_name || '',
-            cl.phone || '',
-            cl.consent_status || 'opted_in',
-            cl.action || 'OPT_IN',
-            cl.source || 'whatsapp',
-            cl.reason || '',
-            cl.recorded_at || null
-          ]
-        ).catch(() => {});
-      }
-    }
-
-    // 12. Restore Doctor Expertise Metadata (additive update only)
+    // Legacy v1 compatibility for doctors_expertise field
     if (Array.isArray(backupData.doctors_expertise) && backupData.doctors_expertise.length > 0) {
       for (const dex of backupData.doctors_expertise) {
         if (!dex.id) continue;
@@ -442,45 +283,13 @@ async function restorePersistentBackup() {
       }
     }
 
-    // 13. Restore Family Members
-    if (Array.isArray(backupData.family_members) && backupData.family_members.length > 0) {
-      for (const fm of backupData.family_members) {
-        if (!fm.id) continue;
-        await run(
-          `INSERT OR IGNORE INTO family_members (id, hospital_id, phone, member_name, relation, age, gender, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')))`,
-          [fm.id, fm.hospital_id || 'hosp_techhanu_001', fm.phone || '', fm.member_name || '', fm.relation || 'Self', fm.age || null, fm.gender || null, fm.created_at || null]
-        ).catch(() => {});
-      }
-    }
-
-    // 14. Restore Feedback Logs
-    if (Array.isArray(backupData.feedback_logs) && backupData.feedback_logs.length > 0) {
-      for (const fb of backupData.feedback_logs) {
-        if (!fb.id) continue;
-        await run(
-          `INSERT OR IGNORE INTO feedback_logs (id, hospital_id, appointment_id, patient_name, phone, doctor_id, rating, comment, status, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')))`,
-          [fb.id, fb.hospital_id || 'hosp_techhanu_001', fb.appointment_id || null, fb.patient_name || '', fb.phone || '', fb.doctor_id || null, fb.rating || 5, fb.comment || '', fb.status || 'resolved', fb.created_at || null]
-        ).catch(() => {});
-      }
-    }
-
-    // 15. Restore Reports Delivery
-    if (Array.isArray(backupData.reports_delivery) && backupData.reports_delivery.length > 0) {
-      for (const rd of backupData.reports_delivery) {
-        if (!rd.id) continue;
-        await run(
-          `INSERT OR IGNORE INTO reports_delivery (id, hospital_id, patient_id, appointment_id, phone, file_name, file_path, mime_type, sent_status, sent_at, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')))`,
-          [rd.id, rd.hospital_id || 'hosp_techhanu_001', rd.patient_id || null, rd.appointment_id || null, rd.phone || '', rd.file_name || '', rd.file_path || '', rd.mime_type || 'application/pdf', rd.sent_status || 'queued', rd.sent_at || null, rd.created_at || null]
-        ).catch(() => {});
-      }
-    }
-
     syncMemoryCache();
+    return backupData;
   } catch (err) {
     console.error('❌ [PersistentBackup] Restore error:', err.message);
+    return null;
+  } finally {
+    setSuspendWriteHook(false);
   }
 }
 

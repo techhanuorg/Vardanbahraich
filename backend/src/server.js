@@ -289,3 +289,32 @@ app.listen(PORT, async () => {
   // Start 24x7 Cloud Keep-Alive Ping
   startCloudKeepAlivePing(PORT);
 });
+
+// Graceful Shutdown (SIGTERM / SIGINT): preserve WhatsApp auth without logout & flush all DB state cleanly
+if (process.env.NODE_ENV !== 'test') {
+  let shuttingDown = false;
+  const handleShutdown = async (signal) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`🛑 [${signal}] Gracefully shutting down Vardan Hospital backend & persisting state...`);
+    try {
+      const ReminderScheduler = require('./services/ReminderScheduler');
+      ReminderScheduler.stop();
+    } catch (e) {}
+    try {
+      const WhatsAppService = require('./services/WhatsAppService');
+      await WhatsAppService.gracefulShutdown();
+    } catch (e) {}
+    try {
+      const { savePersistentBackup } = require('./db/persistent_backup');
+      await savePersistentBackup();
+    } catch (e) {}
+    try {
+      const { run } = require('./db');
+      await run('PRAGMA wal_checkpoint(TRUNCATE);');
+    } catch (e) {}
+    process.exit(0);
+  };
+  process.on('SIGTERM', () => handleShutdown('SIGTERM'));
+  process.on('SIGINT', () => handleShutdown('SIGINT'));
+}

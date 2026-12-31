@@ -94,8 +94,11 @@ const fs = require('fs');
 const path = require('path');
 const multer = require('multer');
 const upload = multer({ storage: multer.memoryStorage() });
+const { persistentDataDir } = require('../db');
 
-const reportsUploadDir = path.resolve(__dirname, '../../uploads/reports');
+const reportsUploadDir = persistentDataDir
+  ? path.join(persistentDataDir, 'uploads', 'reports')
+  : path.resolve(__dirname, '../../uploads/reports');
 if (!fs.existsSync(reportsUploadDir)) {
   fs.mkdirSync(reportsUploadDir, { recursive: true });
 }
@@ -205,6 +208,11 @@ router.post('/reports/deliveries/:id/resend', denyRoles(ROLES.PHARMACIST), contr
 // Post-Visit Patient Feedback / Review Shield
 router.get('/feedback', controller.listFeedbackLogs);
 router.put('/feedback/:id/resolve', requireRole(ROLES.HOSPITAL_ADMIN, ROLES.RECEPTIONIST), controller.resolveFeedbackLog);
+
+// Manual Data Management & Selective Delete (Hospital Admin only)
+router.get('/admin/data-summary', requireRole(ROLES.HOSPITAL_ADMIN), controller.getDataManagementSummary);
+router.delete('/admin/data/:category', requireRole(ROLES.HOSPITAL_ADMIN), controller.deleteCategoryData);
+router.post('/admin/data/restore-defaults', requireRole(ROLES.HOSPITAL_ADMIN), controller.restoreDefaultData);
 
 // Hospital Expenses (Receptionist & non-admins cannot delete expenses or audit finances)
 router.get('/expenses', requireRole(ROLES.HOSPITAL_ADMIN, ROLES.RECEPTIONIST), controller.listExpenses);

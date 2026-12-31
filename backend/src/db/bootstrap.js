@@ -670,8 +670,24 @@ async function bootstrapDatabase() {
       console.warn('Column self-healing note:', colErr.message);
     }
 
+    // 0b. Restore Persistent / Cloud Backup EARLY so custom doctors, settings, deleted-state flags & WhatsApp auth are loaded BEFORE defaults
+    let restoredManualClears = {};
+    try {
+      const { restorePersistentBackup } = require('./persistent_backup');
+      const restoredSnap = await restorePersistentBackup();
+      if (Array.isArray(restoredSnap?.hospitals) && restoredSnap.hospitals[0]?.settings) {
+        const s = typeof restoredSnap.hospitals[0].settings === 'string'
+          ? JSON.parse(restoredSnap.hospitals[0].settings)
+          : restoredSnap.hospitals[0].settings;
+        restoredManualClears = s?.manual_clears || {};
+      }
+    } catch (earlyBkErr) {
+      console.warn('Early backup restore note:', earlyBkErr.message);
+    }
+
     // 1. Ensure hospital record exists
-    const hospital = await get('SELECT id FROM hospitals WHERE id = ?', ['hosp_techhanu_001']);
+    const hospital = await get('SELECT id, settings FROM hospitals WHERE id = ?', ['hosp_techhanu_001']);
+    let manualClears = restoredManualClears;
     if (!hospital) {
       console.log('🌱 [Database Bootstrap] Inserting default hospital profile...');
       await run(
@@ -689,9 +705,9 @@ async function bootstrapDatabase() {
         ]
       );
     } else {
-      const existingSettingsRow = await get('SELECT settings FROM hospitals WHERE id = ?', ['hosp_techhanu_001']);
       let parsedSettings = {};
-      try { parsedSettings = JSON.parse(existingSettingsRow?.settings || '{}'); } catch (e) {}
+      try { parsedSettings = JSON.parse(hospital?.settings || '{}'); } catch (e) {}
+      manualClears = parsedSettings?.manual_clears || restoredManualClears || {};
       parsedSettings.emergency_phone = '+918318141915';
       await run(
         `UPDATE hospitals SET phone = '+918318141915', settings = ? WHERE id = 'hosp_techhanu_001'`,
@@ -751,7 +767,7 @@ async function bootstrapDatabase() {
     const docCountRow = await get('SELECT count(*) as cnt FROM doctors WHERE hospital_id = ?', ['hosp_techhanu_001']);
     const docCount = docCountRow ? docCountRow.cnt : 0;
 
-    if (docCount === 0) {
+    if (docCount === 0 && !manualClears.doctors) {
       console.log('🌱 [Database Bootstrap] Seeding 7 official real Vardan Hospital doctors...');
       const officialDoctors = [
         {
@@ -892,11 +908,11 @@ async function bootstrapDatabase() {
       }
     }
 
-    // 4. Ensure wards and beds exist
+    // 4. Ensure wards and beds exist (unless explicitly cleared manually)
     const bedCountRow = await get('SELECT count(*) as cnt FROM beds WHERE hospital_id = ?', ['hosp_techhanu_001']);
     const bedCount = bedCountRow ? bedCountRow.cnt : 0;
 
-    if (bedCount === 0) {
+    if (bedCount === 0 && !manualClears.beds) {
       console.log('🌱 [Database Bootstrap] Seeding 5 wards and 20 hospital beds...');
       const wards = [
         ['ward_male_gen', 'hosp_techhanu_001', 'Male General Ward', 'General', 1, 6, 800.00],
@@ -935,10 +951,10 @@ async function bootstrapDatabase() {
       }
     }
 
-    // 5. Ensure default FAQs exist on fresh databases (never overwrites existing FAQs)
+    // 5. Ensure default FAQs exist on fresh databases (never overwrites existing or manually cleared FAQs)
     try {
       const faqCountRow = await get('SELECT count(*) as cnt FROM faqs WHERE hospital_id = ?', ['hosp_techhanu_001']);
-      if (!faqCountRow || faqCountRow.cnt === 0) {
+      if ((!faqCountRow || faqCountRow.cnt === 0) && !manualClears.faqs) {
         const FaqService = require('../services/FaqService');
         await FaqService.ensureDefaultFaqs('hosp_techhanu_001');
       }
@@ -946,13 +962,12 @@ async function bootstrapDatabase() {
       console.warn('Default FAQ seed warning:', faqErr.message);
     }
 
-    // 6. Restore Persistent Patient & Operational Backup (guarantees patients/bills/cases are NEVER lost)
+    // 6. Save synchronized persistent snapshot after bootstrap
     try {
-      const { restorePersistentBackup, savePersistentBackup } = require('./persistent_backup');
-      await restorePersistentBackup();
+      const { savePersistentBackup } = require('./persistent_backup');
       await savePersistentBackup();
     } catch (bkErr) {
-      console.warn('Persistent backup restoration warning:', bkErr.message);
+      console.warn('Persistent backup snapshot warning:', bkErr.message);
     }
 
     // Checkpoint SQLite WAL

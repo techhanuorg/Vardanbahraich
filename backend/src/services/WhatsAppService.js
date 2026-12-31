@@ -409,6 +409,12 @@ class WhatsAppService {
 
           console.log(`[Baileys Engine] ✅ WhatsApp Connected: ${this.connectedPhone} (${this.connectedUser})`);
 
+          // Persist WhatsApp credentials cleanly right after connect/pairing
+          try {
+            const { scheduleSavePersistentBackup } = require('../db/persistent_backup');
+            scheduleSavePersistentBackup(500);
+          } catch (bkErr) {}
+
           // Drain queued messages that accumulated while offline
           const drainTimer = setTimeout(() => {
             this.flushOutboundQueue('hosp_techhanu_001').catch(() => {});
@@ -419,6 +425,7 @@ class WhatsAppService {
         if (connection === 'close') {
           const statusCode = lastDisconnect?.error?.output?.statusCode;
           const isLoggedOut = statusCode === DisconnectReason.loggedOut;
+          const isConnectionReplaced = statusCode === DisconnectReason.connectionReplaced || statusCode === 440;
           const isRestartRequired = statusCode === DisconnectReason.restartRequired;
 
           console.log(`[Baileys Engine] Connection closed (Status: ${statusCode}, Reason: ${lastDisconnect?.error?.message}).`);
@@ -429,7 +436,7 @@ class WhatsAppService {
           this.sock = null;
 
           if (isLoggedOut) {
-            console.warn('⚠️ [Baileys Engine] Logged out from device. Clearing SQLite auth state...');
+            console.warn('⚠️ [Baileys Engine] Phone unlinked/logged out (401). Clearing SQLite auth state...');
             try {
               const AlertService = require('./AlertService');
               AlertService.notifyProblem({
@@ -449,6 +456,10 @@ class WhatsAppService {
               }).catch(() => {});
             } catch (e) {}
             await this.clearAuthState();
+            try {
+              const { savePersistentBackup } = require('../db/persistent_backup');
+              await savePersistentBackup();
+            } catch (bkErr) {}
             this.sessionStatus = 'DISCONNECTED';
             this.connectedPhone = null;
             this.connectedUser = null;
@@ -462,9 +473,14 @@ class WhatsAppService {
           if (!this.manualDisconnect && process.env.NODE_ENV !== 'test') {
             const delayMs = isRestartRequired
               ? 1000
+              : isConnectionReplaced
+              ? 15000 // Wait for overlapping Render deploy container to exit cleanly without kicking session
               : Math.min(30000, 3000 * Math.pow(2, Math.min(this.reconnectAttempts++, 4)));
             console.log(`🔄 [Baileys Engine] Reconnecting in ${delayMs}ms...`);
-            this.reconnectTimer = setTimeout(() => this.initBaileys(), delayMs);
+            this.reconnectTimer = setTimeout(() => {
+              this.reconnectTimer = null;
+              this.initBaileys();
+            }, delayMs);
             if (typeof this.reconnectTimer.unref === 'function') this.reconnectTimer.unref();
           }
         }
@@ -1792,7 +1808,32 @@ class WhatsAppService {
   }
 
   /**
-   * Disconnect WhatsApp Session & Clear Credentials
+   * Graceful shutdown on server restart / Render rolling deploy (closes socket WITHOUT logging out so session stays linked!)
+   */
+  async gracefulShutdown() {
+    this.manualDisconnect = true;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    if (this.watchdogTimer) {
+      clearInterval(this.watchdogTimer);
+      this.watchdogTimer = null;
+    }
+    try {
+      await this.authWriteChain;
+    } catch (e) {}
+    try {
+      if (this.sock) {
+        this.sock.ev?.removeAllListeners();
+        this.sock.ws?.close();
+        this.sock = null;
+      }
+    } catch (e) {}
+  }
+
+  /**
+   * Disconnect WhatsApp Session & Clear Credentials (ONLY on explicit manual disconnect/delete)
    */
   async disconnectSession() {
     console.log('[Baileys Engine] Disconnecting WhatsApp session & purging auth tokens...');

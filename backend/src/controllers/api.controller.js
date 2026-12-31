@@ -3,8 +3,9 @@ const path = require('path');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const { JWT_SECRET, ROLES } = require('../middleware/auth.middleware');
-const { mockDb, query, get, all, run, syncMemoryCache, safeJsonParse } = require('../db');
-const { scheduleSavePersistentBackup } = require('../db/persistent_backup');
+const { mockDb, query, get, all, run, syncMemoryCache, safeJsonParse, dbPath, persistentDataDir } = require('../db');
+const { scheduleSavePersistentBackup, savePersistentBackup, BACKUP_FILE } = require('../db/persistent_backup');
+const CloudSync = require('../db/cloud_sync');
 const PatientService = require('../services/PatientService');
 const DoctorService = require('../services/DoctorService');
 const AppointmentService = require('../services/AppointmentService');
@@ -2523,6 +2524,275 @@ async function resendReportDelivery(req, res) {
   }
 }
 
+// --- MANUAL DATA MANAGEMENT & SELECTIVE DELETE (ADMIN ONLY) ---
+async function countTableRows(table, hospitalId, extraWhere = '') {
+  try {
+    const sql = extraWhere
+      ? `SELECT count(*) as c FROM "${table}" WHERE hospital_id = ? AND ${extraWhere}`
+      : `SELECT count(*) as c FROM "${table}" WHERE hospital_id = ?`;
+    const row = await get(sql, [hospitalId]);
+    return Number(row?.c || 0);
+  } catch (e) {
+    return 0;
+  }
+}
+
+async function setHospitalManualClearFlag(hospitalId, key, val) {
+  try {
+    const hRow = await get('SELECT settings FROM hospitals WHERE id = ?', [hospitalId]);
+    const settings = safeJsonParse(hRow?.settings, {});
+    settings.manual_clears = { ...(settings.manual_clears || {}), [key]: Boolean(val) };
+    await run('UPDATE hospitals SET settings = ? WHERE id = ?', [JSON.stringify(settings), hospitalId]);
+  } catch (e) {}
+}
+
+async function buildDataSummaryPayload(hospitalId) {
+  const [
+    patients, familyMembers, appointments, prescriptions, followups,
+    bills, payments, expenses, pharmacyItems, pharmacySales,
+    bedAllocations, ipdDischarges, emergencyCases, labOrders, radOrders,
+    reportsDelivery, feedbackLogs, messages, handoffs, campaigns,
+    doctors, faqs, staff, extraUsers, consentLogs, auditLogs
+  ] = await Promise.all([
+    countTableRows('patients', hospitalId),
+    countTableRows('family_members', hospitalId),
+    countTableRows('appointments', hospitalId),
+    countTableRows('prescriptions', hospitalId),
+    countTableRows('followups', hospitalId),
+    countTableRows('bills', hospitalId),
+    countTableRows('payments', hospitalId),
+    countTableRows('expenses', hospitalId),
+    countTableRows('pharmacy_items', hospitalId),
+    countTableRows('pharmacy_sales', hospitalId),
+    countTableRows('bed_allocations', hospitalId),
+    countTableRows('ipd_discharges', hospitalId),
+    countTableRows('emergency_cases', hospitalId),
+    countTableRows('lab_orders', hospitalId),
+    countTableRows('radiology_orders', hospitalId),
+    countTableRows('reports_delivery', hospitalId),
+    countTableRows('feedback_logs', hospitalId),
+    countTableRows('messages', hospitalId),
+    countTableRows('human_handoffs', hospitalId),
+    countTableRows('campaigns', hospitalId),
+    countTableRows('doctors', hospitalId),
+    countTableRows('faqs', hospitalId),
+    countTableRows('staff', hospitalId),
+    countTableRows('users', hospitalId, "id != 'usr_hosp_admin' AND LOWER(email) != 'vardan'"),
+    countTableRows('consent_logs', hospitalId),
+    countTableRows('audit_logs', hospitalId)
+  ]);
+
+  let waAuthKeys = 0;
+  try {
+    const authRow = await get('SELECT count(*) as c FROM whatsapp_auth');
+    waAuthKeys = Number(authRow?.c || 0);
+  } catch (e) {}
+
+  const cloudStatus = CloudSync.getCloudStatus();
+
+  return {
+    counts: {
+      patients,
+      family_members: familyMembers,
+      appointments,
+      prescriptions,
+      followups,
+      billing: bills + payments,
+      bills,
+      payments,
+      expenses,
+      pharmacy: pharmacyItems + pharmacySales,
+      ipd: bedAllocations + ipdDischarges,
+      emergency: emergencyCases,
+      diagnostics: labOrders + radOrders,
+      reports: reportsDelivery,
+      feedback: feedbackLogs,
+      whatsapp_history: messages + handoffs + campaigns,
+      doctors,
+      faqs,
+      staff: staff + extraUsers,
+      logs: consentLogs + auditLogs,
+      whatsapp_auth_keys: waAuthKeys
+    },
+    persistence: {
+      dbPath,
+      backupFile: BACKUP_FILE,
+      persistentDir: persistentDataDir || null,
+      pgConfigured: cloudStatus.pgConfigured,
+      pgConnected: cloudStatus.pgConnected,
+      isEphemeralCloudWarning: !cloudStatus.pgConfigured && !persistentDataDir && process.env.NODE_ENV === 'production'
+    }
+  };
+}
+
+async function getDataManagementSummary(req, res) {
+  try {
+    const payload = await buildDataSummaryPayload(req.hospitalId);
+    res.json({ success: true, data: payload });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+async function deleteCategoryData(req, res) {
+  try {
+    const hospitalId = req.hospitalId;
+    const category = String(req.params.category || '').trim().toLowerCase();
+    const includeDoctors = req.query.includeDoctors === 'true' || req.body?.includeDoctors === true;
+
+    const removeCategory = async (cat) => {
+      switch (cat) {
+        case 'patients':
+          await run('DELETE FROM family_members WHERE hospital_id = ?', [hospitalId]);
+          await run('DELETE FROM patients WHERE hospital_id = ?', [hospitalId]);
+          return 'Patients & Family Profiles';
+        case 'appointments':
+          await run('DELETE FROM appointments WHERE hospital_id = ?', [hospitalId]);
+          return 'Appointments & OPD Queue';
+        case 'prescriptions':
+          await run('DELETE FROM prescriptions WHERE hospital_id = ?', [hospitalId]);
+          return 'Digital Prescriptions (Rx)';
+        case 'followups':
+          await run('DELETE FROM followups WHERE hospital_id = ?', [hospitalId]);
+          return 'Patient Follow-ups';
+        case 'billing':
+          await run('DELETE FROM payments WHERE hospital_id = ?', [hospitalId]);
+          await run('DELETE FROM bills WHERE hospital_id = ?', [hospitalId]);
+          return 'Billing Invoices & Payments';
+        case 'expenses':
+          await run('DELETE FROM expenses WHERE hospital_id = ?', [hospitalId]);
+          return 'Hospital Expenses';
+        case 'pharmacy':
+          await run('DELETE FROM pharmacy_sales WHERE hospital_id = ?', [hospitalId]);
+          await run('DELETE FROM pharmacy_items WHERE hospital_id = ?', [hospitalId]);
+          return 'Pharmacy Stock & Sales';
+        case 'ipd':
+          await run('DELETE FROM bed_allocations WHERE hospital_id = ?', [hospitalId]);
+          await run('DELETE FROM ipd_discharges WHERE hospital_id = ?', [hospitalId]);
+          await run(
+            `UPDATE beds SET status = 'available', is_occupied = 0, patient_id = NULL, patient_name = NULL, patient_phone = NULL, allocated_at = NULL, expected_discharge = NULL, notes = NULL WHERE hospital_id = ?`,
+            [hospitalId]
+          );
+          return 'IPD Bed Allocations & Discharges (All Beds Reset Available)';
+        case 'emergency':
+          await run('DELETE FROM emergency_cases WHERE hospital_id = ?', [hospitalId]);
+          return 'Emergency (EPD) Cases';
+        case 'diagnostics':
+          await run('DELETE FROM lab_orders WHERE hospital_id = ?', [hospitalId]);
+          await run('DELETE FROM radiology_orders WHERE hospital_id = ?', [hospitalId]);
+          return 'Lab & Radiology Orders';
+        case 'reports': {
+          const reps = await all('SELECT file_path FROM reports_delivery WHERE hospital_id = ?', [hospitalId]).catch(() => []);
+          for (const r of reps) {
+            if (!r.file_path) continue;
+            const fullP = path.isAbsolute(r.file_path) ? r.file_path : path.resolve(__dirname, '../..', r.file_path);
+            if (fs.existsSync(fullP)) {
+              try { fs.unlinkSync(fullP); } catch (e) {}
+            }
+          }
+          await run('DELETE FROM reports_delivery WHERE hospital_id = ?', [hospitalId]);
+          return 'Uploaded Report Deliveries';
+        }
+        case 'feedback':
+          await run('DELETE FROM feedback_logs WHERE hospital_id = ?', [hospitalId]);
+          return 'Patient Feedback Logs';
+        case 'whatsapp_history':
+          await run('DELETE FROM messages WHERE hospital_id = ?', [hospitalId]);
+          await run('DELETE FROM human_handoffs WHERE hospital_id = ?', [hospitalId]);
+          await run('DELETE FROM campaign_recipients WHERE hospital_id = ?', [hospitalId]);
+          await run('DELETE FROM campaigns WHERE hospital_id = ?', [hospitalId]);
+          await run('DELETE FROM wa_outbound_queue WHERE hospital_id = ?', [hospitalId]);
+          await run('DELETE FROM conversations WHERE hospital_id = ?', [hospitalId]);
+          return 'WhatsApp Chats, Campaigns & Handoffs';
+        case 'doctors':
+          await run('DELETE FROM doctors WHERE hospital_id = ?', [hospitalId]);
+          await setHospitalManualClearFlag(hospitalId, 'doctors', true);
+          return 'Doctors Roster';
+        case 'faqs':
+          await run('DELETE FROM suggested_faqs WHERE hospital_id = ?', [hospitalId]);
+          await run('DELETE FROM faqs WHERE hospital_id = ?', [hospitalId]);
+          await setHospitalManualClearFlag(hospitalId, 'faqs', true);
+          return 'Hospital FAQs';
+        case 'staff':
+          await run('DELETE FROM staff WHERE hospital_id = ?', [hospitalId]);
+          await run("DELETE FROM users WHERE hospital_id = ? AND id != 'usr_hosp_admin' AND LOWER(email) != 'vardan'", [hospitalId]);
+          return 'Staff Roster & Non-Admin Logins';
+        case 'logs':
+          await run('DELETE FROM consent_logs WHERE hospital_id = ?', [hospitalId]);
+          await run('DELETE FROM audit_logs WHERE hospital_id = ?', [hospitalId]);
+          return 'Consent & Audit Logs';
+        case 'whatsapp_session':
+          await WhatsAppService.disconnectSession();
+          return 'WhatsApp Linked Session';
+        default:
+          return null;
+      }
+    };
+
+    let deletedLabel = '';
+    if (category === 'all') {
+      const cats = [
+        'patients', 'appointments', 'prescriptions', 'followups', 'billing',
+        'expenses', 'pharmacy', 'ipd', 'emergency', 'diagnostics',
+        'reports', 'feedback', 'whatsapp_history', 'staff', 'logs'
+      ];
+      if (includeDoctors) cats.push('doctors', 'faqs');
+      for (const c of cats) {
+        await removeCategory(c);
+      }
+      deletedLabel = includeDoctors
+        ? 'All Operational Data, Doctors & FAQs (Admin Login & WhatsApp Session Kept)'
+        : 'All Operational Hospital Data (Doctors, Admin Login & WhatsApp Session Kept)';
+    } else {
+      deletedLabel = await removeCategory(category);
+      if (!deletedLabel) {
+        return res.status(400).json({ success: false, message: `Unknown data category: ${category}` });
+      }
+    }
+
+    syncMemoryCache();
+    await run('PRAGMA wal_checkpoint(TRUNCATE);').catch(() => {});
+    await savePersistentBackup();
+
+    const summary = await buildDataSummaryPayload(hospitalId);
+    res.json({
+      success: true,
+      data: summary,
+      message: `${deletedLabel} permanently deleted!`
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+async function restoreDefaultData(req, res) {
+  try {
+    const hospitalId = req.hospitalId;
+    const target = String(req.body?.target || 'all').toLowerCase();
+    if (target === 'doctors' || target === 'all') {
+      await setHospitalManualClearFlag(hospitalId, 'doctors', false);
+    }
+    if (target === 'faqs' || target === 'all') {
+      await setHospitalManualClearFlag(hospitalId, 'faqs', false);
+    }
+    if (target === 'beds' || target === 'all') {
+      await setHospitalManualClearFlag(hospitalId, 'beds', false);
+    }
+    await run('PRAGMA wal_checkpoint(TRUNCATE);').catch(() => {});
+    await savePersistentBackup();
+    const { bootstrapDatabase } = require('../db/bootstrap');
+    await bootstrapDatabase();
+    const summary = await buildDataSummaryPayload(hospitalId);
+    res.json({
+      success: true,
+      data: summary,
+      message: 'Default Vardan Hospital doctors/FAQs/beds restored cleanly!'
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+}
+
 module.exports = {
   getDbDiagnostics,
   login,
@@ -2652,5 +2922,8 @@ module.exports = {
   resolveFeedbackLog,
   uploadAndSendReport,
   listReportDeliveries,
-  resendReportDelivery
+  resendReportDelivery,
+  getDataManagementSummary,
+  deleteCategoryData,
+  restoreDefaultData
 };
